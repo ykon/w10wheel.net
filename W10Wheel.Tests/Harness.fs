@@ -74,6 +74,7 @@ let private installHost () =
     Host.rootWindow <- id
     Host.processIdOfWindow <- (fun hWnd -> uint32 hWnd)
     Host.fullPathOfProcess <- (fun pid -> Some(if nativeint pid = EXCLUDED_WINDOW then EXCLUDED_PROGRAM else OTHER_PROGRAM))
+    Host.isAdmin <- (fun () -> true)
 
 let private deleteFolder (dir: string) =
     try
@@ -130,12 +131,18 @@ let noneSent (timeoutMs: int) = (takeSent Int32.MaxValue timeoutMs).IsEmpty
 
 let isScrolling () = Ctx.isScrollMode ()
 
+let setAdmin (b: bool) = Host.isAdmin <- (fun () -> b)
+let setPassMode (b: bool) = Ctx.ForTests.setPassMode b
+
 // The settings and the state as at a start (the given mouse trigger, keyboard trigger and
 // locktime), the desktop as the fake one is at first. Waits for the sender to send what an earlier
 // test queued.
 let reset (trigger: string) (targetVK: string) =
     initialized.Force()
     releaseSender ()
+    Ctx.ForTests.setPassMode false
+    Host.isAdmin <- (fun () -> true)
+    Remap.ForTests.reset ()
     Ctx.inputLost ()
     takeSent Int32.MaxValue 50 |> ignore
     appLog.Clear()

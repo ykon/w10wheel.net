@@ -1,0 +1,263 @@
+module Remap
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+open System
+open System.Diagnostics
+open System.IO
+
+[<Literal>]
+let BUTTON_COUNT = 5
+
+[<RequireQualifiedAccess>]
+type Target =
+    | NoChange
+    | Button of int
+    | Disabled
+
+type Config =
+    { enabled: bool
+      targets: Target[] }
+
+type LoadError =
+    | ReadError of exn
+    | InvalidFile of string
+
+[<Literal>]
+let private KEY_ENABLED = "enabled"
+
+let private buttonKeys = [| "left"; "right"; "middle"; "x1"; "x2" |]
+let private buttonNames = [| "Left"; "Right"; "Middle"; "X1"; "X2" |]
+let private buttonLabels = [| "Left Button"; "Right Button"; "Middle Button"; "X1 Button"; "X2 Button" |]
+let private targetLabels = [| "Left"; "Right"; "Middle"; "X1 (Back)"; "X2 (Forward)" |]
+
+let buttonKey (button: int): string =
+    if button < 0 || button >= BUTTON_COUNT then
+        raise (ArgumentOutOfRangeException("button"))
+    buttonKeys.[button]
+
+let buttonLabel (button: int): string =
+    if button < 0 || button >= BUTTON_COUNT then
+        raise (ArgumentOutOfRangeException("button"))
+    buttonLabels.[button]
+
+let targetValue (target: Target): string =
+    match target with
+    | Target.NoChange -> "NoChange"
+    | Target.Button b ->
+        if b < 0 || b >= BUTTON_COUNT then
+            raise (ArgumentOutOfRangeException("target"))
+        buttonNames.[b]
+    | Target.Disabled -> "Disabled"
+
+let targetLabel (target: Target): string =
+    match target with
+    | Target.NoChange -> ""
+    | Target.Button b ->
+        if b < 0 || b >= BUTTON_COUNT then
+            raise (ArgumentOutOfRangeException("target"))
+        targetLabels.[b]
+    | Target.Disabled -> "Disable"
+
+let private tryParseTarget (raw: string): Target option =
+    let s = raw.Trim()
+    if String.Equals(s, "NoChange", StringComparison.OrdinalIgnoreCase) then
+        Some Target.NoChange
+    elif String.Equals(s, "Disabled", StringComparison.OrdinalIgnoreCase) then
+        Some Target.Disabled
+    else
+        buttonNames
+        |> Array.tryFindIndex (fun n -> String.Equals(s, n, StringComparison.OrdinalIgnoreCase))
+        |> Option.map Target.Button
+
+let normalizeTarget (physButton: int) (target: Target): Target =
+    match target with
+    | Target.Button b when b = physButton -> Target.NoChange
+    | _ -> target
+
+let normalizeTargets (targets: Target[]): Target[] =
+    if isNull targets || targets.Length <> BUTTON_COUNT then
+        raise (ArgumentException("targets must have 5 entries"))
+    Array.init BUTTON_COUNT (fun i -> normalizeTarget i targets.[i])
+
+let defaultConfig (): Config =
+    { enabled = false
+      targets = Array.create BUTTON_COUNT Target.NoChange }
+
+let validate (targets: Target[]): string option =
+    if isNull targets || targets.Length <> BUTTON_COUNT then
+        raise (ArgumentException("targets must have 5 entries"))
+    let mutable hasLeft = false
+    let mutable hasRight = false
+    for i in 0 .. BUTTON_COUNT - 1 do
+        let effective =
+            match normalizeTarget i targets.[i] with
+            | Target.NoChange -> Some i
+            | Target.Button b -> Some b
+            | Target.Disabled -> None
+        match effective with
+        | Some 0 -> hasLeft <- true
+        | Some 1 -> hasRight <- true
+        | _ -> ()
+    match hasLeft, hasRight with
+    | true, true -> None
+    | false, false -> Some "Left and Right buttons must both be assigned"
+    | false, true -> Some "Left button must be assigned"
+    | true, false -> Some "Right button must be assigned"
+
+let getFilePath (): string =
+    Path.Combine(Properties.USER_DIR, sprintf "%s.remap" Properties.PROP_NAME)
+
+let private stateLock = new Object()
+
+type private State() =
+    [<VolatileField>] static let mutable currentConfig = defaultConfig ()
+    [<VolatileField>] static let mutable hasActiveMapping = false
+
+    static member CurrentConfig
+        with get() = currentConfig
+        and set v = currentConfig <- v
+
+    static member HasActiveMapping
+        with get() = hasActiveMapping
+        and set b = hasActiveMapping <- b
+
+let mutable private loadError: LoadError option = None
+let mutable private storeError: exn option = None
+
+let private setConfigInternal (cfg: Config) =
+    let normalized =
+        { enabled = cfg.enabled
+          targets = normalizeTargets cfg.targets }
+    State.CurrentConfig <- normalized
+    State.HasActiveMapping <- normalized.enabled && Array.exists ((<>) Target.NoChange) normalized.targets
+
+// Fast path for the hook thread: no allocation or lock when inactive or non-admin.
+let isActive (): bool =
+    State.HasActiveMapping && Host.isAdmin ()
+
+let getTarget (button: int): Target =
+    if not (isActive ()) then
+        Target.NoChange
+    else
+        let cfg = State.CurrentConfig
+        if cfg.enabled && button >= 0 && button < cfg.targets.Length then
+            cfg.targets.[button]
+        else
+            Target.NoChange
+
+let getConfig (): Config =
+    let cfg = State.CurrentConfig
+    { enabled = cfg.enabled
+      targets = Array.copy cfg.targets }
+
+let getLoadError (): LoadError option =
+    lock stateLock (fun () -> loadError)
+
+let getStoreError (): exn option =
+    lock stateLock (fun () -> storeError)
+
+let load (): unit =
+    lock stateLock (fun () ->
+        let path = getFilePath ()
+        try
+            let p = Properties.Properties()
+            p.Load(path, true)
+
+            let enabled =
+                match p.GetPropertyOption KEY_ENABLED with
+                | None -> Ok false
+                | Some s ->
+                    match Boolean.TryParse(s) with
+                    | true, b -> Ok b
+                    | false, _ -> Error(sprintf "Invalid %s value: %s" KEY_ENABLED s)
+
+            let targetsRes =
+                let arr = Array.create BUTTON_COUNT Target.NoChange
+                let rec parse i =
+                    if i >= BUTTON_COUNT then
+                        Ok arr
+                    else
+                        let k = buttonKey i
+                        match p.GetPropertyOption k with
+                        | None -> parse (i + 1)
+                        | Some s ->
+                            match tryParseTarget s with
+                            | Some t ->
+                                arr.[i] <- normalizeTarget i t
+                                parse (i + 1)
+                            | None -> Error(sprintf "Invalid %s value: %s" k s)
+                parse 0
+
+            match enabled, targetsRes with
+            | Error msg, _ | _, Error msg ->
+                Debug.WriteLine("Remap.load invalid: " + msg)
+                setConfigInternal (defaultConfig ())
+                loadError <- Some(InvalidFile msg)
+                storeError <- None
+            | Ok en, Ok targets ->
+                match validate targets with
+                | Some err ->
+                    Debug.WriteLine("Remap.load invalid mapping: " + err)
+                    setConfigInternal (defaultConfig ())
+                    loadError <- Some(InvalidFile err)
+                    storeError <- None
+                | None ->
+                    setConfigInternal { enabled = en; targets = targets }
+                    loadError <- None
+                    storeError <- None
+        with
+            | :? FileNotFoundException | :? DirectoryNotFoundException ->
+                setConfigInternal (defaultConfig ())
+                loadError <- None
+                storeError <- None
+            | e ->
+                Debug.WriteLine("Remap.load error: " + e.ToString())
+                setConfigInternal (defaultConfig ())
+                loadError <- Some(ReadError e)
+                storeError <- None)
+
+let applyAndSave (config: Config): Result<unit, exn> =
+    lock stateLock (fun () ->
+        let normalized =
+            { enabled = config.enabled
+              targets = normalizeTargets config.targets }
+        match validate normalized.targets with
+        | Some err -> Error(ArgumentException(err) :> exn)
+        | None ->
+            let p = Properties.Properties()
+            p.SetBool(KEY_ENABLED, normalized.enabled)
+            for i in 0 .. BUTTON_COUNT - 1 do
+                p.[buttonKey i] <- targetValue normalized.targets.[i]
+            try
+                p.Store(getFilePath ())
+                setConfigInternal normalized
+                loadError <- None
+                storeError <- None
+                Ok ()
+            with e ->
+                Debug.WriteLine("Remap.applyAndSave error: " + e.ToString())
+                storeError <- Some e
+                Error e)
+
+module internal ForTests =
+    let reset () =
+        lock stateLock (fun () ->
+            setConfigInternal (defaultConfig ())
+            loadError <- None
+            storeError <- None)
+
+    let setConfig (config: Config) =
+        lock stateLock (fun () ->
+            let normalized =
+                { enabled = config.enabled
+                  targets = normalizeTargets config.targets }
+            match validate normalized.targets with
+            | Some err -> raise (ArgumentException(err))
+            | None ->
+                setConfigInternal normalized
+                loadError <- None
+                storeError <- None)

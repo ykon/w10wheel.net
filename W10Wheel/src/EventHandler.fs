@@ -354,7 +354,7 @@ let private checkTriggerWaitStart (me: MouseEvent): nativeint option =
 let private checkKeySendMiddle (me: MouseEvent): nativeint option =
     if Ctx.isSendMiddleClick() && (Windows.checkShiftState() || Windows.checkCtrlState() || Windows.checkAltState()) then
         debug "send middle click" me
-        Windows.resendClick(MiddleClick(me.Info))
+        Windows.sendMiddleClick me.Info
         Ctx.LastFlags.SetSuppressed me
         suppress()
     else

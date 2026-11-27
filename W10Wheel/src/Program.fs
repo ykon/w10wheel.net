@@ -23,6 +23,8 @@ let private messageDoubleLaunch () =
 let mutable private waitForLock = false
 // Restarted from the settings dialog (Ctx.OPEN_SETTINGS_ARG): it is opened again once running
 let mutable private openSettings = false
+// Restarted from the remap settings dialog (Ctx.OPEN_REMAP_ARG): it is opened again once running
+let mutable private openRemapSettings = false
 
 // The lock of the old instance is waited for after a restart (30 s at most): it is released when
 // the old one has exited (after storing the properties, which this one then loads)
@@ -48,7 +50,7 @@ let private askRestartAsAdmin (): bool =
 // the tray icon: this instance exits at once if it has been started, and the new one waits for its
 // lock (see checkDoubleLaunch). Nothing to undo if not.
 let private restartAsAdmin (): bool =
-    match Ctx.startAsAdmin false with
+    match Ctx.startAsAdmin None with
     | Ctx.AdminStarted -> true
     | Ctx.AdminCanceled -> false
     | Ctx.AdminFailed e ->
@@ -61,6 +63,9 @@ let private checkAdmin () =
 
 let private closeAll () =
     Debug.WriteLine("procExit")
+
+    // Release any remapped buttons still held before stopping input sending and unhooking
+    Windows.releaseRemappedDowns()
 
     // No more downs are resent: the hooks are removed next (see Windows.beginClose)
     Windows.beginClose()
@@ -144,6 +149,9 @@ let private procArgv (argv: string[]) =
                 | Ctx.OPEN_SETTINGS_ARG :: r ->
                     openSettings <- true
                     r
+                | Ctx.OPEN_REMAP_ARG :: r ->
+                    openRemapSettings <- true
+                    r
                 | r -> r
             rest |> List.tryHead |> Option.iter setSelectedProperties
             None
@@ -212,6 +220,7 @@ let main argv =
     initSetFunctions ()
 
     Ctx.loadProperties false
+    Remap.load ()
     Ctx.setSystemTray ()
     match WinHook.setMouseHook () with
     | Some(err) ->
@@ -224,6 +233,7 @@ let main argv =
 
     // Shown when the message loop runs (after the hooks and the tray icon)
     if openSettings then Ctx.showSettingsDialog ()
+    if openRemapSettings then Ctx.showRemapDialog ()
 
     Application.Run()
     Debug.WriteLine("Exit message loop")

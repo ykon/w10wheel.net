@@ -11,6 +11,7 @@
     <Compile Include="KeyboardTests.fs" />
     <Compile Include="MouseTests.fs" />
     <Compile Include="StoreTests.fs" />
+    <Compile Include="RemapTests.fs" />
   </ItemGroup>
 
   <ItemGroup>
