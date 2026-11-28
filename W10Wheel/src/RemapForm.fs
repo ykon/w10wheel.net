@@ -302,20 +302,23 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         let err = Remap.validateConfig (draftConfig ())
         match err with
         | None ->
+            // The buttons say what they do, as the other confirmations (Ctx.confirm); Cancel (or
+            // Esc) keeps the dialog open
             let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Warning,
                                       Heading = conv "Do you want to save your changes?",
-                                      Text = conv "If you choose No, your changes will be lost.",
                                       AllowCancel = true)
-            let yesBtn = TaskDialogButton(conv "Yes")
-            let noBtn = TaskDialogButton(conv "No")
-            page.Buttons.Add(yesBtn)
-            page.Buttons.Add(noBtn)
-            page.DefaultButton <- yesBtn
+            let applyBtn = TaskDialogButton(conv "Apply and Close")
+            let discardBtn = TaskDialogButton(conv "Discard and Close")
+            let cancelBtn = TaskDialogButton(conv "Cancel")
+            page.Buttons.Add(applyBtn)
+            page.Buttons.Add(discardBtn)
+            page.Buttons.Add(cancelBtn)
+            page.DefaultButton <- applyBtn
             let res = TaskDialog.ShowDialog(form, page, TaskDialogStartupLocation.CenterOwner)
-            if res = yesBtn then
+            if res = applyBtn then
                 if tryApply () then
                     form.Hide()
-            elif res = noBtn then
+            elif res = discardBtn then
                 loadFromApplied ()
                 form.Hide()
         | Some msg ->
@@ -324,7 +327,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                                       Text = conv "This configuration cannot be saved. Your changes will be lost.",
                                       Footnote = TaskDialogFootnote(Text = conv msg, Icon = TaskDialogIcon.Error),
                                       AllowCancel = true)
-            let discardBtn = TaskDialogButton(conv "Discard")
+            let discardBtn = TaskDialogButton(conv "Discard and Close")
             let cancelBtn = TaskDialogButton(conv "Cancel")
             page.Buttons.Add(discardBtn)
             page.Buttons.Add(cancelBtn)

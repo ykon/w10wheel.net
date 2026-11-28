@@ -58,7 +58,8 @@ let private JapaneseMessage =
         "Disable", "無効";
         "Clear", "クリア";
         "Apply", "適用";
-        "Discard", "破棄して閉じる";
+        "Apply and Close", "適用して閉じる";
+        "Discard and Close", "破棄して閉じる";
         "Left and Right click are not assigned", "左クリックと右クリックが割り当てられていません";
         "Left click is not assigned", "左クリックが割り当てられていません";
         "Right click is not assigned", "右クリックが割り当てられていません";
@@ -70,7 +71,6 @@ let private JapaneseMessage =
         "The remap file could not be read: remapping is disabled", "リマップ設定ファイルを読み込めませんでした (リマップは無効です)";
         "The remap file contains invalid settings: remapping is disabled", "リマップ設定ファイルに不正な値があります (リマップは無効です)";
         "Do you want to save your changes?", "設定した内容を保存しますか？";
-        "If you choose No, your changes will be lost.", "「いいえ」を選ぶと変更内容は失われます。";
         "Discard changes and close?", "変更を破棄して閉じますか？";
         "This configuration cannot be saved. Your changes will be lost.", "この設定は保存できないため、変更内容は失われます。";
         "General", "全般";
