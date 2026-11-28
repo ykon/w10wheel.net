@@ -203,6 +203,26 @@ let ``direct remapping swaps, disables, and avoids loops`` () =
     eq Pass (receive x2Up.Head)
 
 [<Fact>]
+let ``the hook takes the remap path only once a mapping has been active`` () =
+    reset DataID.None DataID.None
+    Assert.True(Remap.isUnused ())
+    // Enabled with nothing remapped, or disabled: still unused
+    setRemap true []
+    setRemap false [ 3, Remap.Target.Button 1 ]
+    Assert.True(Remap.isUnused ())
+    eq Pass (down X1 10 10 100)
+    eq Pass (up X1 10 10 150)
+    // Active once: stays used after it is disabled (a press may still be held as remapped)
+    setRemap true [ 3, Remap.Target.Button 1 ]
+    Assert.False(Remap.isUnused ())
+    eq Suppress (down X1 10 10 200)
+    eq Pass (receive (sentInputs 1).Head)
+    setRemap false []
+    Assert.False(Remap.isUnused ())
+    eq Suppress (up X1 10 10 250)
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], sentButtons 1)
+
+[<Fact>]
 let ``remap is inactive when non-admin, disabled, or for injected inputs`` () =
     reset DataID.None DataID.None
     setRemap true [ 1, Remap.Target.Button 2; 2, Remap.Target.Button 1 ]

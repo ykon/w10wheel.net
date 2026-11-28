@@ -131,6 +131,13 @@ type private State() =
     [<VolatileField>] static let mutable hasActiveMapping = false
     [<VolatileField>] static let mutable consumedButton = -1
     [<VolatileField>] static let mutable suspendedByTriggerConflict = false
+    // A mapping has been active since the start (see isUnused): never reset, a button pressed then
+    // may still be held as remapped
+    [<VolatileField>] static let mutable everActive = false
+
+    static member EverActive
+        with get() = everActive
+        and set b = everActive <- b
 
     static member CurrentConfig
         with get() = currentConfig
@@ -166,7 +173,10 @@ let private recomputeActive () =
     let hasMapping = cfg.enabled && Array.exists ((<>) Target.NoChange) cfg.targets
     let conflict = hasMapping && (validateWithConsumed (currentConsumed ()) cfg.targets).IsSome
     State.SuspendedByTriggerConflict <- conflict
-    State.HasActiveMapping <- hasMapping && not conflict
+    let active = hasMapping && not conflict
+    // Before the mapping is seen active (the hook reads isUnused first)
+    if active then State.EverActive <- true
+    State.HasActiveMapping <- active
 
 let private setConfigInternal (cfg: Config) =
     let normalized =
@@ -182,6 +192,11 @@ let setScrollTrigger (trigger: Mouse.Trigger): unit =
 
 let isSuspendedByTriggerConflict (): bool =
     State.SuspendedByTriggerConflict
+
+// No mapping has been active since the start (e.g. remapping never enabled): no button can be held
+// as remapped, so the hook passes the events as before remapping existed (Dispatcher.procMouse)
+let isUnused (): bool =
+    not State.EverActive
 
 // Fast path for the hook thread: no allocation or lock when inactive or non-admin.
 let isActive (): bool =
@@ -296,6 +311,8 @@ module internal ForTests =
         lock stateLock (fun () ->
             State.ConsumedButton <- -1
             setConfigInternal (defaultConfig ())
+            // As at a start (Harness.reset then releases what an earlier test held: Ctx.inputLost)
+            State.EverActive <- false
             loadError <- None
             storeError <- None)
 
