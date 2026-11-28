@@ -264,6 +264,21 @@ let ``applying the mapping ends the presses held as remapped`` () =
     eq Suppress (up Left 10 10 150)
     Assert.True(noneSent 100)
 
+    // 5. The LR trigger's resent down of a button not remapped (Left) held when another button's
+    //    mapping is applied: not reset, the up resent for the Left up passes
+    reset DataID.LR DataID.None
+    setRemap true [ 3, Remap.Target.Button 1 ]
+    eq Suppress (down Left 10 10 100)
+    let lDown5 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Left, true) ], lDown5 |> List.choose buttonOfInput)
+    receiveAll lDown5
+    setRemap true [ 3, Remap.Target.Button 2 ]
+    Assert.True(noneSent 100)
+    eq Suppress (up Left 10 10 400)
+    let lUp5 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Left, false) ], lUp5 |> List.choose buttonOfInput)
+    receiveAll lUp5
+
 [<Fact>]
 let ``remap is inactive when non-admin, disabled, or for injected inputs`` () =
     reset DataID.None DataID.None

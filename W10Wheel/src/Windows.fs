@@ -678,8 +678,12 @@ let resetRemapState () =
             let p = presses.[i]
             Volatile.Read(&remappedDirect.[i]) >= 0
             || (p.id <> NO_PRESS && p.downPassedId = p.id && p.downPassedButton >= 0 && p.downPassedButton <> i)
+            // The LR trigger's down resent as another button only (as releaseRemappedDowns): one
+            // resent as it is (not remapped) is kept, its up resent later passes
             || (i < resentTargets.Length && p.id <> NO_PRESS
-                && fst (Volatile.Read(&resentTargets.[i].contents)) = p.id))
+                && (match Volatile.Read(&resentTargets.[i].contents) with
+                    | id, Remap.Target.Button dst -> id = p.id && dst <> i
+                    | _ -> false)))
     releaseRemappedDowns ()
     for i in 0 .. Remap.BUTTON_COUNT - 1 do
         if held.[i] then
