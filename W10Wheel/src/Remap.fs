@@ -131,13 +131,6 @@ type private State() =
     [<VolatileField>] static let mutable hasActiveMapping = false
     [<VolatileField>] static let mutable consumedButton = -1
     [<VolatileField>] static let mutable suspendedByTriggerConflict = false
-    // A mapping has been active since the start (see isUnused): never reset, a button pressed then
-    // may still be held as remapped
-    [<VolatileField>] static let mutable everActive = false
-
-    static member EverActive
-        with get() = everActive
-        and set b = everActive <- b
 
     static member CurrentConfig
         with get() = currentConfig
@@ -168,35 +161,44 @@ let validateConfig (config: Config): string option =
 let mutable private loadError: LoadError option = None
 let mutable private storeError: exn option = None
 
-let private recomputeActive () =
+// Releases the targets held by remapping and ends their presses (Windows.resetRemapState, set at
+// startup): called when the mapping is applied, or is turned on or off by a trigger change. The
+// presses in progress are not continued with the new mapping.
+let mutable private resetHeld: unit -> unit = ignore
+let setResetHeld (f: unit -> unit) = resetHeld <- f
+
+// Whether the mapping is active (HasActiveMapping) changed
+let private recomputeActive (): bool =
     let cfg = State.CurrentConfig
     let hasMapping = cfg.enabled && Array.exists ((<>) Target.NoChange) cfg.targets
     let conflict = hasMapping && (validateWithConsumed (currentConsumed ()) cfg.targets).IsSome
     State.SuspendedByTriggerConflict <- conflict
     let active = hasMapping && not conflict
-    // Before the mapping is seen active (the hook reads isUnused first)
-    if active then State.EverActive <- true
+    let changed = active <> State.HasActiveMapping
     State.HasActiveMapping <- active
+    changed
 
 let private setConfigInternal (cfg: Config) =
     let normalized =
         { enabled = cfg.enabled
           targets = normalizeTargets cfg.targets }
     State.CurrentConfig <- normalized
-    recomputeActive ()
+    recomputeActive () |> ignore
 
+// The mapping applied (Apply in the dialog): the state of remapping is reset, whatever changed. On
+// the thread of the message loop, as the hook: no button event is handled in between.
+let private applyInternal (cfg: Config) =
+    setConfigInternal cfg
+    resetHeld ()
+
+// A trigger that conflicts with the mapping turns it off (or a change back on): reset as for Apply
 let setScrollTrigger (trigger: Mouse.Trigger): unit =
     lock stateLock (fun () ->
         State.ConsumedButton <- consumedButtonOfTrigger trigger |> Option.defaultValue -1
-        recomputeActive ())
+        if recomputeActive () then resetHeld ())
 
 let isSuspendedByTriggerConflict (): bool =
     State.SuspendedByTriggerConflict
-
-// No mapping has been active since the start (e.g. remapping never enabled): no button can be held
-// as remapped, so the hook passes the events as before remapping existed (Dispatcher.procMouse)
-let isUnused (): bool =
-    not State.EverActive
 
 // Fast path for the hook thread: no allocation or lock when inactive or non-admin.
 let isActive (): bool =
@@ -295,24 +297,28 @@ let applyAndSave (config: Config): Result<unit, exn> =
             p.SetBool(KEY_ENABLED, normalized.enabled)
             for i in 0 .. BUTTON_COUNT - 1 do
                 p.[buttonKey i] <- targetValue normalized.targets.[i]
-            try
-                p.Store(getFilePath ())
-                setConfigInternal normalized
+            let stored =
+                try
+                    p.Store(getFilePath ())
+                    Ok ()
+                with e ->
+                    Debug.WriteLine("Remap.applyAndSave error: " + e.ToString())
+                    storeError <- Some e
+                    Error e
+            match stored with
+            | Ok () ->
+                applyInternal normalized
                 loadError <- None
                 storeError <- None
                 Ok ()
-            with e ->
-                Debug.WriteLine("Remap.applyAndSave error: " + e.ToString())
-                storeError <- Some e
-                Error e)
+            | Error e -> Error e)
 
 module internal ForTests =
     let reset () =
         lock stateLock (fun () ->
             State.ConsumedButton <- -1
-            setConfigInternal (defaultConfig ())
             // As at a start (Harness.reset then releases what an earlier test held: Ctx.inputLost)
-            State.EverActive <- false
+            setConfigInternal (defaultConfig ())
             loadError <- None
             storeError <- None)
 
@@ -324,6 +330,7 @@ module internal ForTests =
             match validateConfig normalized with
             | Some err -> raise (ArgumentException(err))
             | None ->
-                setConfigInternal normalized
+                // As Apply in the dialog (applyAndSave)
+                applyInternal normalized
                 loadError <- None
                 storeError <- None)

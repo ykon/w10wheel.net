@@ -176,6 +176,7 @@ let internal initSetFunctions () =
     Windows.setInitScroll ()
     EventWaiter.setOfferEW ()
     Windows.setForgetPresses ()
+    Windows.setResetRemapState ()
     EventHandler.setInitStateMEH ()
     KEventHandler.setInitStateKEH ()
     KEventHandler.setChangeTrigger ()

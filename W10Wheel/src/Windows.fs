@@ -666,6 +666,31 @@ let forgetPresses () =
 let setForgetPresses () =
     Ctx.setForgetPresses forgetPresses
 
+// The mapping applied, or turned on or off by a trigger change (Remap.resetHeld): the presses held as
+// remapped are not continued. Their targets are released now, and the physical up of their button,
+// which comes later, is dropped as an up whose down did not reach the application (dropLoneUp; the
+// LR trigger's up resent for it is dropped by the sender, its down's release sent first). Nothing is
+// held as remapped after it, so an inactive mapping passes the buttons as before remapping existed
+// (Dispatcher.procMouse). On the thread of the message loop, as the hook.
+let resetRemapState () =
+    let held =
+        Array.init Remap.BUTTON_COUNT (fun i ->
+            let p = presses.[i]
+            Volatile.Read(&remappedDirect.[i]) >= 0
+            || (p.id <> NO_PRESS && p.downPassedId = p.id && p.downPassedButton >= 0 && p.downPassedButton <> i)
+            || (i < resentTargets.Length && p.id <> NO_PRESS
+                && fst (Volatile.Read(&resentTargets.[i].contents)) = p.id))
+    releaseRemappedDowns ()
+    for i in 0 .. Remap.BUTTON_COUNT - 1 do
+        if held.[i] then
+            let p = presses.[i]
+            p.downSuppressed <- true
+            p.downPassedId <- NO_PRESS
+            p.downPassedButton <- -1
+
+let setResetRemapState () =
+    Remap.setResetHeld resetRemapState
+
 // Applies simple remapping after scroll processing for a button event that would pass to the app.
 let applyDirectRemap (button: int) (isDown: bool) (info: HookInfo) (passOriginal: unit -> nativeint): nativeint =
     if isInjected info then

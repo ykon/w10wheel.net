@@ -203,24 +203,66 @@ let ``direct remapping swaps, disables, and avoids loops`` () =
     eq Pass (receive x2Up.Head)
 
 [<Fact>]
-let ``the hook takes the remap path only once a mapping has been active`` () =
+let ``applying the mapping ends the presses held as remapped`` () =
+    let receiveAll (inputs: WinAPI.MINPUT list) = inputs |> List.iter (fun i -> eq Pass (receive i))
+
+    // 1. Turned off while X1 -> Right is held: Right is released at once, the X1 up is dropped,
+    //    and the buttons pass as before remapping
     reset DataID.None DataID.None
-    Assert.True(Remap.isUnused ())
-    // Enabled with nothing remapped, or disabled: still unused
-    setRemap true []
-    setRemap false [ 3, Remap.Target.Button 1 ]
-    Assert.True(Remap.isUnused ())
-    eq Pass (down X1 10 10 100)
-    eq Pass (up X1 10 10 150)
-    // Active once: stays used after it is disabled (a press may still be held as remapped)
     setRemap true [ 3, Remap.Target.Button 1 ]
-    Assert.False(Remap.isUnused ())
-    eq Suppress (down X1 10 10 200)
+    eq Suppress (down X1 10 10 100)
     eq Pass (receive (sentInputs 1).Head)
     setRemap false []
-    Assert.False(Remap.isUnused ())
-    eq Suppress (up X1 10 10 250)
-    Assert.Equal<(Button * bool) list>([ (Right, false) ], sentButtons 1)
+    Assert.False(Remap.isActive ())
+    let released = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], released |> List.choose buttonOfInput)
+    receiveAll released
+    eq Suppress (up X1 10 10 150)
+    Assert.True(noneSent 100)
+    eq Pass (down X1 10 10 200)
+    eq Pass (up X1 10 10 250)
+
+    // 2. Another target applied while held: the old target is released, the press is not continued
+    reset DataID.None DataID.None
+    setRemap true [ 3, Remap.Target.Button 1 ]
+    eq Suppress (down X1 10 10 100)
+    eq Pass (receive (sentInputs 1).Head)
+    setRemap true [ 3, Remap.Target.Button 2 ]
+    let released2 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], released2 |> List.choose buttonOfInput)
+    receiveAll released2
+    eq Suppress (up X1 10 10 150)
+    Assert.True(noneSent 100)
+    eq Suppress (down X1 10 10 200)
+    Assert.Equal<(Button * bool) list>([ (Middle, true) ], sentButtons 1)
+
+    // 3. The LR trigger's resent down (Left -> Middle) held when turned off: Middle is released, the
+    //    up resent for the Left up is dropped
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    let lDown = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, true) ], lDown |> List.choose buttonOfInput)
+    receiveAll lDown
+    setRemap false []
+    let released3 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, false) ], released3 |> List.choose buttonOfInput)
+    receiveAll released3
+    eq Suppress (up Left 10 10 400)
+    Assert.True(noneSent 100)
+
+    // 4. Turned off by a trigger that conflicts (X1 single trigger, the only Left): as Apply
+    reset DataID.None DataID.None
+    setRemap true [ 0, Remap.Target.Button 3; 3, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    eq Pass (receive (sentInputs 1).Head)
+    Ctx.ForTests.setTrigger DataID.X1
+    Assert.True(Remap.isSuspendedByTriggerConflict ())
+    let released4 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (X1, false) ], released4 |> List.choose buttonOfInput)
+    receiveAll released4
+    eq Suppress (up Left 10 10 150)
+    Assert.True(noneSent 100)
 
 [<Fact>]
 let ``remap is inactive when non-admin, disabled, or for injected inputs`` () =
@@ -399,14 +441,15 @@ let ``disabled button still exits released scroll mode without sending input`` (
 
 [<Fact>]
 let ``held remapped buttons release their original target on config change, Pass Mode, inputLost, or exit`` () =
-    // 1. Config change while X1 -> Right is held
+    // 1. Config change while X1 -> Right is held: released at the change (see also "applying the
+    //    mapping ends the presses held as remapped")
     reset DataID.None DataID.None
     setRemap true [ 3, Remap.Target.Button 1 ]
     eq Suppress (down X1 10 10 100)
     eq Pass (receive (sentInputs 1).Head)
     setRemap false []
-    eq Suppress (up X1 10 10 150)
     Assert.Equal<(Button * bool) list>([ (Right, false) ], sentButtons 1)
+    eq Suppress (up X1 10 10 150)
 
     // 2. Pass Mode turned on while X1 -> Right is held directly
     reset DataID.None DataID.None
@@ -650,7 +693,8 @@ let ``LR trigger resent remapped button is released on inputLost, exit, and when
     Assert.Equal<(Button * bool) list>([ (Right, true); (Right, false) ], sent3 |> List.choose buttonOfInput)
     Assert.Equal<Decision list>([ Pass; Pass ], sent3 |> List.map receive)
 
-    // 4. Multiple remapped LR presses from the same physical button with missed up retain independent releases
+    // 4. The mapping changed while the remapped LR press is held: its target is released at the
+    //    change (the press is not continued), then a new press (the up was missed) uses the new one
     reset DataID.LR DataID.None
     setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
     eq Suppress (down Left 10 10 100)
@@ -658,17 +702,17 @@ let ``LR trigger resent remapped button is released on inputLost, exit, and when
     Assert.Equal<(Button * bool) list>([ (Right, true) ], downR |> List.choose buttonOfInput)
     eq Pass (receive downR.Head)
     setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
+    let relR = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], relR |> List.choose buttonOfInput)
+    eq Pass (receive relR.Head)
     eq Suppress (down Left 10 10 400)
     let downM = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Middle, true) ], downM |> List.choose buttonOfInput)
     eq Pass (receive downM.Head)
     Ctx.inputLost ()
-    let relBoth = sentInputs 2
-    let relPairs = relBoth |> List.choose buttonOfInput
-    Assert.Contains((Right, false), relPairs)
-    Assert.Contains((Middle, false), relPairs)
-    for inp in relBoth do
-        eq Pass (receive inp)
+    let relM = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, false) ], relM |> List.choose buttonOfInput)
+    eq Pass (receive relM.Head)
 
 [<Fact>]
 let ``direct remap does not deliver Up when remapped Down fails SendInput or did not pass hook`` () =
