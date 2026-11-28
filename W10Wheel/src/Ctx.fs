@@ -2105,10 +2105,12 @@ let private createSettingsDialog () =
     addTime trigger DataID.scrollLocktime 150 500
         (fun () -> isSingleTrigger() || isDoubleTrigger() || isKeyboardTrigger())
         "A trigger released within this time locks scroll mode"
-    // Neither trigger: nothing starts scroll mode
+    // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap
     trigger.AddStatus((fun () ->
         if isNoneTrigger() && not (isKeyboardTrigger()) then
             Some(SettingsForm.NoteKind.Warning, convLang "Scrolling is disabled")
+        elif isAdmin () && Remap.isSuspendedByTriggerConflict () then
+            Some(SettingsForm.NoteKind.Warning, convLang "Remapping is paused: scroll trigger conflicts with Left/Right")
         else None))
 
     let scroll = dialog.AddPage "Scroll"
@@ -2210,7 +2212,8 @@ let private createRemapDialog () =
     let dialog =
         new RemapForm.RemapDialog(convLang, isAdmin,
             (fun owner -> restartAsAdminWith owner (Some OPEN_REMAP_ARG)),
-            (fun () -> restarting))
+            (fun () -> restarting),
+            onApplied = (fun () -> refreshSettingsLater ()))
     retextRemapDialog <- dialog.RetextLater
     refreshRemapAdmin <- dialog.RefreshAdminState
     refreshRemapState <- dialog.RefreshState

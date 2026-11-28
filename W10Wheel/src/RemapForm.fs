@@ -61,7 +61,9 @@ let private makeChoices (physButton: int): Remap.Target[] =
     |> Array.ofList
 
 type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
-                 restartAsAdmin: IWin32Window -> unit, isRestarting: unit -> bool) =
+                 restartAsAdmin: IWin32Window -> unit, isRestarting: unit -> bool,
+                 ?onApplied: unit -> unit) =
+    let onApplied = defaultArg onApplied ignore
     let form = new Form()
     let mutable laidOut = false
     let mutable refreshing = false
@@ -280,6 +282,7 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
         match Remap.applyAndSave (draftConfig ()) with
         | Ok () ->
             loadFromApplied ()
+            onApplied ()
             true
         | Error e ->
             updateState ()
