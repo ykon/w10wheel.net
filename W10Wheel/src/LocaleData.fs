@@ -63,9 +63,13 @@ let private JapaneseMessage =
         "No Left or Right button", "左/右ボタンが存在しません";
         "No Left button", "左ボタンが存在しません";
         "No Right button", "右ボタンが存在しません";
-        "Left/Right button is assigned only to the scroll trigger", "左/右ボタンがスクロールのトリガーにしか割り当てられていません";
-        "Remapping is paused: Left/Right button is assigned only to the scroll trigger",
-            "左/右ボタンがスクロールのトリガーにしか割り当てられていないため、リマップを停止しています";
+        // Remap.conflictMessage and Remap.pausedMessage: the buttons are named as the rows of the dialog
+        "Middle Button conflicts with the trigger", "中ボタンはトリガーと競合しています";
+        "X1 Button conflicts with the trigger", "X1 ボタンはトリガーと競合しています";
+        "X2 Button conflicts with the trigger", "X2 ボタンはトリガーと競合しています";
+        "Remapping is paused: Middle Button conflicts with the trigger", "リマップ停止中: 中ボタンはトリガーと競合しています";
+        "Remapping is paused: X1 Button conflicts with the trigger", "リマップ停止中: X1 ボタンはトリガーと競合しています";
+        "Remapping is paused: X2 Button conflicts with the trigger", "リマップ停止中: X2 ボタンはトリガーと競合しています";
         "Click Apply to save and activate changes", "「適用」を押すと設定を保存して反映します";
         "The changes could not be saved to the remap file", "リマップ設定ファイルに保存できませんでした";
         "The remap file could not be read: remapping is disabled", "リマップ設定ファイルを読み込めませんでした (リマップは無効です)";

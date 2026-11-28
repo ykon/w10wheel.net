@@ -172,10 +172,10 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         applyButton.Enabled <- admin && isDirty () && err.IsNone
         updateAdminControl ()
 
-        if not (isDirty ()) && Remap.isSuspendedByTriggerConflict () then
-            showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
-                (conv "Remapping is paused: Left/Right button is assigned only to the scroll trigger")
-        else
+        match (if isDirty () then None else Remap.getPausedMessage ()) with
+        | Some paused ->
+            showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning (conv paused)
+        | None ->
             match err with
             | Some msg ->
                 showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning (conv msg)
@@ -210,15 +210,15 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
     let fitDialogWidth () =
         let statusTexts =
-            [| "Click Apply to save and activate changes"
-               "No Left or Right button"
-               "No Left button"
-               "No Right button"
-               "Left/Right button is assigned only to the scroll trigger"
-               "Remapping is paused: Left/Right button is assigned only to the scroll trigger"
-               "The changes could not be saved to the remap file"
-               "The remap file could not be read: remapping is disabled"
-               "The remap file contains invalid settings: remapping is disabled" |]
+            Array.append
+                [| "Click Apply to save and activate changes"
+                   "No Left or Right button"
+                   "No Left button"
+                   "No Right button"
+                   "The changes could not be saved to the remap file"
+                   "The remap file could not be read: remapping is disabled"
+                   "The remap file contains invalid settings: remapping is disabled" |]
+                (Remap.triggerButtons |> Array.collect (fun b -> [| Remap.conflictMessage b; Remap.pausedMessage b |]))
         // The width the status row takes with each text and its icon, as laid out (the text and the
         // icon are set again by updateState after): the dialog does not widen when one is shown. The
         // admin note has the same icon and label.

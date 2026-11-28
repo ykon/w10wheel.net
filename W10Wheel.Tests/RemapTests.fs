@@ -81,11 +81,11 @@ let ``validation requires Left and Right buttons to be assigned`` () =
     let rightViaX1 = mkTargets [ 1, Remap.Target.Disabled; 3, Remap.Target.Button 1 ]
     let leftViaX2 = mkTargets [ 0, Remap.Target.Disabled; 4, Remap.Target.Button 0 ]
     let leftViaX1 = mkTargets [ 0, Remap.Target.Disabled; 3, Remap.Target.Button 0 ]
-    Assert.Equal(Some "Left/Right button is assigned only to the scroll trigger",
+    Assert.Equal(Some "Middle Button conflicts with the trigger",
                  Remap.validateForTrigger Mouse.MiddleTrigger leftViaMiddle)
-    Assert.Equal(Some "Left/Right button is assigned only to the scroll trigger",
+    Assert.Equal(Some "X1 Button conflicts with the trigger",
                  Remap.validateForTrigger Mouse.X1Trigger rightViaX1)
-    Assert.Equal(Some "Left/Right button is assigned only to the scroll trigger",
+    Assert.Equal(Some "X2 Button conflicts with the trigger",
                  Remap.validateForTrigger Mouse.X2Trigger leftViaX2)
     Assert.Equal(None, Remap.validateForTrigger Mouse.MiddleTrigger leftViaX1)
     Assert.Equal(None, Remap.validateForTrigger Mouse.MiddleDragTrigger leftViaMiddle)
@@ -258,6 +258,7 @@ let ``applying the mapping ends the presses held as remapped`` () =
     eq Pass (receive (sentInputs 1).Head)
     Ctx.ForTests.setTrigger DataID.X1
     Assert.True(Remap.isSuspendedByTriggerConflict ())
+    Assert.Equal(Some "Remapping is paused: X1 Button conflicts with the trigger", Remap.getPausedMessage ())
     let released4 = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (X1, false) ], released4 |> List.choose buttonOfInput)
     receiveAll released4
@@ -600,7 +601,7 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
         conflictDlg.RefreshState ()
         Application.DoEvents ()
         Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
-        Assert.Equal("左/右ボタンがスクロールのトリガーにしか割り当てられていないため、リマップを停止しています", conflictDlg.StatusText ())
+        Assert.Equal("リマップ停止中: 中ボタンはトリガーと競合しています", conflictDlg.StatusText ())
         Ctx.ForTests.setTrigger DataID.LR
         conflictDlg.RefreshState ()
         Application.DoEvents ()
@@ -664,6 +665,7 @@ let ``single scroll trigger conflict blocks save, suspends remap on trigger swit
         Ctx.ForTests.setTrigger DataID.LR
         Assert.True(Remap.isActive ())
         Assert.False(Remap.isSuspendedByTriggerConflict ())
+        Assert.Equal(None, Remap.getPausedMessage ())
     finally
         cleanRemapFile ()
 
