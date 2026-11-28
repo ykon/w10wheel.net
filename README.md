@@ -38,8 +38,8 @@ To build the distribution zips (`artifacts/W10Wheel.NET-<version>.zip` and `arti
 pwsh build/package.ps1
 ```
 ## Release
-1. Update the version in `W10Wheel/src/AppDef.fs`, `W10Wheel/src/AssemblyInfo.fs` and `dist/Readme.ja.txt` (including the history line).
-2. Commit, then push a tag that matches the version: `git tag v2.8.0` and `git push origin v2.8.0`.
+1. Update the version in `W10Wheel/src/AppDef.fs`, `W10Wheel/src/AssemblyInfo.fs` and `dist/Readme.ja.txt` (including the history line), and write the release notes in `dist/release-notes/vX.Y.Z.md`.
+2. Commit, then push a tag that matches the version (`X.Y.Z` is `PROGRAM_VERSION`): `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
 3. GitHub Actions builds the two zips and creates a draft release with them. Review the draft on GitHub and publish it.
 
 ## License
