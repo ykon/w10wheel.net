@@ -113,10 +113,10 @@ let rec private validateWithConsumed (consumed: int option) (targets: Target[]):
     match hasLeft, hasRight with
     | true, true -> None
     | _ when consumed.IsSome && (validateWithConsumed None targets).IsNone ->
-        Some "Scroll trigger button cannot be the only Left or Right assignment"
-    | false, false -> Some "Left and Right buttons must both be assigned"
-    | false, true -> Some "Left button must be assigned"
-    | true, false -> Some "Right button must be assigned"
+        Some "Left/Right click is assigned only to the scroll trigger"
+    | false, false -> Some "Left and Right click are not assigned"
+    | false, true -> Some "Left click is not assigned"
+    | true, false -> Some "Right click is not assigned"
 
 let validateForTrigger (trigger: Mouse.Trigger) (targets: Target[]): string option =
     validateWithConsumed (consumedButtonOfTrigger trigger) targets

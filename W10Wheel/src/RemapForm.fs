@@ -174,7 +174,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
         if not (isDirty ()) && Remap.isSuspendedByTriggerConflict () then
             showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
-                (conv "Remapping is paused: scroll trigger conflicts with Left/Right")
+                (conv "Remapping is paused: Left/Right click is assigned only to the scroll trigger")
         else
             match err with
             | Some msg ->
@@ -211,26 +211,28 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     let fitDialogWidth () =
         let statusTexts =
             [| "Click Apply to save and activate changes"
-               "Left and Right buttons must both be assigned"
-               "Left button must be assigned"
-               "Right button must be assigned"
-               "Scroll trigger button cannot be the only Left or Right assignment"
-               "Remapping is paused: scroll trigger conflicts with Left/Right"
+               "Left and Right click are not assigned"
+               "Left click is not assigned"
+               "Right click is not assigned"
+               "Left/Right click is assigned only to the scroll trigger"
+               "Remapping is paused: Left/Right click is assigned only to the scroll trigger"
                "The changes could not be saved to the remap file"
                "The remap file could not be read: remapping is disabled"
                "The remap file contains invalid settings: remapping is disabled" |]
-        let maxStatusTextW =
+        // The width the status row takes with each text and its icon, as laid out (the text and the
+        // icon are set again by updateState after): the dialog does not widen when one is shown. The
+        // admin note has the same icon and label.
+        statusIcon.Visible <- true
+        setStatusIcon StockIconId.Warning
+        let rowWidth (text: string) =
+            statusLabel.Text <- text
+            statusPanel.GetPreferredSize(Size.Empty).Width
+        let maxRowW =
             statusTexts
-            |> Array.map (fun s -> measureWidth statusLabel (conv s))
-            |> Array.fold max (measureWidth adminLabel (conv "Available only as administrator"))
-        let iconW = max statusLabel.Font.Height adminLabel.Font.Height
-        let iconMarginH = adminIcon.Margin.Horizontal
-        let labelMarginH = max statusLabel.Margin.Horizontal adminLabel.Margin.Horizontal
-        let panelPadH = max statusPanel.Padding.Horizontal adminPanel.Padding.Horizontal
+            |> Array.map (fun s -> rowWidth (conv s))
+            |> Array.fold max (rowWidth (conv "Available only as administrator"))
         let panelMarginH = max statusPanel.Margin.Horizontal adminPanel.Margin.Horizontal
-        let neededForStatus =
-            iconW + iconMarginH + maxStatusTextW + labelMarginH + panelPadH + panelMarginH
-            - card.Margin.Horizontal + form.LogicalToDeviceUnits(8)
+        let neededForStatus = maxRowW + panelMarginH - card.Margin.Horizontal
         let minWidth = max (form.LogicalToDeviceUnits(360)) neededForStatus
         card.MinimumSize <- Size(minWidth, 0)
 
