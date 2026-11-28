@@ -211,9 +211,9 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     let fitDialogWidth () =
         let statusTexts =
             [| "Click Apply to save and activate changes"
-               "Left and Right buttons are not assigned"
-               "Left button is not assigned"
-               "Right button is not assigned"
+               "No Left or Right button"
+               "No Left button"
+               "No Right button"
                "Left/Right button is assigned only to the scroll trigger"
                "Remapping is paused: Left/Right button is assigned only to the scroll trigger"
                "The changes could not be saved to the remap file"

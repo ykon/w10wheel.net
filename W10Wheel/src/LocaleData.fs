@@ -60,9 +60,9 @@ let private JapaneseMessage =
         "Apply", "適用";
         "Apply and Close", "適用して閉じる";
         "Discard and Close", "破棄して閉じる";
-        "Left and Right buttons are not assigned", "左ボタンと右ボタンが割り当てられていません";
-        "Left button is not assigned", "左ボタンが割り当てられていません";
-        "Right button is not assigned", "右ボタンが割り当てられていません";
+        "No Left or Right button", "左/右ボタンが存在しません";
+        "No Left button", "左ボタンが存在しません";
+        "No Right button", "右ボタンが存在しません";
         "Left/Right button is assigned only to the scroll trigger", "左/右ボタンがスクロールのトリガーにしか割り当てられていません";
         "Remapping is paused: Left/Right button is assigned only to the scroll trigger",
             "左/右ボタンがスクロールのトリガーにしか割り当てられていないため、リマップを停止しています";
