@@ -2110,7 +2110,7 @@ let private createSettingsDialog () =
         if isNoneTrigger() && not (isKeyboardTrigger()) then
             Some(SettingsForm.NoteKind.Warning, convLang "Scrolling is disabled")
         elif isAdmin () && Remap.isSuspendedByTriggerConflict () then
-            Some(SettingsForm.NoteKind.Warning, convLang "Remapping is paused: Left/Right click is assigned only to the scroll trigger")
+            Some(SettingsForm.NoteKind.Warning, convLang "Remapping is paused: Left/Right button is assigned only to the scroll trigger")
         else None))
 
     let scroll = dialog.AddPage "Scroll"

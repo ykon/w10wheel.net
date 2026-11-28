@@ -174,7 +174,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
         if not (isDirty ()) && Remap.isSuspendedByTriggerConflict () then
             showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
-                (conv "Remapping is paused: Left/Right click is assigned only to the scroll trigger")
+                (conv "Remapping is paused: Left/Right button is assigned only to the scroll trigger")
         else
             match err with
             | Some msg ->
@@ -211,11 +211,11 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     let fitDialogWidth () =
         let statusTexts =
             [| "Click Apply to save and activate changes"
-               "Left and Right click are not assigned"
-               "Left click is not assigned"
-               "Right click is not assigned"
-               "Left/Right click is assigned only to the scroll trigger"
-               "Remapping is paused: Left/Right click is assigned only to the scroll trigger"
+               "Left and Right buttons are not assigned"
+               "Left button is not assigned"
+               "Right button is not assigned"
+               "Left/Right button is assigned only to the scroll trigger"
+               "Remapping is paused: Left/Right button is assigned only to the scroll trigger"
                "The changes could not be saved to the remap file"
                "The remap file could not be read: remapping is disabled"
                "The remap file contains invalid settings: remapping is disabled" |]

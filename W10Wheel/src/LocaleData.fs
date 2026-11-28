@@ -60,12 +60,12 @@ let private JapaneseMessage =
         "Apply", "適用";
         "Apply and Close", "適用して閉じる";
         "Discard and Close", "破棄して閉じる";
-        "Left and Right click are not assigned", "左クリックと右クリックが割り当てられていません";
-        "Left click is not assigned", "左クリックが割り当てられていません";
-        "Right click is not assigned", "右クリックが割り当てられていません";
-        "Left/Right click is assigned only to the scroll trigger", "左/右クリックがスクロールのトリガーにしか割り当てられていません";
-        "Remapping is paused: Left/Right click is assigned only to the scroll trigger",
-            "左/右クリックがスクロールのトリガーにしか割り当てられていないため、リマップを停止しています";
+        "Left and Right buttons are not assigned", "左ボタンと右ボタンが割り当てられていません";
+        "Left button is not assigned", "左ボタンが割り当てられていません";
+        "Right button is not assigned", "右ボタンが割り当てられていません";
+        "Left/Right button is assigned only to the scroll trigger", "左/右ボタンがスクロールのトリガーにしか割り当てられていません";
+        "Remapping is paused: Left/Right button is assigned only to the scroll trigger",
+            "左/右ボタンがスクロールのトリガーにしか割り当てられていないため、リマップを停止しています";
         "Click Apply to save and activate changes", "「適用」を押すと設定を保存して反映します";
         "The changes could not be saved to the remap file", "リマップ設定ファイルに保存できませんでした";
         "The remap file could not be read: remapping is disabled", "リマップ設定ファイルを読み込めませんでした (リマップは無効です)";
