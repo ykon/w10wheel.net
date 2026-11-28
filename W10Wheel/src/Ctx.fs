@@ -2109,8 +2109,8 @@ let private createSettingsDialog () =
     trigger.AddStatus((fun () ->
         if isNoneTrigger() && not (isKeyboardTrigger()) then
             Some(SettingsForm.NoteKind.Warning, convLang "Scrolling is disabled")
-        elif isAdmin () && Remap.isSuspendedByTriggerConflict () then
-            Some(SettingsForm.NoteKind.Warning, convLang "Remapping is paused: Left/Right button is assigned only to the scroll trigger")
+        elif isAdmin () then
+            Remap.getPausedMessage () |> Option.map (fun msg -> SettingsForm.NoteKind.Warning, convLang msg)
         else None))
 
     let scroll = dialog.AddPage "Scroll"

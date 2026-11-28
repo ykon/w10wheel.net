@@ -94,6 +94,16 @@ let consumedButtonOfTrigger (trigger: Mouse.Trigger): int option =
     | Mouse.X2Trigger -> Some 4
     | _ -> None
 
+// The buttons a scroll trigger can take (consumedButtonOfTrigger)
+let triggerButtons = [| 2; 3; 4 |]
+
+// The button the scroll trigger takes is named: each button has its own text in LocaleData
+let conflictMessage (button: int): string =
+    sprintf "%s conflicts with the trigger" (buttonLabel button)
+
+let pausedMessage (button: int): string =
+    sprintf "Remapping is paused: %s" (conflictMessage button)
+
 let rec private validateWithConsumed (consumed: int option) (targets: Target[]): string option =
     if isNull targets || targets.Length <> BUTTON_COUNT then
         raise (ArgumentException("targets must have 5 entries"))
@@ -113,10 +123,10 @@ let rec private validateWithConsumed (consumed: int option) (targets: Target[]):
     match hasLeft, hasRight with
     | true, true -> None
     | _ when consumed.IsSome && (validateWithConsumed None targets).IsNone ->
-        Some "Left/Right button is assigned only to the scroll trigger"
-    | false, false -> Some "Left and Right buttons are not assigned"
-    | false, true -> Some "Left button is not assigned"
-    | true, false -> Some "Right button is not assigned"
+        Some(conflictMessage consumed.Value)
+    | false, false -> Some "No Left or Right button"
+    | false, true -> Some "No Left button"
+    | true, false -> Some "No Right button"
 
 let validateForTrigger (trigger: Mouse.Trigger) (targets: Target[]): string option =
     validateWithConsumed (consumedButtonOfTrigger trigger) targets
@@ -130,7 +140,9 @@ type private State() =
     [<VolatileField>] static let mutable currentConfig = defaultConfig ()
     [<VolatileField>] static let mutable hasActiveMapping = false
     [<VolatileField>] static let mutable consumedButton = -1
-    [<VolatileField>] static let mutable suspendedByTriggerConflict = false
+    // The button the trigger takes while it suspends the mapping (-1: not suspended), kept with
+    // the state so that the paused message names the button that suspended it
+    [<VolatileField>] static let mutable suspendedByButton = -1
 
     static member CurrentConfig
         with get() = currentConfig
@@ -144,9 +156,9 @@ type private State() =
         with get() = consumedButton
         and set b = consumedButton <- b
 
-    static member SuspendedByTriggerConflict
-        with get() = suspendedByTriggerConflict
-        and set b = suspendedByTriggerConflict <- b
+    static member SuspendedByButton
+        with get() = suspendedByButton
+        and set b = suspendedByButton <- b
 
 let private currentConsumed (): int option =
     let b = State.ConsumedButton
@@ -172,7 +184,7 @@ let private recomputeActive (): bool =
     let cfg = State.CurrentConfig
     let hasMapping = cfg.enabled && Array.exists ((<>) Target.NoChange) cfg.targets
     let conflict = hasMapping && (validateWithConsumed (currentConsumed ()) cfg.targets).IsSome
-    State.SuspendedByTriggerConflict <- conflict
+    State.SuspendedByButton <- (if conflict then State.ConsumedButton else -1)
     let active = hasMapping && not conflict
     let changed = active <> State.HasActiveMapping
     State.HasActiveMapping <- active
@@ -198,7 +210,12 @@ let setScrollTrigger (trigger: Mouse.Trigger): unit =
         if recomputeActive () then resetHeld ())
 
 let isSuspendedByTriggerConflict (): bool =
-    State.SuspendedByTriggerConflict
+    State.SuspendedByButton >= 0
+
+// The status text while the trigger suspends the mapping
+let getPausedMessage (): string option =
+    let b = State.SuspendedByButton
+    if b >= 0 then Some(pausedMessage b) else None
 
 // Fast path for the hook thread: no allocation or lock when inactive or non-admin.
 let isActive (): bool =
