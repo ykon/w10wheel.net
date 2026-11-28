@@ -169,27 +169,28 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
         applyButton.Enabled <- admin && isDirty () && err.IsNone
         updateAdminControl ()
 
-        match err with
-        | Some msg ->
-            showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning (conv msg)
-        | None ->
-            if not (isDirty ()) && Remap.isSuspendedByTriggerConflict () then
-                showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
-                    (conv "Remapping is paused: scroll trigger conflicts with Left/Right")
-            elif Remap.getStoreError().IsSome then
-                showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
-                    (conv "The changes could not be saved to the remap file")
-            else
-                match Remap.getLoadError () with
-                | Some(Remap.ReadError _) ->
+        if not (isDirty ()) && Remap.isSuspendedByTriggerConflict () then
+            showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                (conv "Remapping is paused: scroll trigger conflicts with Left/Right")
+        else
+            match err with
+            | Some msg ->
+                showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning (conv msg)
+            | None ->
+                if Remap.getStoreError().IsSome then
                     showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
-                        (conv "The remap file could not be read: remapping is disabled")
-                | Some(Remap.InvalidFile _) ->
-                    showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
-                        (conv "The remap file contains invalid settings: remapping is disabled")
-                | None ->
-                    showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Plain
-                        (conv "Click Apply to save and activate changes")
+                        (conv "The changes could not be saved to the remap file")
+                else
+                    match Remap.getLoadError () with
+                    | Some(Remap.ReadError _) ->
+                        showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                            (conv "The remap file could not be read: remapping is disabled")
+                    | Some(Remap.InvalidFile _) ->
+                        showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                            (conv "The remap file contains invalid settings: remapping is disabled")
+                    | None ->
+                        showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Plain
+                            (conv "Click Apply to save and activate changes")
 
     let loadFromApplied () =
         withRefreshing (fun () ->
@@ -459,6 +460,7 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
         combos.[physButton].SelectedIndex <- (choices.[physButton] |> Array.findIndex ((=) Remap.Target.Disabled))
 
     member internal _.DialogWidth () = form.Width
+    member internal _.StatusText () = statusLabel.Text
 
     interface IDisposable with
         member _.Dispose () =

@@ -500,21 +500,24 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
         Assert.Equal(adminWidthJa, nonAdminWidthJa)
         Assert.Equal(adminWidthEn, nonAdminWidthEn)
 
-        // Trigger conflict state + RefreshState keep exact same width
+        // Trigger conflict state + RefreshState keep exact same width and update paused status
         Ctx.ForTests.setTrigger DataID.LR
         setRemap true [ 0, Remap.Target.Disabled; 2, Remap.Target.Button 0 ]
         use conflictDlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
         conflictDlg.Show ()
         Application.DoEvents ()
         Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
+        Assert.Equal("「適用」を押すと設定を保存して反映します", conflictDlg.StatusText ())
         Ctx.ForTests.setTrigger DataID.Middle
         conflictDlg.RefreshState ()
         Application.DoEvents ()
         Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
+        Assert.Equal("スクロールトリガーと競合するためリマップは一時停止中です", conflictDlg.StatusText ())
         Ctx.ForTests.setTrigger DataID.LR
         conflictDlg.RefreshState ()
         Application.DoEvents ()
-        Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ()))
+        Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
+        Assert.Equal("「適用」を押すと設定を保存して反映します", conflictDlg.StatusText ()))
 
 [<Fact>]
 let ``single scroll trigger conflict blocks save, suspends remap on trigger switch or reload, and resumes when resolved`` () =
@@ -617,6 +620,26 @@ let ``LR trigger resent remapped button is released on inputLost, exit, and when
     Assert.Equal<(Button * bool) list>([ (Right, true); (Right, false) ], sent3 |> List.choose buttonOfInput)
     Assert.Equal<Decision list>([ Pass; Pass ], sent3 |> List.map receive)
 
+    // 4. Multiple remapped LR presses from the same physical button with missed up retain independent releases
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    let downR = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], downR |> List.choose buttonOfInput)
+    eq Pass (receive downR.Head)
+    setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 400)
+    let downM = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, true) ], downM |> List.choose buttonOfInput)
+    eq Pass (receive downM.Head)
+    Ctx.inputLost ()
+    let relBoth = sentInputs 2
+    let relPairs = relBoth |> List.choose buttonOfInput
+    Assert.Contains((Right, false), relPairs)
+    Assert.Contains((Middle, false), relPairs)
+    for inp in relBoth do
+        eq Pass (receive inp)
+
 [<Fact>]
 let ``direct remap does not deliver Up when remapped Down fails SendInput or did not pass hook`` () =
     // 1. SendInput failure on remapped Right Down prevents Right Up from being sent on X1 Up
@@ -638,3 +661,17 @@ let ``direct remap does not deliver Up when remapped Down fails SendInput or did
     let rUp = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Right, false) ], rUp |> List.choose buttonOfInput)
     eq Suppress (receive rUp.Head)
+
+    // 3. Click completed before Pass Mode still delivers when sender resumes after a Pass Mode physical click
+    reset DataID.None DataID.None
+    setRemap true [ 3, Remap.Target.Button 1 ]
+    holdSender ()
+    eq Suppress (down X1 10 10 100)
+    eq Suppress (up X1 10 10 120)
+    setPassMode true
+    eq Pass (down X1 10 10 200)
+    eq Pass (up X1 10 10 220)
+    releaseSender ()
+    let delayed = sentInputs 2
+    Assert.Equal<(Button * bool) list>([ (Right, true); (Right, false) ], delayed |> List.choose buttonOfInput)
+    Assert.Equal<Decision list>([ Pass; Pass ], delayed |> List.map receive)
