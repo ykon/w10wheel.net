@@ -63,11 +63,22 @@ let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =
     let buttonEvent = if nCode < 0 then None else buttonOf (wParam.ToInt32()) info
     let passed = ref false
 
-    // Passes the event on, unless it is an up without its down (Windows.dropLoneUp)
+    // Passes the event on, unless it is an up without its down (Windows.dropLoneUp), or remapped.
+    // While no mapping is active, as before remapping existed: nothing is held as remapped then (the
+    // state is reset when the mapping is turned off, see Windows.resetRemapState).
     let callNextHook = (fun () ->
         match buttonEvent with
-        | Some(button, false) when Windows.dropLoneUp button info -> IntPtr(1)
-        | _ ->
+        | Some(button, isDown) when not (Remap.isActive ()) ->
+            if not isDown && Windows.dropLoneUp button info then
+                IntPtr(1)
+            else
+                passed.Value <- true
+                WinHook.callNextMouseHook nCode wParam info
+        | Some(button, isDown) ->
+            Windows.applyDirectRemap button isDown info (fun () ->
+                passed.Value <- true
+                WinHook.callNextMouseHook nCode wParam info)
+        | None ->
             passed.Value <- true
             WinHook.callNextMouseHook nCode wParam info)
 

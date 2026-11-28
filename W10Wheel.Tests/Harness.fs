@@ -40,6 +40,7 @@ let mutable private cursor = WinAPI.POINT(500, 400)
 let private excludedPoints = HashSet<int * int>()
 let mutable rawInputFails = false
 let private sent = ConcurrentQueue<WinAPI.MINPUT>()
+let mutable private failSendInput: (WinAPI.MINPUT -> bool) = (fun _ -> false)
 
 // The sender held (holdSender): SendInput waits, as when it is slow or busy
 let private senderGate = new ManualResetEventSlim(true)
@@ -56,9 +57,12 @@ let private OTHER_WINDOW = nativeint 1
 let private installHost () =
     Host.sendInput <- (fun input ->
         senderGate.Wait()
-        sent.Enqueue input
-        appLog.Enqueue(Choice2Of2 input)
-        true)
+        if failSendInput input then
+            false
+        else
+            sent.Enqueue input
+            appLog.Enqueue(Choice2Of2 input)
+            true)
     Host.getAsyncKeyState <- (fun vk -> lock keysDown (fun () -> if keysDown.Contains vk then 0x8000s else 0s))
     Host.setSystemCursor <- (fun _ _ -> ())
     Host.restoreSystemCursors <- (fun () -> true)
@@ -74,6 +78,7 @@ let private installHost () =
     Host.rootWindow <- id
     Host.processIdOfWindow <- (fun hWnd -> uint32 hWnd)
     Host.fullPathOfProcess <- (fun pid -> Some(if nativeint pid = EXCLUDED_WINDOW then EXCLUDED_PROGRAM else OTHER_PROGRAM))
+    Host.isAdmin <- (fun () -> true)
 
 let private deleteFolder (dir: string) =
     try
@@ -130,12 +135,20 @@ let noneSent (timeoutMs: int) = (takeSent Int32.MaxValue timeoutMs).IsEmpty
 
 let isScrolling () = Ctx.isScrollMode ()
 
+let setAdmin (b: bool) = Host.isAdmin <- (fun () -> b)
+let setPassMode (b: bool) = Ctx.ForTests.setPassMode b
+let setFailSendInput (f: WinAPI.MINPUT -> bool) = failSendInput <- f
+
 // The settings and the state as at a start (the given mouse trigger, keyboard trigger and
 // locktime), the desktop as the fake one is at first. Waits for the sender to send what an earlier
 // test queued.
 let reset (trigger: string) (targetVK: string) =
     initialized.Force()
     releaseSender ()
+    failSendInput <- (fun _ -> false)
+    Ctx.ForTests.setPassMode false
+    Host.isAdmin <- (fun () -> true)
+    Remap.ForTests.reset ()
     Ctx.inputLost ()
     takeSent Int32.MaxValue 50 |> ignore
     appLog.Clear()

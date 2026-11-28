@@ -80,3 +80,11 @@ let mutable fullPathOfProcess: uint32 -> string option =
             let success = WinAPI.QueryFullProcessImageName(hProcess, 0, buffer, &bufferSize)
             WinAPI.CloseHandle(hProcess) |> ignore
             if success then Some(buffer.ToString()) else None
+
+// Cached for the process lifetime (elevation does not change while running); tests can replace it.
+let private processIsAdmin =
+    lazy (
+        use identity = System.Security.Principal.WindowsIdentity.GetCurrent()
+        System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+
+let mutable isAdmin: unit -> bool = fun () -> processIsAdmin.Value

@@ -162,16 +162,19 @@ let private newPassModeGeneration () =
 type private Pass() =
     [<VolatileField>] static let mutable mode = false
 
+    static member SetModeCore (b: bool) =
+        lock passModeLock (fun () ->
+            if b then Volatile.Write(passModeGeneration, passModeGeneration.Value + 1)
+            mode <- b)
+        // Before waiting for the lock of Scroll (setScrollPassMode), which can dispatch
+        // messages: switched off again meanwhile, it would reset the handlers' state after
+        if b then onPassModeOn()
+        setScrollPassMode b
+
     static member Mode
         with get() = mode
         and set b =
-            lock passModeLock (fun () ->
-                if b then Volatile.Write(passModeGeneration, passModeGeneration.Value + 1)
-                mode <- b)
-            // Before waiting for the lock of Scroll (setScrollPassMode), which can dispatch
-            // messages: switched off again meanwhile, it would reset the handlers' state after
-            if b then onPassModeOn()
-            setScrollPassMode b
+            Pass.SetModeCore b
             // As it is now, as Scroll.SetPassMode does: switched again while waiting for its lock,
             // the other call has shown it already
             changeNotifyIcon mode
@@ -958,6 +961,9 @@ let private makeSetBooleanEvent id =
 // texts when the language has changed
 let mutable private refreshSettingsDialog: unit -> unit = (fun () -> ())
 let mutable private retextSettingsDialog: unit -> unit = (fun () -> ())
+let mutable private retextRemapDialog: unit -> unit = (fun () -> ())
+let mutable private refreshRemapAdmin: unit -> unit = (fun () -> ())
+let mutable private refreshRemapState: unit -> unit = (fun () -> ())
 // The settings shown again, nothing having been loaded (a number being typed kept)
 let mutable private refreshSettingsLater: unit -> unit = (fun () -> ())
 
@@ -976,9 +982,11 @@ let private setTrigger (text: string) =
     Debug.WriteLine("setTrigger: " + res.Name)
     let changed = res <> getFirstTrigger()
     Volatile.Write(firstTrigger, res)
+    Remap.setScrollTrigger res
     if not res.IsNone then lastMouseTrigger <- res
 
     changeTrigger changed
+    if changed then refreshRemapState ()
 
 let private addClick (item: ToolStripMenuItem) f =
     item.Click.Add (fun e -> f (e))
@@ -1126,6 +1134,9 @@ let RESTART_ADMIN_ARG = "--restartAdmin"
 // After RESTART_ADMIN_ARG: the settings dialog is opened again (restarted from it)
 [<Literal>]
 let OPEN_SETTINGS_ARG = "--openSettings"
+// After RESTART_ADMIN_ARG: the remap settings dialog is opened again (restarted from it)
+[<Literal>]
+let OPEN_REMAP_ARG = "--openRemapSettings"
 
 type AdminStart =
     | AdminStarted
@@ -1137,13 +1148,14 @@ type AdminStart =
 let private ERROR_CANCELLED = 1223
 
 // Starts W10Wheel as administrator (UAC) with the selected properties (a name has no quotes: see
-// isValidPropertiesName and Properties.exists), and the settings dialog if openSettings. Waits for
+// isValidPropertiesName and Properties.exists), and an optional dialog arg. Waits for
 // the answer to UAC.
-let startAsAdmin (openSettings: bool): AdminStart =
+let startAsAdmin (openArg: string option): AdminStart =
     try
         let name = getSelectedProperties()
+        let openPart = match openArg with Some arg -> " " + arg | None -> ""
         let args =
-            RESTART_ADMIN_ARG + (if openSettings then " " + OPEN_SETTINGS_ARG else "")
+            RESTART_ADMIN_ARG + openPart
             + (if name = Properties.DEFAULT_DEF then "" else " \"" + name + "\"")
         let psi = ProcessStartInfo(Environment.ProcessPath, args, UseShellExecute = true, Verb = "runas",
                                    WorkingDirectory = Environment.CurrentDirectory)
@@ -1153,10 +1165,7 @@ let startAsAdmin (openSettings: bool): AdminStart =
         | :? System.ComponentModel.Win32Exception as e when e.NativeErrorCode = ERROR_CANCELLED -> AdminCanceled
         | e -> AdminFailed e
 
-// Without changing the principal policy of the process (Thread.CurrentPrincipal)
-let isAdmin () =
-    use identity = System.Security.Principal.WindowsIdentity.GetCurrent()
-    System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)
+let isAdmin () = Host.isAdmin ()
 
 // See MessageForm.showAbout: a dialog of its own, dark as the settings dialog
 let private showAbout () =
@@ -1207,6 +1216,7 @@ let private setUILanguage lang =
         resetMenuText()
         notifyIcon.Text <- getTrayText Pass.Mode
         retextSettingsDialog()
+        retextRemapDialog()
 
 let private prop = Properties.Properties()
 
@@ -1843,11 +1853,12 @@ let private confirmUnstoredLoss (owner: IWin32Window) (lossText: string) (action
 // second instance as administrator, which would wait for the lock and then fail (double launch)
 let mutable private restarting = false
 
-let private restartAsAdmin (owner: IWin32Window) =
+let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
     if not restarting then
         restarting <- true
         // The button grayed until the answer
         refreshSettingsDialog()
+        refreshRemapAdmin()
         // Stored first: the new instance may read them before this one stores them again at its exit.
         // If some could not be (e.g. a read-only file), the new one would load the file without
         // them, and this one could not store them at its exit either: asked as when switching.
@@ -1856,10 +1867,11 @@ let private restartAsAdmin (owner: IWin32Window) =
                                     "Restart as administrator") then
             restarting <- false
             refreshSettingsDialog()
+            refreshRemapAdmin()
         else
             let ui = SynchronizationContext.Current
             Tasks.Task.Run(fun () ->
-                let res = startAsAdmin true
+                let res = startAsAdmin openArg
                 ui.Post((fun _ ->
                     match res with
                     | AdminStarted -> exitAction ()
@@ -1867,9 +1879,13 @@ let private restartAsAdmin (owner: IWin32Window) =
                     | AdminFailed _ ->
                         restarting <- false
                         refreshSettingsDialog()
+                        refreshRemapAdmin()
                         match res with
                         | AdminFailed e -> Dialog.errorMessageE e
                         | _ -> ()), null)) |> ignore
+
+let private restartAsAdmin (owner: IWin32Window) =
+    restartAsAdminWith owner (Some OPEN_SETTINGS_ARG)
 
 // The selected properties (not Default), then Default is selected
 let private deleteProperties (owner: IWin32Window) =
@@ -2089,10 +2105,12 @@ let private createSettingsDialog () =
     addTime trigger DataID.scrollLocktime 150 500
         (fun () -> isSingleTrigger() || isDoubleTrigger() || isKeyboardTrigger())
         "A trigger released within this time locks scroll mode"
-    // Neither trigger: nothing starts scroll mode
+    // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap
     trigger.AddStatus((fun () ->
         if isNoneTrigger() && not (isKeyboardTrigger()) then
             Some(SettingsForm.NoteKind.Warning, convLang "Scrolling is disabled")
+        elif isAdmin () && Remap.isSuspendedByTriggerConflict () then
+            Some(SettingsForm.NoteKind.Warning, convLang "Remapping is paused: Left/Right button is assigned only to the scroll trigger")
         else None))
 
     let scroll = dialog.AddPage "Scroll"
@@ -2190,11 +2208,32 @@ let private settingsDialog = lazy (createSettingsDialog())
 let showSettingsDialog () =
     settingsDialog.Value.Show()
 
+let private createRemapDialog () =
+    let dialog =
+        new RemapForm.RemapDialog(convLang, (fun msg -> Locale.convRemapTarget (getUILanguage()) msg), isAdmin,
+            (fun owner -> restartAsAdminWith owner (Some OPEN_REMAP_ARG)),
+            (fun () -> restarting),
+            onApplied = (fun () -> refreshSettingsLater ()))
+    retextRemapDialog <- dialog.RetextLater
+    refreshRemapAdmin <- dialog.RefreshAdminState
+    refreshRemapState <- dialog.RefreshState
+    dialog
+
+let private remapDialog = lazy (createRemapDialog())
+
+// Also at startup after a restart from the dialog (Program: OPEN_REMAP_ARG)
+let showRemapDialog () =
+    remapDialog.Value.Show()
+
 // In bold: the main item of the menu (the double click on the icon switches Pause)
 let private createSettingsMenuItem () =
     let item = createMenuItem_NonID "Settings..."
     item.Font <- new Drawing.Font(item.Font, Drawing.FontStyle.Bold)
     addClick item (fun _ -> showSettingsDialog ())
+
+let private createRemapMenuItem () =
+    let item = createMenuItem_NonID "Remap Settings..."
+    addClick item (fun _ -> showRemapDialog ())
 
 let private createContextMenuStrip (): ContextMenuStrip =
     let menu = new ContextMenuStrip()
@@ -2202,6 +2241,7 @@ let private createContextMenuStrip (): ContextMenuStrip =
     let add = fun (item: ToolStripMenuItem) -> menu.Items.Add(item) |> ignore
     // The settings are in the dialog. Pass Mode is also switched by a double click on the icon.
     add (createSettingsMenuItem())
+    add (createRemapMenuItem())
     add (createPassModeMenuItem())
     addSeparator menu.Items
 
@@ -2364,6 +2404,8 @@ module internal ForTests =
     let mouseHookLost () = mouseHookLost ()
     // The handlers' state reset as Pass Mode is turned on (its scroll ended by Scroll.SetPassMode)
     let passModeOn () = onPassModeOn ()
+    // Toggles Pass Mode without touching tray menu items or reinstalling Windows hooks
+    let setPassMode (b: bool) = Pass.SetModeCore b
     // The properties files (in Properties.USER_DIR)
     let reloadProperties () = tryReloadProperties ()
     let storeStatus () = storeStatus ()

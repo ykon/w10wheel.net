@@ -42,6 +42,37 @@ let private JapaneseMessage =
 
         "Settings...", "設定...";
         "Settings", "設定";
+        "Remap Settings...", "リマップ設定...";
+        "Remap Settings", "リマップ設定";
+        "Available only as administrator", "管理者として実行時のみ有効です";
+        "Enable button remapping", "リマップを有効にする";
+        "Left Button", "左ボタン";
+        "Right Button", "右ボタン";
+        "Middle Button", "中ボタン";
+        "X1 Button", "X1 ボタン";
+        "X2 Button", "X2 ボタン";
+        // Left, Right and Middle (the remap targets) are in RemapTargetJapanese: here they would
+        // also translate the Middle trigger, whose name stays English
+        "X1 (Back)", "X1 (戻る)";
+        "X2 (Forward)", "X2 (進む)";
+        "Disable", "無効";
+        "Clear", "クリア";
+        "Apply", "適用";
+        "Apply and Close", "適用して閉じる";
+        "Discard and Close", "破棄して閉じる";
+        "Left and Right buttons are not assigned", "左ボタンと右ボタンが割り当てられていません";
+        "Left button is not assigned", "左ボタンが割り当てられていません";
+        "Right button is not assigned", "右ボタンが割り当てられていません";
+        "Left/Right button is assigned only to the scroll trigger", "左/右ボタンがスクロールのトリガーにしか割り当てられていません";
+        "Remapping is paused: Left/Right button is assigned only to the scroll trigger",
+            "左/右ボタンがスクロールのトリガーにしか割り当てられていないため、リマップを停止しています";
+        "Click Apply to save and activate changes", "「適用」を押すと設定を保存して反映します";
+        "The changes could not be saved to the remap file", "リマップ設定ファイルに保存できませんでした";
+        "The remap file could not be read: remapping is disabled", "リマップ設定ファイルを読み込めませんでした (リマップは無効です)";
+        "The remap file contains invalid settings: remapping is disabled", "リマップ設定ファイルに不正な値があります (リマップは無効です)";
+        "Do you want to save your changes?", "設定した内容を保存しますか？";
+        "Discard changes and close?", "変更を破棄して閉じますか？";
+        "This configuration cannot be saved. Your changes will be lost.", "この設定は保存できないため、変更内容は失われます。";
         "General", "全般";
         "Scroll", "スクロール";
         "Mouse", "マウス";
@@ -206,4 +237,19 @@ let get_ja msg =
     match JapaneseMessage.TryFind msg with
     | Some ja_msg -> ja_msg
     | None -> msg
+
+// The remap targets that are also names of the triggers (Middle), kept apart from JapaneseMessage:
+// the triggers' names stay English (see "Trigger" above)
+let private RemapTargetJapanese =
+    [
+        "Left", "左";
+        "Right", "右";
+        "Middle", "中";
+    ] |> Map.ofList
+
+// A remap target (Remap.targetLabel): its own word first, else as get_ja
+let get_remap_target_ja msg =
+    match RemapTargetJapanese.TryFind msg with
+    | Some ja_msg -> ja_msg
+    | None -> get_ja msg
 
