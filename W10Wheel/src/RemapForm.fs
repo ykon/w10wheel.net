@@ -321,11 +321,10 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             elif res = discardBtn then
                 loadFromApplied ()
                 form.Hide()
-        | Some msg ->
+        | Some _ ->
             let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Warning,
                                       Heading = conv "Discard changes and close?",
                                       Text = conv "This configuration cannot be saved. Your changes will be lost.",
-                                      Footnote = TaskDialogFootnote(Text = conv msg, Icon = TaskDialogIcon.Error),
                                       AllowCancel = true)
             let discardBtn = TaskDialogButton(conv "Discard and Close")
             let cancelBtn = TaskDialogButton(conv "Cancel")
