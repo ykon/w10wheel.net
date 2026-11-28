@@ -51,9 +51,8 @@ let private JapaneseMessage =
         "Middle Button", "中ボタン";
         "X1 Button", "X1 ボタン";
         "X2 Button", "X2 ボタン";
-        "Left", "左";
-        "Right", "右";
-        "Middle", "中";
+        // Left, Right and Middle (the remap targets) are in RemapTargetJapanese: here they would
+        // also translate the Middle trigger, whose name stays English
         "X1 (Back)", "X1 (戻る)";
         "X2 (Forward)", "X2 (進む)";
         "Disable", "無効";
@@ -237,4 +236,19 @@ let get_ja msg =
     match JapaneseMessage.TryFind msg with
     | Some ja_msg -> ja_msg
     | None -> msg
+
+// The remap targets that are also names of the triggers (Middle), kept apart from JapaneseMessage:
+// the triggers' names stay English (see "Trigger" above)
+let private RemapTargetJapanese =
+    [
+        "Left", "左";
+        "Right", "右";
+        "Middle", "中";
+    ] |> Map.ofList
+
+// A remap target (Remap.targetLabel): its own word first, else as get_ja
+let get_remap_target_ja msg =
+    match RemapTargetJapanese.TryFind msg with
+    | Some ja_msg -> ja_msg
+    | None -> get_ja msg
 

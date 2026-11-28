@@ -15,3 +15,9 @@ let convLang lang msg =
     | _ ->
         Debug.WriteLine ("Not supported language: " + lang)
         msg
+
+// For the remap targets (Remap.targetLabel): see LocaleData.get_remap_target_ja
+let convRemapTarget lang msg =
+    match lang with
+    | DataID.Japanese -> LocaleData.get_remap_target_ja msg
+    | _ -> convLang lang msg

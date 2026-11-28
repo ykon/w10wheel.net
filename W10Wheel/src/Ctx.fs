@@ -2210,7 +2210,7 @@ let showSettingsDialog () =
 
 let private createRemapDialog () =
     let dialog =
-        new RemapForm.RemapDialog(convLang, isAdmin,
+        new RemapForm.RemapDialog(convLang, (fun msg -> Locale.convRemapTarget (getUILanguage()) msg), isAdmin,
             (fun owner -> restartAsAdminWith owner (Some OPEN_REMAP_ARG)),
             (fun () -> restarting),
             onApplied = (fun () -> refreshSettingsLater ()))

@@ -60,7 +60,8 @@ let private makeChoices (physButton: int): Remap.Target[] =
     (Remap.Target.NoChange :: others) @ [ Remap.Target.Disabled ]
     |> Array.ofList
 
-type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
+// convTarget: the texts of the remap targets (Locale.convRemapTarget), apart from conv
+type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: unit -> bool,
                  restartAsAdmin: IWin32Window -> unit, isRestarting: unit -> bool,
                  ?onApplied: unit -> unit) =
     let onApplied = defaultArg onApplied ignore
@@ -248,7 +249,7 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
                         let cb = combos.[i]
                         cb.Items.Clear()
                         for t in choices.[i] do
-                            cb.Items.Add(conv (Remap.targetLabel t)) |> ignore
+                            cb.Items.Add(convTarget (Remap.targetLabel t)) |> ignore
                         cb.SelectedIndex <- savedIndices.[i]
                     fitComboBoxes ()
                     clearButton.Text <- conv "Clear"

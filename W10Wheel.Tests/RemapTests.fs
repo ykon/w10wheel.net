@@ -52,6 +52,16 @@ let private cleanRemapFile () =
         File.Delete(path)
 
 [<Fact>]
+let ``remap target texts do not translate the trigger names`` () =
+    // The Middle trigger's name stays English in the trigger list
+    Assert.Equal("Middle", Locale.convLang DataID.Japanese "Middle")
+    Assert.Equal("中", Locale.convRemapTarget DataID.Japanese "Middle")
+    Assert.Equal("左", Locale.convRemapTarget DataID.Japanese "Left")
+    Assert.Equal("右", Locale.convRemapTarget DataID.Japanese "Right")
+    Assert.Equal("X1 (戻る)", Locale.convRemapTarget DataID.Japanese "X1 (Back)")
+    Assert.Equal("Middle", Locale.convRemapTarget DataID.English "Middle")
+
+[<Fact>]
 let ``validation requires Left and Right buttons to be assigned`` () =
     Remap.ForTests.reset ()
     Assert.Equal(None, Remap.validate (mkTargets []))
@@ -452,7 +462,7 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
 
         // Non-admin with default config (Japanese)
         let nonAdminWidthJa =
-            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, (fun () -> false), ignore, (fun () -> false))
+            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, Locale.convRemapTarget DataID.Japanese, (fun () -> false), ignore, (fun () -> false))
             dlg.Show ()
             Application.DoEvents ()
             checkLayout dlg [| ""; ""; ""; ""; "" |]
@@ -464,7 +474,7 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
 
         // Non-admin with default config (English)
         let nonAdminWidthEn =
-            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.English, (fun () -> false), ignore, (fun () -> false))
+            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.English, Locale.convRemapTarget DataID.English, (fun () -> false), ignore, (fun () -> false))
             dlg.Show ()
             Application.DoEvents ()
             checkLayout dlg [| ""; ""; ""; ""; "" |]
@@ -473,7 +483,7 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
         // Admin with active remap config (English and Japanese, including X1/X2 labels)
         setRemap true [ 1, Remap.Target.Button 3; 2, Remap.Target.Button 4; 3, Remap.Target.Button 1; 4, Remap.Target.Button 2 ]
         let adminWidthEn =
-            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.English, (fun () -> true), ignore, (fun () -> false))
+            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.English, Locale.convRemapTarget DataID.English, (fun () -> true), ignore, (fun () -> false))
             dlg.Show ()
             Application.DoEvents ()
             checkLayout dlg [| ""; "X1 (Back)"; "X2 (Forward)"; "Right"; "Middle" |]
@@ -482,7 +492,7 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
             dlg.DialogWidth ()
 
         let adminWidthJa =
-            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
+            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, Locale.convRemapTarget DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
             dlg.Show ()
             Application.DoEvents ()
             checkLayout dlg [| ""; "X1 (戻る)"; "X2 (進む)"; "右"; "中" |]
@@ -503,7 +513,7 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
         // Trigger conflict state + RefreshState keep exact same width and update paused status
         Ctx.ForTests.setTrigger DataID.LR
         setRemap true [ 0, Remap.Target.Disabled; 2, Remap.Target.Button 0 ]
-        use conflictDlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
+        use conflictDlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, Locale.convRemapTarget DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
         conflictDlg.Show ()
         Application.DoEvents ()
         Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
