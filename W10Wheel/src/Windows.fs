@@ -113,17 +113,18 @@ let private decodeKind (extra: uint64): (ResendKind * int * int) option =
         | 2UL -> Some(ResendKind.Release, srcButton, id)
         | _ -> None
 
-// The kind, source button, and press of an input resent alone (see resendExtra): None for the
-// others, and in a 32-bit process (no kind)
+// The kind, source button, and press of an input resent alone (see resendExtra / remapExtra):
+// None for the others, and in a 32-bit process (no kind)
 let private inputResendKind (input: WinAPI.MINPUT): (ResendKind * int * int) option =
     let extra = input.mi.dwExtraInfo.ToUInt64()
-    if IntPtr.Size = 8 && (extra &&& 0xFFFFFFFFUL) = uint64 resendTag then
+    let tag = extra &&& 0xFFFFFFFFUL
+    if IntPtr.Size = 8 && (tag = uint64 resendTag || tag = uint64 remapTag) then
         decodeKind extra
     else
         None
 
 // The press of the last down resent alone that was sent, by physical source button (0..4; 0: none),
-// for the exit (see isSendableAtExit). Under sendLock.
+// for dropping unmatched releases and for the exit (see isSendableAtExit). Under sendLock.
 let private sentDownId = Array.create Remap.BUTTON_COUNT 0
 
 let private recordSentDown (input: WinAPI.MINPUT) =
@@ -189,10 +190,10 @@ let private sendUps (ups: WinAPI.MINPUT[]) =
 let private isSingleUp (msgs: WinAPI.MINPUT[]) =
     msgs.Length = 1 && isUp msgs.[0]
 
-// At exit, an up for a down resent earlier is still sent. But it is sent after the hooks are
-// removed (when the mark of closeInput comes, see closeOnSender), and nothing drops the up resent
-// for a down resent alone that was not sent (see dropResent): it is sent only if that down was,
-// or it would be an up without a down (e.g. a right up opens a context menu).
+// At exit, an up for a down resent or remapped earlier is still sent. But it is sent after the
+// hooks are removed (when the mark of closeInput comes, see closeOnSender), and nothing drops the
+// up for a down that was not sent (see dropResent): it is sent only if that down was, or it would
+// be an up without a down (e.g. a right up opens a context menu).
 let private isSendableAtExit (msgs: WinAPI.MINPUT[]) =
     isSingleUp msgs &&
         match inputResendKind msgs.[0] with
@@ -204,6 +205,9 @@ let private sendBatch (generation: int) (msgs: WinAPI.MINPUT[]) = lock sendLock 
         // At exit: an up for a down resent earlier is still sent, after the unsent ones, when the
         // mark of closeInput comes (closeOnSender)
         if isSendableAtExit msgs then
+            match inputResendKind msgs.[0] with
+            | Some(ResendKind.Release, srcButton, _) -> sentDownId.[srcButton] <- 0
+            | _ -> ()
             addUnsent msgs
         else
             Debug.WriteLine("sendBatch: dropped (closing)")
@@ -215,12 +219,19 @@ let private sendBatch (generation: int) (msgs: WinAPI.MINPUT[]) = lock sendLock 
         match msgs.Length with
         | 0 -> ()
         | 1 when isUp msgs.[0] ->
-            // An up for a down resent earlier (e.g. the LR trigger resent the down and the
-            // physical up was suppressed): it must be sent, or the button stays pressed
-            sendUps msgs
+            // An up for a down resent or remapped earlier: only sent if its down was sent,
+            // or the application would receive a lone up.
+            match inputResendKind msgs.[0] with
+            | Some(ResendKind.Release, srcButton, id) when id <> sentDownId.[srcButton] ->
+                Debug.WriteLine("sendBatch: dropped an up (down not sent)")
+            | Some(ResendKind.Release, srcButton, _) ->
+                sentDownId.[srcButton] <- 0
+                sendUps msgs
+            | _ ->
+                sendUps msgs
         | 1 when isDown msgs.[0] ->
-            // A down resent alone (its up comes later). Not before unsent ups: they would be
-            // sent after it, releasing it. Its up is then dropped by the hook (dropResent).
+            // A down sent alone (its up comes later). Not before unsent ups: they would be
+            // sent after it, releasing it. Its up is then dropped by sendBatch / dropResent.
             if not (isNull unsent.Value) then
                 Debug.WriteLine("sendBatch: dropped a down (unsent ups)")
             elif sendOne msgs.[0] then
@@ -303,12 +314,18 @@ let private senderThread = new Thread(fun () ->
 senderThread.IsBackground <- true
 senderThread.Start()
 
-let private resendExtra (kind: ResendKind) (srcButton: int) (pressId: int): uint64 =
+let private taggedExtra (tag: uint32) (kind: ResendKind) (srcButton: int) (pressId: int): uint64 =
     if IntPtr.Size = 8 then
         let upper = (kindBits kind <<< 24) ||| ((uint64 (srcButton &&& 0xF)) <<< 20) ||| uint64 (pressId &&& PRESS_ID_MASK)
-        (upper <<< 32) ||| uint64 resendTag
+        (upper <<< 32) ||| uint64 tag
     else
-        uint64 resendTag
+        uint64 tag
+
+let private resendExtra (kind: ResendKind) (srcButton: int) (pressId: int): uint64 =
+    taggedExtra resendTag kind srcButton pressId
+
+let private remapExtra (kind: ResendKind) (srcButton: int) (pressId: int): uint64 =
+    taggedExtra remapTag kind srcButton pressId
 
 // LLMHF_INJECTED, LLMHF_LOWER_IL_INJECTED
 // https://msdn.microsoft.com/en-ca/library/windows/desktop/ms644970(v=vs.85).aspx
@@ -331,14 +348,14 @@ let isResendClickEvent (me: MouseEvent) =
     me.Info.dwExtraInfo.ToUInt64() = uint64 resendClickTag
 
 let private isRemapInfo (info: HookInfo) =
-    info.dwExtraInfo.ToUInt64() = uint64 remapTag
+    (info.dwExtraInfo.ToUInt64() &&& 0xFFFFFFFFUL) = uint64 remapTag
 
 let isRemapEvent (me: MouseEvent) =
     isRemapInfo me.Info
 
-// (kind, source physical button, press ID) of a resent input
+// (kind, source physical button, press ID) of a resent or remapped input
 let private resendKind (info: HookInfo): (ResendKind * int * int) option =
-    if isInjected info && isResendInfo info then
+    if isInjected info && (isResendInfo info || isRemapInfo info) then
         decodeKind (info.dwExtraInfo.ToUInt64())
     else
         None
@@ -348,9 +365,11 @@ let private NO_PRESS = 0 // the IDs are 1 to PRESS_ID_MASK - 1
 // More presses than a sender held back that long could have queued
 let private MAX_RELEASES_QUEUED = 16
 
-// The latest physical press of a button and the downs resent alone for it (LR trigger), as the
-// hook sees them: in the order the target application gets the inputs, whenever SendInput
-// returns. What reached the application, not what the triggers do with the up (Ctx.LastFlags).
+let private pressLock = new Object()
+
+// The latest physical press of a button and the downs resent or remapped for it, as the hook sees
+// them: in the order the target application gets the inputs, whenever SendInput returns. What
+// reached the application, not what the triggers do with the up (Ctx.LastFlags).
 type private Press =
     { // The ID of the last physical down (see handlingButton); the waits and resends for it carry
       // it (pressIdOf)
@@ -358,60 +377,83 @@ type private Press =
       // The physical up of that press has passed W10Wheel (e.g. in Pass Mode, or after initState
       // reset the flags)
       mutable upPassed: bool
-      // The press whose down (physical, or resent alone) has reached the application, with no up
-      // since (NO_PRESS if none)
+      // The press whose down (physical, resent alone, or remapped) has reached the application, with
+      // no up since (NO_PRESS if none)
       mutable downPassedId: int
       // The output button (0..4, or -1 if none) of the down that reached the application
       mutable downPassedButton: int
       // The physical down of that press did not pass (W10Wheel suppressed it)
       mutable downSuppressed: bool
-      // The presses whose up has been resent (queued, see resendUp) for their down resent alone,
-      // until that up reaches the hook: their down is not dropped if a later press has started
-      // before it is sent (e.g. the sender busy with a click), it is released by that up.
-      // Several, in their order: a press can follow before the sender has sent the earlier one's
-      // (e.g. slow, while each LR trigger's wait is ended by another button). The oldest are
-      // forgotten past MAX_RELEASES_QUEUED (an up that never comes: its down was not sent either).
-      // Cleared if a later physical down passes directly to the application, so a stale resent
-      // click cannot break a held press or fire out of order after it.
-      releasesQueued: List<int> }
+      // The presses whose up has been queued (see resendUp / sendRemapUp / releaseRemappedDowns)
+      // for their down resent or remapped, until that up reaches the hook: their down is not dropped
+      // if a later press has started before it is sent, it is released by that up.
+      releasesQueued: List<int>
+      // Active (pressId, targetButton) pairs for remapped/resent downs (button <> srcButton) that
+      // have passed the hook and whose Release has not yet passed the hook.
+      remappedDownsPassed: List<int * int> }
+
+let private isReleaseQueued (p: Press) (id: int) =
+    lock pressLock (fun () -> p.releasesQueued.Contains(id))
 
 let private queueRelease (p: Press) (id: int) =
-    p.releasesQueued.Remove(id) |> ignore
-    p.releasesQueued.Add(id)
-    while p.releasesQueued.Count > MAX_RELEASES_QUEUED do
-        p.releasesQueued.RemoveAt(0)
+    lock pressLock (fun () ->
+        p.releasesQueued.Remove(id) |> ignore
+        p.releasesQueued.Add(id)
+        while p.releasesQueued.Count > MAX_RELEASES_QUEUED do
+            p.releasesQueued.RemoveAt(0))
 
-// By button (0: left, 1: right, 2: middle, 3: X1, 4: X2; only left and right are resent alone).
-// Used on the hook thread only.
+// By button (0: left, 1: right, 2: middle, 3: X1, 4: X2).
+// Used on the hook thread, with releasesQueued / remappedDownsPassed guarded by pressLock.
 let private presses =
     Array.init Remap.BUTTON_COUNT (fun _ ->
-        { id = NO_PRESS; upPassed = false; downPassedId = NO_PRESS; downPassedButton = -1; downSuppressed = false; releasesQueued = List<int>() })
+        { id = NO_PRESS; upPassed = false; downPassedId = NO_PRESS; downPassedButton = -1; downSuppressed = false
+          releasesQueued = List<int>(); remappedDownsPassed = List<int * int>() })
 let mutable private lastPressId = 0
 
-// Target button currently held down by direct remapping (-1 if none), indexed by physical button.
+// Packed (pressId <<< 4) ||| targetButton currently held down by direct remapping (-1 if none),
+// indexed by physical button.
 let private remappedDirect = Array.create Remap.BUTTON_COUNT -1
+
+let private packDirect (pressId: int) (targetBtn: int): int =
+    (pressId <<< 4) ||| (targetBtn &&& 0xF)
+
+let private unpackDirect (packed: int): (int * int) option =
+    if packed < 0 then None else Some(packed >>> 4, packed &&& 0xF)
+
+// The remap target resolved when resendDown ran, per left/right physical button, so resendUp
+// and releaseRemappedDowns release the exact same target even if remap config changes while held.
+let private resentTargets = Array.init 2 (fun _ -> ref (NO_PRESS, Remap.Target.NoChange))
+
+let private clearResentTargetIf (srcButton: int) (expectedId: int) =
+    if srcButton >= 0 && srcButton < resentTargets.Length then
+        let cur = Volatile.Read(&resentTargets.[srcButton].contents)
+        if fst cur = expectedId then
+            Interlocked.CompareExchange(&resentTargets.[srcButton].contents, (NO_PRESS, Remap.Target.NoChange), cur) |> ignore
 
 // Called by the mouse hook for a button down or up before it is handled, also in
 // Pass Mode: true to drop it.
-// - A down resent alone for a press whose physical up has passed (or for an earlier press)
-//   would leave the button pressed. Not if its up has been resent (releasesQueued): it comes
+// - A down resent/remapped for a press whose physical up has passed (or for an earlier press)
+//   would leave the button pressed. Not if its up has been queued (releasesQueued): it comes
 //   after, and the press would be lost.
-// - The up resent for a down resent alone that did not reach the application (dropped above,
+// - The up queued for a down that did not reach the application (dropped above,
 //   or not sent) would be an up without a down (e.g. a right up opens a context menu).
-// The up resent ends its press's wait for its down (releasesQueued), dropped or passed.
+// The up queued ends its press's wait for its down (releasesQueued), dropped or passed.
 let dropResent (button: int) (isDown: bool) (info: HookInfo): bool =
     match resendKind info with
     | Some(ResendKind.Down, srcButton, id) when isDown ->
         let p = presses.[srcButton]
-        if (id <> p.id || p.upPassed) && not (p.releasesQueued.Contains(id)) then
+        if (id <> p.id || p.upPassed) && not (isReleaseQueued p id) then
             Debug.WriteLine("dropResent: a down after its physical up")
             true
         else
             false
     | Some(ResendKind.Release, srcButton, id) when not isDown ->
         let p = presses.[srcButton]
-        p.releasesQueued.Remove(id) |> ignore
-        if id <> p.downPassedId then
+        let allow =
+            lock pressLock (fun () ->
+                p.releasesQueued.Remove(id) |> ignore
+                id = p.downPassedId || p.remappedDownsPassed.Exists(fun (pid, _) -> pid = id))
+        if not allow then
             Debug.WriteLine("dropResent: an up for a down not passed")
             true
         else
@@ -439,21 +481,35 @@ let handledButton (button: int) (isDown: bool) (info: HookInfo) (passed: bool) =
         if isDown then
             match resendKind info with
             | Some(ResendKind.Down, srcButton, id) ->
-                presses.[srcButton].downPassedId <- id
-                presses.[srcButton].downPassedButton <- button
+                let srcPress = presses.[srcButton]
+                srcPress.downPassedId <- id
+                srcPress.downPassedButton <- button
+                if button <> srcButton then
+                    lock pressLock (fun () ->
+                        srcPress.remappedDownsPassed.RemoveAll(fun (pid, _) -> pid = id) |> ignore
+                        srcPress.remappedDownsPassed.Add((id, button))
+                        while srcPress.remappedDownsPassed.Count > MAX_RELEASES_QUEUED do
+                            srcPress.remappedDownsPassed.RemoveAt(0))
             | _ when not (isInjected info) ->
                 p.downPassedId <- p.id
                 p.downPassedButton <- button
-                p.releasesQueued.Clear()
+                lock pressLock (fun () ->
+                    p.releasesQueued.RemoveAll(fun qid ->
+                        not (p.remappedDownsPassed.Exists(fun (pid, _) -> pid = qid))) |> ignore)
             | _ -> ()
         else
             match resendKind info with
-            | Some(ResendKind.Release, srcButton, _) ->
-                presses.[srcButton].downPassedId <- NO_PRESS
-                presses.[srcButton].downPassedButton <- -1
+            | Some(ResendKind.Release, srcButton, id) ->
+                let srcPress = presses.[srcButton]
+                lock pressLock (fun () ->
+                    srcPress.remappedDownsPassed.RemoveAll(fun (pid, _) -> pid = id) |> ignore)
+                if srcPress.downPassedId = id then
+                    srcPress.downPassedId <- NO_PRESS
+                    srcPress.downPassedButton <- -1
             | _ when not (isInjected info) ->
-                p.downPassedId <- NO_PRESS
-                p.downPassedButton <- -1
+                if p.downPassedButton = button || p.downPassedButton < 0 then
+                    p.downPassedId <- NO_PRESS
+                    p.downPassedButton <- -1
                 p.upPassed <- true
             | _ -> ()
 
@@ -533,19 +589,59 @@ let private createButtonInput (pt: WinAPI.POINT) (button: int) (isDown: bool) (e
         | _ -> raise (ArgumentOutOfRangeException("button"))
     createInput pt data flags 0u extra
 
-let private sendRemapDown (targetButton: int) (pt: WinAPI.POINT) =
-    enqueue (Ctx.getPassModeGeneration()) [| createButtonInput pt targetButton true (uint64 remapTag) |]
+let private sendRemapDown (srcButton: int) (pressId: int) (targetButton: int) (pt: WinAPI.POINT) =
+    enqueue (Ctx.getPassModeGeneration()) [| createButtonInput pt targetButton true (remapExtra ResendKind.Down srcButton pressId) |]
 
-let private sendRemapUp (targetButton: int) (pt: WinAPI.POINT) =
-    enqueue (Ctx.getPassModeGeneration()) [| createButtonInput pt targetButton false (uint64 remapTag) |]
+let private sendRemapUp (srcButton: int) (pressId: int) (targetButton: int) (pt: WinAPI.POINT) =
+    enqueue (Ctx.getPassModeGeneration()) [| createButtonInput pt targetButton false (remapExtra ResendKind.Release srcButton pressId) |]
 
-// Releases any target buttons whose physical buttons are still tracked as remapped-down.
+// Releases any target buttons whose physical buttons are still tracked as remapped-down
+// (direct remap, LR-resent down that passed hook, or LR-resent down still queued).
 let releaseRemappedDowns () =
     let pt = Host.getCursorPos () |> Option.defaultValue (WinAPI.POINT(0, 0))
+    let toRelease = List<int * int * int * bool>()
+
     for i in 0 .. Remap.BUTTON_COUNT - 1 do
-        let targetBtn = Interlocked.Exchange(&remappedDirect.[i], -1)
-        if targetBtn >= 0 then
-            sendRemapUp targetBtn pt
+        match unpackDirect (Interlocked.Exchange(&remappedDirect.[i], -1)) with
+        | Some(id, targetBtn) ->
+            queueRelease presses.[i] id
+            toRelease.Add((i, id, targetBtn, true))
+        | None -> ()
+
+    lock pressLock (fun () ->
+        for i in 0 .. Remap.BUTTON_COUNT - 1 do
+            let p = presses.[i]
+            for (id, targetBtn) in p.remappedDownsPassed do
+                if not (p.releasesQueued.Contains(id)) then
+                    p.releasesQueued.Remove(id) |> ignore
+                    p.releasesQueued.Add(id)
+                    while p.releasesQueued.Count > MAX_RELEASES_QUEUED do
+                        p.releasesQueued.RemoveAt(0)
+                    toRelease.Add((i, id, targetBtn, false)))
+
+    for i in 0 .. resentTargets.Length - 1 do
+        match Interlocked.Exchange(&resentTargets.[i].contents, (NO_PRESS, Remap.Target.NoChange)) with
+        | recordedId, Remap.Target.Button dst when recordedId <> NO_PRESS && dst <> i ->
+            let added =
+                lock pressLock (fun () ->
+                    let p = presses.[i]
+                    if p.releasesQueued.Contains(recordedId) then
+                        false
+                    else
+                        p.releasesQueued.Add(recordedId)
+                        while p.releasesQueued.Count > MAX_RELEASES_QUEUED do
+                            p.releasesQueued.RemoveAt(0)
+                        true)
+            if added then
+                toRelease.Add((i, recordedId, dst, false))
+        | _ -> ()
+
+    let gen = Ctx.getPassModeGeneration()
+    for (srcBtn, id, targetBtn, isRemapTag) in toRelease do
+        if isRemapTag then
+            sendRemapUp srcBtn id targetBtn pt
+        else
+            enqueue gen [| createButtonInput pt targetBtn false (resendExtra ResendKind.Release srcBtn id) |]
 
 // The buttons' ups may have been missed (no hook saw them; the physical up reached the application
 // then): the session was locked or the system suspended (Ctx.inputLost), or Windows had removed the
@@ -558,10 +654,12 @@ let releaseRemappedDowns () =
 // told). On the hook thread (the thread of the message loop).
 let forgetPresses () =
     releaseRemappedDowns ()
-    for p in presses do
+    for i in 0 .. Remap.BUTTON_COUNT - 1 do
+        let p = presses.[i]
         p.downSuppressed <- false
-        p.downPassedButton <- -1
-        if not (p.releasesQueued.Contains(p.id)) then
+        if p.downPassedButton = i then
+            p.downPassedButton <- -1
+        if not (isReleaseQueued p p.id) then
             p.upPassed <- true
 
 let setForgetPresses () =
@@ -572,27 +670,31 @@ let applyDirectRemap (button: int) (isDown: bool) (info: HookInfo) (passOriginal
     if isInjected info then
         passOriginal ()
     elif not isDown then
-        let remapped = Interlocked.Exchange(&remappedDirect.[button], -1)
-        if remapped >= 0 then
-            sendRemapUp remapped info.pt
+        match unpackDirect (Interlocked.Exchange(&remappedDirect.[button], -1)) with
+        | Some(id, targetBtn) ->
+            queueRelease presses.[button] id
+            sendRemapUp button id targetBtn info.pt
             IntPtr(1)
-        else
+        | None ->
             let p = presses.[button]
-            if p.downPassedId = p.id && p.downPassedButton >= 0 && p.downPassedButton <> button then
+            if p.downPassedId = p.id && p.downPassedButton >= 0 && p.downPassedButton <> button && not (isReleaseQueued p p.downPassedId) then
+                let id = p.downPassedId
                 let targetBtn = p.downPassedButton
-                p.downPassedId <- NO_PRESS
-                p.downPassedButton <- -1
+                queueRelease p id
+                clearResentTargetIf button id
                 p.upPassed <- true
-                sendRemapUp targetBtn info.pt
+                enqueue (Ctx.getPassModeGeneration()) [| createButtonInput info.pt targetBtn false (resendExtra ResendKind.Release button id) |]
                 IntPtr(1)
             elif dropLoneUp button info then
                 IntPtr(1)
             else
                 passOriginal ()
     else
-        let oldRemapped = Interlocked.Exchange(&remappedDirect.[button], -1)
-        if oldRemapped >= 0 then
-            sendRemapUp oldRemapped info.pt
+        match unpackDirect (Interlocked.Exchange(&remappedDirect.[button], -1)) with
+        | Some(oldId, oldTarget) ->
+            queueRelease presses.[button] oldId
+            sendRemapUp button oldId oldTarget info.pt
+        | None -> ()
         if Ctx.isPassMode () || not (Remap.isActive ()) then
             passOriginal ()
         else
@@ -600,8 +702,9 @@ let applyDirectRemap (button: int) (isDown: bool) (info: HookInfo) (passOriginal
             | Remap.Target.NoChange -> passOriginal ()
             | Remap.Target.Disabled -> IntPtr(1)
             | Remap.Target.Button targetBtn ->
-                Volatile.Write(&remappedDirect.[button], targetBtn)
-                sendRemapDown targetBtn info.pt
+                let id = presses.[button].id
+                Volatile.Write(&remappedDirect.[button], packDirect id targetBtn)
+                sendRemapDown button id targetBtn info.pt
                 IntPtr(1)
 
 // The wheel events of scroll mode
@@ -899,10 +1002,6 @@ let resendClickDU (down:MouseEvent) (up:MouseEvent) =
     | RightDown(_), RightUp(_) -> resendClick(RightClick(down.Info))
     | _ -> raise (ArgumentException())
 
-// The remap target resolved when resendDown ran, per left/right physical button, so resendUp
-// releases the exact same target even if remap config changes while the button is held.
-let private resentTargets = Array.init 2 (fun _ -> ref (NO_PRESS, Remap.Target.NoChange))
-
 // pressId: the press of the physical down (pressIdOf, recorded when the wait started)
 let resendDown (generation: int) (pressId: int) (me: MouseEvent) =
     let srcButton =
@@ -933,6 +1032,8 @@ let resendUp (me: MouseEvent) =
         | _ -> raise (ArgumentException())
     let id = pressIdOf me
     let recordedId, target = Volatile.Read(&resentTargets.[srcButton].contents)
+    if recordedId = id then
+        clearResentTargetIf srcButton id
     let dstOpt =
         if recordedId = id then
             match target with

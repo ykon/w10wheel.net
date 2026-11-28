@@ -87,26 +87,39 @@ let defaultConfig (): Config =
     { enabled = false
       targets = Array.create BUTTON_COUNT Target.NoChange }
 
-let validate (targets: Target[]): string option =
+let consumedButtonOfTrigger (trigger: Mouse.Trigger): int option =
+    match trigger with
+    | Mouse.MiddleTrigger -> Some 2
+    | Mouse.X1Trigger -> Some 3
+    | Mouse.X2Trigger -> Some 4
+    | _ -> None
+
+let rec private validateWithConsumed (consumed: int option) (targets: Target[]): string option =
     if isNull targets || targets.Length <> BUTTON_COUNT then
         raise (ArgumentException("targets must have 5 entries"))
     let mutable hasLeft = false
     let mutable hasRight = false
     for i in 0 .. BUTTON_COUNT - 1 do
-        let effective =
-            match normalizeTarget i targets.[i] with
-            | Target.NoChange -> Some i
-            | Target.Button b -> Some b
-            | Target.Disabled -> None
-        match effective with
-        | Some 0 -> hasLeft <- true
-        | Some 1 -> hasRight <- true
-        | _ -> ()
+        if consumed <> Some i then
+            let effective =
+                match normalizeTarget i targets.[i] with
+                | Target.NoChange -> Some i
+                | Target.Button b -> Some b
+                | Target.Disabled -> None
+            match effective with
+            | Some 0 -> hasLeft <- true
+            | Some 1 -> hasRight <- true
+            | _ -> ()
     match hasLeft, hasRight with
     | true, true -> None
+    | _ when consumed.IsSome && (validateWithConsumed None targets).IsNone ->
+        Some "Scroll trigger button cannot be the only Left or Right assignment"
     | false, false -> Some "Left and Right buttons must both be assigned"
     | false, true -> Some "Left button must be assigned"
     | true, false -> Some "Right button must be assigned"
+
+let validateForTrigger (trigger: Mouse.Trigger) (targets: Target[]): string option =
+    validateWithConsumed (consumedButtonOfTrigger trigger) targets
 
 let getFilePath (): string =
     Path.Combine(Properties.USER_DIR, sprintf "%s.remap" Properties.PROP_NAME)
@@ -116,6 +129,8 @@ let private stateLock = new Object()
 type private State() =
     [<VolatileField>] static let mutable currentConfig = defaultConfig ()
     [<VolatileField>] static let mutable hasActiveMapping = false
+    [<VolatileField>] static let mutable consumedButton = -1
+    [<VolatileField>] static let mutable suspendedByTriggerConflict = false
 
     static member CurrentConfig
         with get() = currentConfig
@@ -125,15 +140,48 @@ type private State() =
         with get() = hasActiveMapping
         and set b = hasActiveMapping <- b
 
+    static member ConsumedButton
+        with get() = consumedButton
+        and set b = consumedButton <- b
+
+    static member SuspendedByTriggerConflict
+        with get() = suspendedByTriggerConflict
+        and set b = suspendedByTriggerConflict <- b
+
+let private currentConsumed (): int option =
+    let b = State.ConsumedButton
+    if b >= 0 then Some b else None
+
+let validate (targets: Target[]): string option =
+    validateWithConsumed (currentConsumed ()) targets
+
+let validateConfig (config: Config): string option =
+    if not config.enabled then None else validate config.targets
+
 let mutable private loadError: LoadError option = None
 let mutable private storeError: exn option = None
+
+let private recomputeActive () =
+    let cfg = State.CurrentConfig
+    let hasMapping = cfg.enabled && Array.exists ((<>) Target.NoChange) cfg.targets
+    let conflict = hasMapping && (validateWithConsumed (currentConsumed ()) cfg.targets).IsSome
+    State.SuspendedByTriggerConflict <- conflict
+    State.HasActiveMapping <- hasMapping && not conflict
 
 let private setConfigInternal (cfg: Config) =
     let normalized =
         { enabled = cfg.enabled
           targets = normalizeTargets cfg.targets }
     State.CurrentConfig <- normalized
-    State.HasActiveMapping <- normalized.enabled && Array.exists ((<>) Target.NoChange) normalized.targets
+    recomputeActive ()
+
+let setScrollTrigger (trigger: Mouse.Trigger): unit =
+    lock stateLock (fun () ->
+        State.ConsumedButton <- consumedButtonOfTrigger trigger |> Option.defaultValue -1
+        recomputeActive ())
+
+let isSuspendedByTriggerConflict (): bool =
+    State.SuspendedByTriggerConflict
 
 // Fast path for the hook thread: no allocation or lock when inactive or non-admin.
 let isActive (): bool =
@@ -199,7 +247,7 @@ let load (): unit =
                 loadError <- Some(InvalidFile msg)
                 storeError <- None
             | Ok en, Ok targets ->
-                match validate targets with
+                match (if en then validateWithConsumed None targets else None) with
                 | Some err ->
                     Debug.WriteLine("Remap.load invalid mapping: " + err)
                     setConfigInternal (defaultConfig ())
@@ -225,7 +273,7 @@ let applyAndSave (config: Config): Result<unit, exn> =
         let normalized =
             { enabled = config.enabled
               targets = normalizeTargets config.targets }
-        match validate normalized.targets with
+        match validateConfig normalized with
         | Some err -> Error(ArgumentException(err) :> exn)
         | None ->
             let p = Properties.Properties()
@@ -246,6 +294,7 @@ let applyAndSave (config: Config): Result<unit, exn> =
 module internal ForTests =
     let reset () =
         lock stateLock (fun () ->
+            State.ConsumedButton <- -1
             setConfigInternal (defaultConfig ())
             loadError <- None
             storeError <- None)
@@ -255,7 +304,7 @@ module internal ForTests =
             let normalized =
                 { enabled = config.enabled
                   targets = normalizeTargets config.targets }
-            match validate normalized.targets with
+            match validateConfig normalized with
             | Some err -> raise (ArgumentException(err))
             | None ->
                 setConfigInternal normalized

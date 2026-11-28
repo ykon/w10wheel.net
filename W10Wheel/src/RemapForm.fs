@@ -165,7 +165,7 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
         for cb in combos do cb.Enabled <- editable
         clearButton.Enabled <- editable
 
-        let err = Remap.validate (draftTargets ())
+        let err = Remap.validateConfig (draftConfig ())
         applyButton.Enabled <- admin && isDirty () && err.IsNone
         updateAdminControl ()
 
@@ -173,7 +173,10 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
         | Some msg ->
             showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning (conv msg)
         | None ->
-            if Remap.getStoreError().IsSome then
+            if not (isDirty ()) && Remap.isSuspendedByTriggerConflict () then
+                showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                    (conv "Remapping is paused: scroll trigger conflicts with Left/Right")
+            elif Remap.getStoreError().IsSome then
                 showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
                     (conv "The changes could not be saved to the remap file")
             else
@@ -207,6 +210,8 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
                "Left and Right buttons must both be assigned"
                "Left button must be assigned"
                "Right button must be assigned"
+               "Scroll trigger button cannot be the only Left or Right assignment"
+               "Remapping is paused: scroll trigger conflicts with Left/Right"
                "The changes could not be saved to the remap file"
                "The remap file could not be read: remapping is disabled"
                "The remap file contains invalid settings: remapping is disabled" |]
@@ -287,7 +292,7 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
         updateState ()
 
     let confirmAndClose () =
-        let err = Remap.validate (draftTargets ())
+        let err = Remap.validateConfig (draftConfig ())
         match err with
         | None ->
             let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Warning,
@@ -309,7 +314,8 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
         | Some msg ->
             let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Warning,
                                       Heading = conv "Discard changes and close?",
-                                      Text = sprintf "%s\n%s" (conv msg) (conv "This configuration cannot be saved. Your changes will be lost."),
+                                      Text = conv "This configuration cannot be saved. Your changes will be lost.",
+                                      Footnote = TaskDialogFootnote(Text = conv msg, Icon = TaskDialogIcon.Error),
                                       AllowCancel = true)
             let discardBtn = TaskDialogButton(conv "Discard")
             let cancelBtn = TaskDialogButton(conv "Cancel")
@@ -425,6 +431,13 @@ type RemapDialog(conv: string -> string, isAdmin: unit -> bool,
                 form.BeginInvoke(Action(updateAdminControl)) |> ignore
             else
                 updateAdminControl ()
+
+    member _.RefreshState () =
+        if not form.IsDisposed then
+            if form.IsHandleCreated && form.InvokeRequired then
+                form.BeginInvoke(Action(updateState)) |> ignore
+            else
+                updateState ()
 
     member internal _.ComboBoxBoundsAndTexts () =
         Array.init Remap.BUTTON_COUNT (fun i ->

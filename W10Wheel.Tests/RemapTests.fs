@@ -53,6 +53,7 @@ let private cleanRemapFile () =
 
 [<Fact>]
 let ``validation requires Left and Right buttons to be assigned`` () =
+    Remap.ForTests.reset ()
     Assert.Equal(None, Remap.validate (mkTargets []))
     Assert.Equal(None, Remap.validate (mkTargets [ 1, Remap.Target.Button 2; 2, Remap.Target.Button 1 ]))
     Assert.Equal(None, Remap.validate (mkTargets [ 1, Remap.Target.Disabled; 3, Remap.Target.Button 1 ]))
@@ -64,6 +65,26 @@ let ``validation requires Left and Right buttons to be assigned`` () =
     Assert.Equal(Some "Right button must be assigned", Remap.validate (mkTargets [ 1, Remap.Target.Disabled ]))
     Assert.Equal(Some "Left and Right buttons must both be assigned",
                  Remap.validate (mkTargets [ 0, Remap.Target.Disabled; 1, Remap.Target.Disabled ]))
+
+    // Single scroll triggers consume their physical button, so only that button providing Left/Right is invalid
+    let leftViaMiddle = mkTargets [ 0, Remap.Target.Disabled; 2, Remap.Target.Button 0 ]
+    let rightViaX1 = mkTargets [ 1, Remap.Target.Disabled; 3, Remap.Target.Button 1 ]
+    let leftViaX2 = mkTargets [ 0, Remap.Target.Disabled; 4, Remap.Target.Button 0 ]
+    let leftViaX1 = mkTargets [ 0, Remap.Target.Disabled; 3, Remap.Target.Button 0 ]
+    Assert.Equal(Some "Scroll trigger button cannot be the only Left or Right assignment",
+                 Remap.validateForTrigger Mouse.MiddleTrigger leftViaMiddle)
+    Assert.Equal(Some "Scroll trigger button cannot be the only Left or Right assignment",
+                 Remap.validateForTrigger Mouse.X1Trigger rightViaX1)
+    Assert.Equal(Some "Scroll trigger button cannot be the only Left or Right assignment",
+                 Remap.validateForTrigger Mouse.X2Trigger leftViaX2)
+    Assert.Equal(None, Remap.validateForTrigger Mouse.MiddleTrigger leftViaX1)
+    Assert.Equal(None, Remap.validateForTrigger Mouse.MiddleDragTrigger leftViaMiddle)
+    Assert.Equal(None, Remap.validateForTrigger Mouse.LRTrigger leftViaMiddle)
+
+    // Disabled config skips Left/Right assignment validation; enabled config still enforces it
+    let disabledBoth: Remap.Config = { enabled = false; targets = mkTargets [ 0, Remap.Target.Disabled; 1, Remap.Target.Disabled ] }
+    Assert.Equal(None, Remap.validateConfig disabledBoth)
+    Assert.Equal(Some "Left and Right buttons must both be assigned", Remap.validateConfig { disabledBoth with enabled = true })
 
 [<Fact>]
 let ``persistence loads defaults, round-trips valid files, handles errors, and stays independent of properties`` () =
@@ -304,7 +325,7 @@ let ``LRTrigger with X1 remapped to Left lets X1Up end wait and release Left`` (
 let ``Send MiddleClick is never remapped`` () =
     reset DataID.Middle DataID.None
     Ctx.ForTests.setSendMiddleClick true
-    setRemap true [ 1, Remap.Target.Button 2; 2, Remap.Target.Button 1 ]
+    setRemap true [ 2, Remap.Target.Button 3 ]
     setKeyDown 0x10 true // VK_SHIFT
 
     eq Suppress (down Middle 10 10 100)
@@ -477,4 +498,143 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
             initialWidth
 
         Assert.Equal(adminWidthJa, nonAdminWidthJa)
-        Assert.Equal(adminWidthEn, nonAdminWidthEn))
+        Assert.Equal(adminWidthEn, nonAdminWidthEn)
+
+        // Trigger conflict state + RefreshState keep exact same width
+        Ctx.ForTests.setTrigger DataID.LR
+        setRemap true [ 0, Remap.Target.Disabled; 2, Remap.Target.Button 0 ]
+        use conflictDlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
+        conflictDlg.Show ()
+        Application.DoEvents ()
+        Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
+        Ctx.ForTests.setTrigger DataID.Middle
+        conflictDlg.RefreshState ()
+        Application.DoEvents ()
+        Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
+        Ctx.ForTests.setTrigger DataID.LR
+        conflictDlg.RefreshState ()
+        Application.DoEvents ()
+        Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ()))
+
+[<Fact>]
+let ``single scroll trigger conflict blocks save, suspends remap on trigger switch or reload, and resumes when resolved`` () =
+    reset DataID.Middle DataID.None
+    cleanRemapFile ()
+    try
+        let conflictCfg: Remap.Config =
+            { enabled = true
+              targets = mkTargets [ 0, Remap.Target.Disabled; 2, Remap.Target.Button 0 ] }
+
+        // Blocked while MiddleTrigger is active when enabled = true
+        Assert.True((Remap.applyAndSave conflictCfg).IsError)
+        Assert.False(Remap.isActive ())
+
+        // Saving with enabled = false succeeds even when targets conflict; reload keeps targets cleanly
+        Assert.True((Remap.applyAndSave { conflictCfg with enabled = false }).IsOk)
+        Assert.False(Remap.isActive ())
+        Assert.False(Remap.isSuspendedByTriggerConflict ())
+        Remap.ForTests.reset ()
+        Ctx.ForTests.setTrigger DataID.Middle
+        Remap.load ()
+        Assert.Equal(None, Remap.getLoadError ())
+        Assert.False((Remap.getConfig ()).enabled)
+        Assert.Equal(Remap.Target.Disabled, (Remap.getConfig ()).targets.[0])
+        Assert.Equal(Remap.Target.Button 0, (Remap.getConfig ()).targets.[2])
+        Assert.False(Remap.isActive ())
+        Assert.False(Remap.isSuspendedByTriggerConflict ())
+        Assert.True((Remap.applyAndSave conflictCfg).IsError)
+
+        // Allowed under LRTrigger
+        Ctx.ForTests.setTrigger DataID.LR
+        Assert.True((Remap.applyAndSave conflictCfg).IsOk)
+        Assert.True(Remap.isActive ())
+        Assert.False(Remap.isSuspendedByTriggerConflict ())
+
+        // Switching to MiddleTrigger suspends remap cleanly; physical Left passes directly
+        Ctx.ForTests.setTrigger DataID.Middle
+        Assert.False(Remap.isActive ())
+        Assert.True(Remap.isSuspendedByTriggerConflict ())
+        eq Pass (down Left 10 10 100)
+        eq Pass (up Left 10 10 120)
+        Assert.True(noneSent 50)
+
+        // Reloading under MiddleTrigger preserves config, keeps no load error, and stays suspended
+        Remap.ForTests.reset ()
+        Ctx.ForTests.setTrigger DataID.Middle
+        Remap.load ()
+        Assert.Equal(None, Remap.getLoadError ())
+        Assert.True((Remap.getConfig ()).enabled)
+        Assert.Equal(Remap.Target.Disabled, (Remap.getConfig ()).targets.[0])
+        Assert.Equal(Remap.Target.Button 0, (Remap.getConfig ()).targets.[2])
+        Assert.False(Remap.isActive ())
+        Assert.True(Remap.isSuspendedByTriggerConflict ())
+
+        // Resolving trigger conflict resumes remapping automatically
+        Ctx.ForTests.setTrigger DataID.LR
+        Assert.True(Remap.isActive ())
+        Assert.False(Remap.isSuspendedByTriggerConflict ())
+    finally
+        cleanRemapFile ()
+
+[<Fact>]
+let ``LR trigger resent remapped button is released on inputLost, exit, and when still queued`` () =
+    // 1. After timeout + Right Down passed, inputLost sends Right Up and later Left Up passes once
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    let lDown1 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], lDown1 |> List.choose buttonOfInput)
+    eq Pass (receive lDown1.Head)
+    Ctx.inputLost ()
+    let rel1 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], rel1 |> List.choose buttonOfInput)
+    eq Pass (receive rel1.Head)
+    eq Pass (up Left 10 10 400)
+    Assert.True(noneSent 50)
+
+    // 2. Same state at exit (releaseRemappedDowns) sends Right Up cleanly
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    let lDown2 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], lDown2 |> List.choose buttonOfInput)
+    eq Pass (receive lDown2.Head)
+    Windows.releaseRemappedDowns ()
+    let rel2 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], rel2 |> List.choose buttonOfInput)
+    eq Pass (receive rel2.Head)
+
+    // 3. Sender held while timeout queues Right Down; inputLost queues Right Up behind it
+    reset DataID.LR DataID.None
+    Ctx.ForTests.setNumber DataID.pollTimeout 50
+    setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
+    holdSender ()
+    eq Suppress (down Left 10 10 100)
+    Thread.Sleep(150)
+    Ctx.inputLost ()
+    releaseSender ()
+    let sent3 = sentInputs 2
+    Assert.Equal<(Button * bool) list>([ (Right, true); (Right, false) ], sent3 |> List.choose buttonOfInput)
+    Assert.Equal<Decision list>([ Pass; Pass ], sent3 |> List.map receive)
+
+[<Fact>]
+let ``direct remap does not deliver Up when remapped Down fails SendInput or did not pass hook`` () =
+    // 1. SendInput failure on remapped Right Down prevents Right Up from being sent on X1 Up
+    reset DataID.None DataID.None
+    setRemap true [ 3, Remap.Target.Button 1 ]
+    setFailSendInput (fun input -> match buttonOfInput input with Some(Right, true) -> true | _ -> false)
+    eq Suppress (down X1 10 10 100)
+    Assert.True(noneSent 100)
+    eq Suppress (up X1 10 10 150)
+    Assert.True(noneSent 100)
+
+    // 2. If remapped Down never passed the hook, its Release arriving at the hook is dropped
+    reset DataID.None DataID.None
+    setRemap true [ 3, Remap.Target.Button 1 ]
+    eq Suppress (down X1 10 10 100)
+    let rDown = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], rDown |> List.choose buttonOfInput)
+    eq Suppress (up X1 10 10 150)
+    let rUp = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], rUp |> List.choose buttonOfInput)
+    eq Suppress (receive rUp.Head)

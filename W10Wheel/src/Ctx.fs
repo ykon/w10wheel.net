@@ -963,6 +963,7 @@ let mutable private refreshSettingsDialog: unit -> unit = (fun () -> ())
 let mutable private retextSettingsDialog: unit -> unit = (fun () -> ())
 let mutable private retextRemapDialog: unit -> unit = (fun () -> ())
 let mutable private refreshRemapAdmin: unit -> unit = (fun () -> ())
+let mutable private refreshRemapState: unit -> unit = (fun () -> ())
 // The settings shown again, nothing having been loaded (a number being typed kept)
 let mutable private refreshSettingsLater: unit -> unit = (fun () -> ())
 
@@ -981,9 +982,11 @@ let private setTrigger (text: string) =
     Debug.WriteLine("setTrigger: " + res.Name)
     let changed = res <> getFirstTrigger()
     Volatile.Write(firstTrigger, res)
+    Remap.setScrollTrigger res
     if not res.IsNone then lastMouseTrigger <- res
 
     changeTrigger changed
+    if changed then refreshRemapState ()
 
 let private addClick (item: ToolStripMenuItem) f =
     item.Click.Add (fun e -> f (e))
@@ -2210,6 +2213,7 @@ let private createRemapDialog () =
             (fun () -> restarting))
     retextRemapDialog <- dialog.RetextLater
     refreshRemapAdmin <- dialog.RefreshAdminState
+    refreshRemapState <- dialog.RefreshState
     dialog
 
 let private remapDialog = lazy (createRemapDialog())
