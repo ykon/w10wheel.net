@@ -26,7 +26,7 @@ let mutable private openSettings = false
 let mutable private openRemapSettings = false
 
 // The lock of the old instance is waited for after a restart (30 s at most): it is released when
-// the old one has exited (after storing the properties, which this one then loads)
+// the old one has exited (it stored the properties before starting this one, Ctx.restartAsAdminWith)
 let private checkDoubleLaunch () =
     let rec tryLock (left: int) =
         PreventMultiInstance.tryLock() || (left > 0 && (Thread.Sleep(100); tryLock (left - 1)))
@@ -34,7 +34,8 @@ let private checkDoubleLaunch () =
         messageDoubleLaunch()
         Environment.Exit(1)
     elif waitForLock then
-        // Read before the old instance had stored them at its exit
+        // Read again: the old instance may have stored a change after they were read (e.g. a number
+        // of the settings dialog, stored 300 ms after it)
         Ctx.loadPropertiesFileOnly ()
 
 // Whether to restart as administrator (see MessageForm.askRestartAsAdmin: a dialog of its own, dark
@@ -82,7 +83,8 @@ let private closeAll () =
     // has taken already: their ups are sent), send the ups still queued and stop sending
     Windows.closeInput()
 
-    Ctx.storeProperties()
+    // The settings are not stored: the settings dialog stores each change at once (a number 300 ms
+    // after its last change), and one that could not be stored then would mostly fail again
     PreventMultiInstance.unlock()
 
 let mutable private exited = false
@@ -110,8 +112,7 @@ let private getBool (sl: string list): bool =
 // The errors of the arguments are shown in the language of the properties (Default: no other
 // is selected then)
 let private setSelectedProperties name =
-    // Default is always valid (its file is not written until a setting is changed or W10Wheel
-    // exits). Other properties are selected by the name of their file (the case may differ).
+    // Default is always valid (its file is not written until a setting is changed). Other properties are selected by the name of their file (the case may differ).
     let found = if name = Properties.DEFAULT_DEF then Some name else Properties.findName name
     match found with
     | Some n -> Ctx.setSelectedProperties n

@@ -1008,7 +1008,7 @@ let private setKeyboardHookOf (b: bool) =
         // Not installed (there was none): off, as the settings dialog shows (refreshed after the
         // change or the load). Not stored (as stored too: the file keeps it, it is tried again at
         // the next start or load), as at a load: also before the dialog, during which the settings
-        // can be stored (e.g. at the exit). Both together, on the thread of the message loop as the
+        // can be stored (e.g. a change in it). Both together, on the thread of the message loop as the
         // store (storeProperties): a store sees both or neither (it would write the one without the
         // other).
         Volatile.Write(keyboardHook, false)
@@ -1338,9 +1338,9 @@ let isAdminCheckWithProp () =
 // Do not ask again (at startup, before loadProperties): adminCheck false written in the file of the
 // selected properties at once, its other lines kept as storeProperties keeps them (which would
 // write the default values of the other settings, not loaded yet). A new file has all the settings,
-// as at a first exit (no file to load: their default values, those running). Then in prop: the
+// as at a first store (no file to load: their default values, those running). Then in prop: the
 // first load does not read the file again if loadPropertiesFileOnly has read it, and it would be
-// stored as true at exit. Not if it could not be written (e.g. a read-only file): it would be loaded
+// stored as true at the next store (a setting changed). Not if it could not be written (e.g. a read-only file): it would be loaded
 // as stored (storedSettings), and never written; asked again at the next startup.
 let storeNoAdminCheck () =
     try
@@ -1772,9 +1772,9 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
         // The button grayed until the answer
         refreshSettingsDialog()
         refreshRemapAdmin()
-        // Stored first: the new instance may read them before this one stores them again at its exit.
-        // If some could not be (e.g. a read-only file), the new one would load the file without
-        // them, and this one could not store them at its exit either: asked as when switching.
+        // Stored first: the new instance reads them (again when this one has exited, which does not
+        // store them). If some could not be (e.g. a read-only file), the new one would load the file
+        // without them: asked as when switching.
         storeProperties()
         if not (confirmUnstoredLoss owner "Restarting loses the changes that could not be saved."
                                     "Restart as administrator") then
