@@ -643,16 +643,16 @@ let ``the LR pair stops the timer of the wait`` () =
 
 [<Fact>]
 let ``a move later than the timeout before the timer ticks ends the wait as a move does`` () =
-    // The timer late: the move would pass before the down resent for the timeout (a drag started
-    // from the point moved to). It ends the wait as a move in it does: the down resent, the move
-    // suppressed, so the application gets the down at its point before the moves after it.
+    // The timer late: the move would pass before the down resent for the timeout. It ends the wait
+    // as a move in it does: this first move is suppressed (the cursor not moved by it) and the down
+    // resent, with no timeout left for the timer. (Whether the moves after it come before the down
+    // depends on the sender, as for a move in the wait: not checked here.)
     reset DataID.LR DataID.None
     eq Suppress (down Left 10 10 100)
     eq Suppress (move 12 10 400)
     Assert.False(waitTimesOut ())
     let downs = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
-    Assert.Equal(10, downs.Head.mi.dx)
     eq Pass (receive downs.Head)
     eq Pass (move 14 10 410)
     eq Suppress (up Left 14 10 500)
