@@ -31,7 +31,9 @@ open System.Windows.Forms
 let private WM_QUIT = 0x0012u
 let private WM_APP_INVOKE = 0x8000 + 0x10
 let private HWND_MESSAGE = nativeint -3
-let private INFINITE = 0xFFFFFFFFu
+let private WAIT_OBJECT_0 = 0u
+// How often invoke tells the input thread again while it waits (see invoke)
+let private WAKE_RETRY_MS = 100u
 
 // What the UI thread has asked (invoke), run in order
 let private queue = ConcurrentQueue<unit -> unit>()
@@ -89,8 +91,16 @@ let invoke (f: unit -> 'T): 'T =
                     error.Value <- ExceptionDispatchInfo.Capture(e)
             finally
                 finished.Set() |> ignore)
-        WinAPI.PostMessage(window.Handle, uint32 WM_APP_INVOKE, IntPtr.Zero, IntPtr.Zero) |> ignore
-        WinAPI.WaitForSingleObject(finished.SafeWaitHandle.DangerousGetHandle(), INFINITE) |> ignore
+        let wake () =
+            WinAPI.PostMessage(window.Handle, uint32 WM_APP_INVOKE, IntPtr.Zero, IntPtr.Zero) |> ignore
+        wake ()
+        // The wake sent again while f has not run: it is lost if PostMessage fails (the queue of the
+        // input thread full, while it takes no message). f stays queued, not canceled (a change half
+        // made would not be undone): it runs at the next wake, once the input thread takes its
+        // messages again. Sent again while f runs too: the queue is empty then, nothing more is run.
+        let handle = finished.SafeWaitHandle.DangerousGetHandle()
+        while WinAPI.WaitForSingleObject(handle, WAKE_RETRY_MS) <> WAIT_OBJECT_0 do
+            wake ()
         match error.Value with
         | null -> result.Value
         | e ->
