@@ -81,6 +81,31 @@ let mutable fullPathOfProcess: uint32 -> string option =
             WinAPI.CloseHandle(hProcess) |> ignore
             if success then Some(buffer.ToString()) else None
 
+// The timer of the LR trigger's wait (EventWaiter): started for a time (ms) with what to call when it
+// ticks (once), and stopped. A WinForms timer (SetTimer): it ticks on the thread that starts it, the
+// thread of the message loop where the hooks run, so the wait needs no thread of its own. A tick of
+// a timer stopped or started again is not raised (WinForms gives each start a new timer ID). The
+// tests tick it themselves.
+let mutable private waitTick: unit -> unit = ignore
+
+let private waitTimer = lazy (
+    let t = new System.Windows.Forms.Timer()
+    t.Tick.Add(fun _ ->
+        t.Stop()
+        waitTick ())
+    t)
+
+let mutable startWaitTimer: int -> (unit -> unit) -> unit =
+    fun ms tick ->
+        let t = waitTimer.Value
+        t.Stop()
+        waitTick <- tick
+        t.Interval <- max 1 ms
+        t.Start()
+
+let mutable stopWaitTimer: unit -> unit =
+    fun () -> if waitTimer.IsValueCreated then waitTimer.Value.Stop()
+
 // Cached for the process lifetime (elevation does not change while running); tests can replace it.
 let private processIsAdmin =
     lazy (

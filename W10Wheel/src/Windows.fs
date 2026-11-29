@@ -142,9 +142,10 @@ let private recordSentDown (input: WinAPI.MINPUT) =
 
 // Wheel events are not sent in Pass Mode, nor if Pass Mode has been turned on (or the state
 // initialized) since they were queued (generation changed): W10Wheel does not scroll then.
-// Not checked under a lock: SendInput waits for the low-level hooks (on the UI thread), which
-// may wait for that lock (e.g. Pass Mode switched there). The resent downs and ups are checked
-// by the hook instead, which sees them in the order the application gets them (see dropResent).
+// Not checked under a lock: SendInput waits for the low-level hooks (on the UI thread, where Pass
+// Mode is switched), so the check and the send cannot be made one step with the switch. The resent
+// downs and ups are checked by the hook instead, which sees them in the order the application gets
+// them (see dropResent).
 let private sendUnlessPassMode (generation: int) (input: WinAPI.MINPUT): bool =
     if Ctx.isPassMode() || Ctx.getPassModeGeneration() <> generation then
         Debug.WriteLine("sendBatch: dropped (Pass Mode)")
@@ -1014,17 +1015,12 @@ let private resolveResendButton (physButton: int): int option =
         | Remap.Target.Button dst -> Some dst
         | Remap.Target.Disabled -> None
 
-// The functions taking a generation are for EventWaiter, which resends on its own thread
-// some time after the physical down: it passes the Pass Mode generation recorded when the
-// physical down was received (EventWaiter.start). The resent downs and ups are checked by the
-// hook (dropResent), the generation is checked for wheel events only (sendUnlessPassMode).
-let resendClickWith (generation: int) (mc: MouseClick) =
-    match resolveResendButton (buttonOfClick mc) with
-    | Some dst -> enqueue generation (createClickFor mc.Info.pt dst (uint64 resendClickTag))
-    | None -> ()
-
+// The resent downs and ups are checked by the hook (dropResent), the generation is checked for wheel
+// events only (sendUnlessPassMode)
 let resendClick (mc: MouseClick) =
-    resendClickWith (Ctx.getPassModeGeneration()) mc
+    match resolveResendButton (buttonOfClick mc) with
+    | Some dst -> enqueue (Ctx.getPassModeGeneration()) (createClickFor mc.Info.pt dst (uint64 resendClickTag))
+    | None -> ()
 
 let resendClickDU (down:MouseEvent) (up:MouseEvent) =
     match down, up with
@@ -1033,7 +1029,8 @@ let resendClickDU (down:MouseEvent) (up:MouseEvent) =
     | _ -> raise (ArgumentException())
 
 // pressId: the press of the physical down (pressIdOf, recorded when the wait started)
-let resendDown (generation: int) (pressId: int) (me: MouseEvent) =
+let resendDown (pressId: int) (me: MouseEvent) =
+    let generation = Ctx.getPassModeGeneration()
     let srcButton =
         match me with
         | LeftDown(_) -> 0
@@ -1080,7 +1077,8 @@ let resendUp (me: MouseEvent) =
 
 // Resends a down and an up (at different points). The same button's down and up are sent
 // as one batch, like resendClick: 10 ms apart, the up with retries and waited for at exit.
-let resendDownUp (generation: int) (pressId: int) (down: MouseEvent) (up: MouseEvent) =
+let resendDownUp (pressId: int) (down: MouseEvent) (up: MouseEvent) =
+    let generation = Ctx.getPassModeGeneration()
     let srcButton =
         match down, up with
         | LeftDown(_), LeftUp(_) -> 0

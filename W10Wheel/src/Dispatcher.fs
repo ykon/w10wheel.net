@@ -91,6 +91,16 @@ let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =
         let outer = EventHandler.getCallNextHook()
         EventHandler.setCallNextHook callNextHook
         try
+            // A button later than the LR trigger's timeout (its timer may not have ticked yet): the
+            // timeout is handled first, before this event resets the flags of its press
+            // (EventHandler.procDown) and the handlers look at the wait (not the pair, see
+            // EventWaiter.expireIfDue). Not a move: it would pass before the down resent for the
+            // timeout (the sender sends it later), and a drag would start from the point moved to.
+            // It ends the wait as a move does instead (EventHandler.move: the down resent, the
+            // move suppressed), even later than the timeout.
+            if buttonEvent.IsSome then
+                EventWaiter.expireIfDue info
+
             // Before Pass Mode and the triggers: the resent downs and ups are checked whatever
             // handles them, in the order the application gets them
             match buttonEvent with

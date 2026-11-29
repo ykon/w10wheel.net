@@ -18,13 +18,8 @@ let private eq (expected: Decision) (actual: Decision) = Assert.Equal(expected, 
 let private isScrolling () = Harness.isScrolling ()
 let private notScrolling () = Assert.False(Harness.isScrolling ())
 
-let private waitUntil (cond: unit -> bool) =
-    let deadline = DateTime.UtcNow.AddSeconds(1.0)
-    while not (cond ()) && DateTime.UtcNow < deadline do
-        Thread.Sleep(5)
-    cond ()
-
-let private scrolling () = Assert.True(waitUntil Harness.isScrolling)
+// Scroll mode starts in the hook (the LR trigger's too): at once
+let private scrolling () = Assert.True(Harness.isScrolling ())
 
 let private sentInputs (count: int) = takeSent count 1000
 
@@ -241,6 +236,7 @@ let ``applying the mapping ends the presses held as remapped`` () =
     reset DataID.LR DataID.None
     setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
     eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
     let lDown = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Middle, true) ], lDown |> List.choose buttonOfInput)
     receiveAll lDown
@@ -270,6 +266,7 @@ let ``applying the mapping ends the presses held as remapped`` () =
     reset DataID.LR DataID.None
     setRemap true [ 3, Remap.Target.Button 1 ]
     eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
     let lDown5 = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Left, true) ], lDown5 |> List.choose buttonOfInput)
     receiveAll lDown5
@@ -352,6 +349,7 @@ let ``LRTrigger remaps resent downs, ups, and clicks after wait ends`` () =
 
     // Right timeout resends MiddleDown, physical RightUp resends MiddleUp
     eq Suppress (down Right 10 10 500)
+    Assert.True(waitTimesOut ())
     let downs = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Middle, true) ], downs |> List.choose buttonOfInput)
     eq Pass (receive downs.Head)
@@ -374,7 +372,8 @@ let ``LRTrigger with Right Disabled suppresses resent output while still acting 
 
     // Right timeout sends nothing; physical RightUp sends nothing
     eq Suppress (down Right 10 10 100)
-    Assert.True(noneSent 300)
+    Assert.True(waitTimesOut ())
+    Assert.True(noneSent 50)
     eq Suppress (up Right 10 10 400)
     Assert.True(noneSent 50)
 
@@ -480,6 +479,7 @@ let ``held remapped buttons release their original target on config change, Pass
     reset DataID.LR DataID.None
     setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
     eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
     let lDown = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Middle, true) ], lDown |> List.choose buttonOfInput)
     eq Pass (receive lDown.Head)
@@ -675,6 +675,7 @@ let ``LR trigger resent remapped button is released on inputLost, exit, and when
     reset DataID.LR DataID.None
     setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
     eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
     let lDown1 = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Right, true) ], lDown1 |> List.choose buttonOfInput)
     eq Pass (receive lDown1.Head)
@@ -689,6 +690,7 @@ let ``LR trigger resent remapped button is released on inputLost, exit, and when
     reset DataID.LR DataID.None
     setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
     eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
     let lDown2 = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Right, true) ], lDown2 |> List.choose buttonOfInput)
     eq Pass (receive lDown2.Head)
@@ -699,11 +701,10 @@ let ``LR trigger resent remapped button is released on inputLost, exit, and when
 
     // 3. Sender held while timeout queues Right Down; inputLost queues Right Up behind it
     reset DataID.LR DataID.None
-    Ctx.ForTests.setNumber DataID.pollTimeout 50
     setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
     holdSender ()
     eq Suppress (down Left 10 10 100)
-    Thread.Sleep(150)
+    Assert.True(waitTimesOut ())
     Ctx.inputLost ()
     releaseSender ()
     let sent3 = sentInputs 2
@@ -715,6 +716,7 @@ let ``LR trigger resent remapped button is released on inputLost, exit, and when
     reset DataID.LR DataID.None
     setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
     eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
     let downR = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Right, true) ], downR |> List.choose buttonOfInput)
     eq Pass (receive downR.Head)
@@ -723,6 +725,7 @@ let ``LR trigger resent remapped button is released on inputLost, exit, and when
     Assert.Equal<(Button * bool) list>([ (Right, false) ], relR |> List.choose buttonOfInput)
     eq Pass (receive relR.Head)
     eq Suppress (down Left 10 10 400)
+    Assert.True(waitTimesOut ())
     let downM = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Middle, true) ], downM |> List.choose buttonOfInput)
     eq Pass (receive downM.Head)
