@@ -135,10 +135,10 @@ let rec private getResult (cs:Checkers) (ke:KeyboardEvent) =
         | None -> getResult fs ke
     | _ -> raise (ArgumentException())
 
-// The scroll mode of a mouse trigger is held (or its start pending): pressing the keyboard
-// trigger ends it. Its down is suppressed, and so are its repeats and its up (keyUp).
+// The scroll mode of a mouse trigger is held: pressing the keyboard trigger ends it. Its down is
+// suppressed, and so are its repeats and its up (keyUp).
 let private checkExitOtherScroll (ke: KeyboardEvent): nativeint option =
-    if Ctx.isPressedMouseScrollMode() || Ctx.isStartingScrollMode() then
+    if Ctx.isPressedMouseScrollMode() then
         debug "exit scroll mode (other trigger)" ke
         Ctx.exitScrollMode()
         Ctx.LastFlags.SetSuppressed ke

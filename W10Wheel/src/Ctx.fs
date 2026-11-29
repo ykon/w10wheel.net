@@ -392,7 +392,6 @@ let setInitScroll (f: unit -> unit) =
     initScroll <- f
 
 type private Scroll() =
-    [<VolatileField>] static let mutable starting = false
     [<VolatileField>] static let mutable mode = false
     [<VolatileField>] static let mutable stime = 0u
     [<VolatileField>] static let mutable sx = 0
@@ -411,10 +410,8 @@ type private Scroll() =
     // the drag trigger is a drag then, even if the cursor would not have moved
     [<VolatileField>] static let mutable scrolled = false
 
-    // The LR trigger start was canceled before Start ran on the EventWaiter thread: Exit was
-    // called while starting (e.g. both buttons released), so Start must not start afterwards
-    [<VolatileField>] static let mutable startCanceled = false
-
+    // Scroll mode starts and ends on the thread of the hooks (the triggers, Pass Mode, the resets);
+    // under this lock for the exit, maybe on another thread (Close, see Program.procExit)
     static let monitor = new Object()
 
     static let setStartPoint (x: int, y: int) =
@@ -431,19 +428,10 @@ type private Scroll() =
 
         WinCursor.restore() |> ignore
 
-    static let start (info: HookInfo) (generation: int option) =
-        let sameGeneration =
-            match generation with
-            | Some g -> g = Volatile.Read(&passModeGeneration.contents)
-            | None -> true
-
-        // generation is given for the LR trigger only (see below)
-        let canceled = generation.IsSome && startCanceled
-        if generation.IsSome then startCanceled <- false
-
-        // Not while in scroll mode: the handlers end it before, another trigger's included (for
-        // the LR trigger, EventWaiter.waiterThread)
-        if not closed && not passMode && sameGeneration && not canceled && not mode then
+    // Not while in scroll mode: the handlers end it before, another trigger's included (for the
+    // LR trigger, EventWaiter.fromDown). Refused while exiting or in Pass Mode.
+    static member Start (info: HookInfo) = lock monitor (fun () ->
+        if not closed && not passMode && not mode then
             // Without RawInput, the moves would be suppressed with no scroll: refused
             if RawInput.register() then
                 stime <- info.time
@@ -456,26 +444,9 @@ type private Scroll() =
                 byKeyboard <- false
                 scrolled <- false
                 mode <- true
-
-            starting <- false
-        else
-            // Refused (exiting, Pass Mode or canceled): do not leave the LR trigger in the
-            // starting state
-            starting <- false
-
-    static member Start (info: HookInfo) = lock monitor (fun () -> start info None)
-
-    // For the LR trigger, started on the EventWaiter thread some time after the physical downs:
-    // also refused if Pass Mode has been turned on since then (generation changed), even if it
-    // has been turned off again. Checked under the lock that SetPassMode takes, so that turning
-    // Pass Mode on after the check still leaves scroll mode.
-    static member Start (info: HookInfo, generation: int) = lock monitor (fun () -> start info (Some generation))
+    )
 
     static member Start (info: KHookInfo) = lock monitor (fun () ->
-        // A pending LR trigger start is superseded: cancel it, or it would start scroll mode
-        // again after this one has ended
-        if starting then startCanceled <- true
-
         if not closed && not passMode && not mode then
             if RawInput.register() then
                 stime <- info.time
@@ -488,47 +459,29 @@ type private Scroll() =
                 byKeyboard <- true
                 scrolled <- false
                 mode <- true
-
-            starting <- false
-        else
-            // Refused (exiting or Pass Mode): do not leave the LR trigger in the starting state
-            starting <- false
     )
 
-    static member Exit () = lock monitor (fun () ->
-        // Exiting while the LR trigger start is pending (e.g. both buttons released before
-        // Start ran): cancel it, or scroll mode would start afterwards with no button pressed
-        if starting then
-            startCanceled <- true
-            starting <- false
+    static member Exit () = lock monitor (fun () -> exit ())
 
-        exit ()
-    )
-
-    // At exit: waits for a Start in progress (on the EventWaiter thread for LR triggers),
-    // leaves scroll mode and refuses later Starts, so that the cursor is restored and
-    // RawInput is not registered again afterwards.
+    // At exit: waits for a Start in progress, leaves scroll mode and refuses later Starts, so
+    // that the cursor is restored and RawInput is not registered again afterwards.
     static member Close () = lock monitor (fun () ->
         closed <- true
         exit ()
     )
 
     // Pass Mode bypasses the event handlers, so scroll mode could not be left while it is on.
-    // Turning it on leaves scroll mode and refuses Starts until it is turned off. Under the
-    // lock, so that a Start in progress on the EventWaiter thread is not missed. Applies Pass
+    // Turning it on leaves scroll mode and refuses Starts until it is turned off. Applies Pass
     // Mode as it is now (read under the lock). It is switched on the UI thread only (the tray
     // menu and icon, and --sendPassMode, which the mouse hook posts to the message loop: see
-    // W10Message.afterHook), so nothing switches it while the UI thread waits for the lock: the
-    // hook callbacks dispatched during the wait do not. Scroll mode is left if this call turned
-    // it on (turnedOn): the handlers' state has been reset (onPassModeOn), the trigger could not
-    // end it.
+    // W10Message.afterHook), so nothing switches it while the UI thread waits for the lock (held
+    // by the exit only): the hook callbacks dispatched during the wait do not. Scroll mode is left
+    // if this call turned it on (turnedOn): the handlers' state has been reset (onPassModeOn), the
+    // trigger could not end it.
     static member SetPassMode (turnedOn: bool) = lock monitor (fun () ->
         let b = Pass.Mode
         passMode <- b
         if b || turnedOn then
-            // A pending LR trigger start is refused (Pass Mode generation): do not leave it
-            // starting, the ups after Pass Mode is turned off would be taken for it
-            starting <- false
             exit ()
     )
 
@@ -566,23 +519,10 @@ type private Scroll() =
         with get() = releasedMode
         and set b = releasedMode <- b
 
-    // For the LR trigger, on the EventWaiter thread before the offer of the second down returns
-    // (so before the hook handles the ups) and before Start, which resets it: set after Start,
-    // it would remain. Start refuses while closed, in Pass Mode or in another generation (see
-    // Start), so do not wait for it then.
-    static member SetStarting (generation: int) = lock monitor (fun () ->
-        let sameGeneration = generation = Volatile.Read(&passModeGeneration.contents)
-        starting <- (not mode) && (not closed) && (not passMode) && sameGeneration
-        if starting then startCanceled <- false
-    )
-
-    static member IsStarting with get() = starting
-
 let isScrollMode () = Scroll.IsMode
 let isScrolled () = Scroll.Scrolled
 let setScrolled () = Scroll.Scrolled <- true
 let startScrollMode (info: HookInfo): unit = Scroll.Start info
-let startScrollModeFor (generation: int) (info: HookInfo): unit = Scroll.Start(info, generation)
 let startScrollModeK (info: KHookInfo) = Scroll.Start info
 
 let exitScrollMode (): unit = Scroll.Exit()
@@ -604,15 +544,12 @@ let isReleasedScrollMode () = Scroll.ReleasedMode
 let isPressedScrollMode () = Scroll.IsMode && not (Scroll.ReleasedMode)
 
 // Pressed scroll mode started by a mouse trigger: the ups of mouse triggers end only this one.
-// The keyboard trigger can start scroll mode while their downs are handled (e.g. while the LR
-// trigger start is pending); their ups are then suppressed like their downs.
+// The keyboard trigger can start scroll mode while their buttons are pressed (e.g. while the LR
+// trigger waits); their ups are then suppressed like their downs.
 let isPressedMouseScrollMode () = isPressedScrollMode() && not Scroll.ByKeyboard
 let isKeyboardScrollMode () = Scroll.IsMode && Scroll.ByKeyboard
 let isPressedKeyboardScrollMode () = isPressedScrollMode() && Scroll.ByKeyboard
 let setReleasedScrollMode () = Scroll.ReleasedMode <- true
-
-let setStartingScrollModeFor (generation: int) = Scroll.SetStarting(generation)
-let isStartingScrollMode () = Scroll.IsStarting
 
 type VHAdjusterMethod =
     | Fixed
@@ -2273,8 +2210,7 @@ let setForgetPresses f = forgetPresses <- f
 
 // What a reset ends of the triggers' state (resetState): each event ends what it may have left
 // behind, the table below (RESET_...)
-// The scroll it ends: none, a mouse trigger's (or a pending LR trigger start), the keyboard
-// trigger's, or any
+// The scroll it ends: none, a mouse trigger's, the keyboard trigger's, or any
 [<RequireQualifiedAccess>]
 type private ScrollReset = Keep | Mouse | Keyboard | Any
 
@@ -2338,7 +2274,7 @@ let private resetState (r: Reset) =
     match r.scroll with
     | ScrollReset.Any -> exitScrollMode()
     | ScrollReset.Mouse ->
-        if (Scroll.IsMode && not Scroll.ByKeyboard) || Scroll.IsStarting then exitScrollMode()
+        if (Scroll.IsMode && not Scroll.ByKeyboard) then exitScrollMode()
     | ScrollReset.Keyboard ->
         if Scroll.IsMode && Scroll.ByKeyboard then exitScrollMode()
     | ScrollReset.Keep -> ()
@@ -2355,10 +2291,9 @@ let keyboardHookGone () =
 // The mouse hook has been replaced (reinstallHooks), and Windows had removed the old one (e.g. for
 // a timeout): buttons may have been released, and pressed again, with no hook to see it, and a
 // scroll mode they started would not end (the moves suppressed). The mouse triggers' records are
-// reset (also those of the hook: Windows.forgetPresses) and that scroll mode is ended, or a pending
-// LR trigger start canceled. A keyboard scroll goes on, and the keys' records are kept (the keyboard
-// hook was not lost). A hook replaced while the old one was still installed missed nothing: this is
-// not called then.
+// reset (also those of the hook: Windows.forgetPresses) and that scroll mode is ended. A keyboard
+// scroll goes on, and the keys' records are kept (the keyboard hook was not lost). A hook replaced
+// while the old one was still installed missed nothing: this is not called then.
 mouseHookLost <- (fun () ->
     Debug.WriteLine("mouseHookLost")
     // As initState: a wait timing out meanwhile does not resend its down, nor start scroll mode

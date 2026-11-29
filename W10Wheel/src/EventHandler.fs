@@ -241,23 +241,6 @@ let private checkExitScrollUpLR (up: MouseEvent): nativeint option =
     else
         None
 
-let private checkStartingScroll (up: MouseEvent): nativeint option =
-    if Ctx.isStartingScrollMode() then
-        Debug.WriteLine("check starting scroll")
-        Thread.Sleep(1)
-
-        if not secondTriggerUp then
-            debug "ignore first up (starting)" up
-        else
-            debug "exit scroll mode (starting)" up
-            Ctx.exitScrollMode()
-
-        Ctx.LastFlags.GetAndReset_SuppressedDown up |> ignore
-        secondTriggerUp <- not secondTriggerUp
-        suppress()
-    else
-        None
-
 let private passSingleEvent (me: MouseEvent): nativeint option =
     if me.IsSingle then
         debug "pass single event" me
@@ -536,7 +519,6 @@ let private lrUp (me: MouseEvent): nativeint =
         //checkSingleSuppressed
         checkPassedDown
         checkExitScrollUpLR
-        checkStartingScroll
         offerEventWaiter
         checkSuppressedDown
         endNotTrigger
@@ -812,7 +794,7 @@ let private changeTrigger (changed: bool): unit =
         | Some(down) when down.IsDown -> canceledDowns.[buttonIndex down] <- true
         | _ -> ()
 
-        if (Ctx.isScrollMode() || Ctx.isStartingScrollMode()) && not (Ctx.isKeyboardScrollMode()) then
+        if Ctx.isScrollMode() && not (Ctx.isKeyboardScrollMode()) then
             Debug.WriteLine("changeTrigger: exit scroll mode")
             Ctx.exitScrollMode()
 
