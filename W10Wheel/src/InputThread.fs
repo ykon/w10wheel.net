@@ -179,11 +179,12 @@ let start (init: unit -> unit) =
 
 // At the exit (Program.procExit), after what the exit does on the input thread: its loop ends and
 // it is waited for (2 s at most). Its windows and hooks go with it. From then on, all runs on the
-// calling thread.
+// calling thread: stopped is set by the thread when its loop has ended (start), not here. Not
+// ended in time, it may still be running something (e.g. a hook's call): what is asked after is
+// still run there (invoke), not beside it.
 let stop () =
     if not (isNull thread) && not (Volatile.Read(&stopped.contents)) then
         Volatile.Write(stopping, true)
         WinAPI.PostThreadMessage(threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero) |> ignore
         if not (thread.Join(2000)) then
             Debug.WriteLine("InputThread: not ended")
-        Volatile.Write(stopped, true)
