@@ -7,7 +7,6 @@ open System
 open System.Diagnostics
 open System.Threading
 open System.Windows.Forms
-open Microsoft.Win32
 
 let private convLang msg =
     Ctx.convLang msg
@@ -27,7 +26,7 @@ let mutable private openSettings = false
 let mutable private openRemapSettings = false
 
 // The lock of the old instance is waited for after a restart (30 s at most): it is released when
-// the old one has exited (after storing the properties, which this one then loads)
+// the old one has exited (it stored the properties before starting this one, Ctx.restartAsAdminWith)
 let private checkDoubleLaunch () =
     let rec tryLock (left: int) =
         PreventMultiInstance.tryLock() || (left > 0 && (Thread.Sleep(100); tryLock (left - 1)))
@@ -35,7 +34,8 @@ let private checkDoubleLaunch () =
         messageDoubleLaunch()
         Environment.Exit(1)
     elif waitForLock then
-        // Read before the old instance had stored them at its exit
+        // Read again: the old instance may have stored a change after they were read (e.g. a number
+        // of the settings dialog, stored 300 ms after it)
         Ctx.loadPropertiesFileOnly ()
 
 // Whether to restart as administrator (see MessageForm.askRestartAsAdmin: a dialog of its own, dark
@@ -72,35 +72,27 @@ let private closeAll () =
     WinHook.unhook()
 
     // Cancel an LR trigger wait: after its timeout it would resend a down whose up does not
-    // come any more (the hook is removed). Maybe on another thread (SessionEnded): stopping its
-    // timer there must not stop the rest (storing the properties included).
-    try
-        EventWaiter.cancel () |> ignore
-    with
-        | e -> Debug.WriteLine("procExit: " + e.Message)
+    // come any more (the hook is removed)
+    EventWaiter.cancel () |> ignore
 
     // Exiting while scrolling (e.g. --sendExit): restore the cursor and unregister RawInput.
-    // This also waits for a scroll start in progress and refuses later ones.
+    // This also refuses later scroll starts.
     Ctx.closeScrollMode()
 
     // Wait for the sender to handle what is queued (also a resent click being sent, or an up it
     // has taken already: their ups are sent), send the ups still queued and stop sending
     Windows.closeInput()
 
-    Ctx.storeProperties()
+    // The settings are not stored: the settings dialog stores each change at once (a number 300 ms
+    // after its last change), and one that could not be stored then would mostly fail again
     PreventMultiInstance.unlock()
 
-let private exitLock = new Object()
-let mutable private exited = false
-
-// Called when the message loop ends and when the session ends (SessionEnded, maybe on another
-// thread): done once. The other call waits for it to be done, or the process could end while
-// the properties are stored.
-let private procExit () = lock exitLock (fun () ->
-    if not exited then
-        exited <- true
-        closeAll ()
-)
+// Called when the message loop ends (Exit, --sendExit, a restart as administrator, W10Wheel closed
+// by the Restart Manager: SessionEvents). Not when the session ends: the process is ended with it,
+// and nothing of the exit matters then (the buttons, the cursor and the lock end with the session,
+// and the settings are stored as they change).
+let private procExit () =
+    closeAll ()
 
 let private getBool (sl: string list): bool =
     try
@@ -116,8 +108,8 @@ let private getBool (sl: string list): bool =
 // The errors of the arguments are shown in the language of the properties (Default: no other
 // is selected then)
 let private setSelectedProperties name =
-    // Default is always valid (its file is not written until a setting is changed or W10Wheel
-    // exits). Other properties are selected by the name of their file (the case may differ).
+    // Default is always valid (its file is not written until a setting is changed). Other properties
+    // are selected by the name of their file (the case may differ).
     let found = if name = Properties.DEFAULT_DEF then Some name else Properties.findName name
     match found with
     | Some n -> Ctx.setSelectedProperties n
@@ -215,8 +207,6 @@ let main argv =
     checkDoubleLaunch ()
     checkAdmin ()
 
-    // Not at SessionEnding: the shutdown can still be canceled there (and W10Wheel kept running)
-    SystemEvents.SessionEnded.Add (fun _ -> procExit())
     initSetFunctions ()
 
     Ctx.loadProperties false
@@ -231,11 +221,16 @@ let main argv =
     // The hooks are installed again after a resume or an unlock (see Ctx.reinstallHooks)
     SessionEvents.start ()
 
-    // Shown when the message loop runs (after the hooks and the tray icon)
-    if openSettings then Ctx.showSettingsDialog ()
-    if openRemapSettings then Ctx.showRemapDialog ()
+    // Not if Exit was asked already (e.g. by the Restart Manager, handled while starting): it ended
+    // no loop, this one would run on. Nor the dialogs: they would only be shown for the exit.
+    if not (Ctx.isExitRequested ()) then
+        // Shown when the message loop runs (after the hooks and the tray icon)
+        if openSettings then Ctx.showSettingsDialog ()
+        if openRemapSettings then Ctx.showRemapDialog ()
 
-    Application.Run()
+        // Again: maybe asked while they were made
+        if not (Ctx.isExitRequested ()) then
+            Application.Run()
     Debug.WriteLine("Exit message loop")
     SessionEvents.stop ()
     procExit()

@@ -158,8 +158,8 @@ type private Pass() =
     static member SetModeCore (b: bool) =
         if b then newPassModeGeneration ()
         mode <- b
-        // Before waiting for the lock of Scroll (setScrollPassMode), which can dispatch
-        // messages: switched off again meanwhile, it would reset the handlers' state after
+        // The handlers' state reset before Scroll is told (setScrollPassMode), which leaves scroll
+        // mode if this turned Pass Mode on
         if b then onPassModeOn()
         setScrollPassMode b
 
@@ -402,10 +402,6 @@ type private Scroll() =
     // the drag trigger is a drag then, even if the cursor would not have moved
     [<VolatileField>] static let mutable scrolled = false
 
-    // Scroll mode starts and ends on the thread of the hooks (the triggers, Pass Mode, the resets);
-    // under this lock for the exit, maybe on another thread (Close, see Program.procExit)
-    static let monitor = new Object()
-
     static let setStartPoint (x: int, y: int) =
         sx <- x
         sy <- y
@@ -421,8 +417,10 @@ type private Scroll() =
         WinCursor.restore() |> ignore
 
     // Not while in scroll mode: the handlers end it before, another trigger's included (for the
-    // LR trigger, EventWaiter.fromDown). Refused while exiting or in Pass Mode.
-    static member Start (info: HookInfo) = lock monitor (fun () ->
+    // LR trigger, EventWaiter.fromDown). Refused while exiting or in Pass Mode. Scroll mode starts
+    // and ends on the thread of the hooks only (the triggers, Pass Mode, the resets, the exit): with
+    // no lock.
+    static member Start (info: HookInfo) =
         if not closed && not passMode && not mode then
             // Without RawInput, the moves would be suppressed with no scroll: refused
             if RawInput.register() then
@@ -436,9 +434,8 @@ type private Scroll() =
                 byKeyboard <- false
                 scrolled <- false
                 mode <- true
-    )
 
-    static member Start (info: KHookInfo) = lock monitor (fun () ->
+    static member Start (info: KHookInfo) =
         if not closed && not passMode && not mode then
             if RawInput.register() then
                 stime <- info.time
@@ -451,31 +448,25 @@ type private Scroll() =
                 byKeyboard <- true
                 scrolled <- false
                 mode <- true
-    )
 
-    static member Exit () = lock monitor (fun () -> exit ())
+    static member Exit () = exit ()
 
-    // At exit: waits for a Start in progress, leaves scroll mode and refuses later Starts, so
-    // that the cursor is restored and RawInput is not registered again afterwards.
-    static member Close () = lock monitor (fun () ->
+    // At exit: leaves scroll mode and refuses later Starts, so that the cursor is restored and
+    // RawInput is not registered again afterwards.
+    static member Close () =
         closed <- true
         exit ()
-    )
 
     // Pass Mode bypasses the event handlers, so scroll mode could not be left while it is on.
-    // Turning it on leaves scroll mode and refuses Starts until it is turned off. Applies Pass
-    // Mode as it is now (read under the lock). It is switched on the UI thread only (the tray
-    // menu and icon, and --sendPassMode, which the mouse hook posts to the message loop: see
-    // W10Message.afterHook), so nothing switches it while the UI thread waits for the lock (held
-    // by the exit only): the hook callbacks dispatched during the wait do not. Scroll mode is left
-    // if this call turned it on (turnedOn): the handlers' state has been reset (onPassModeOn), the
-    // trigger could not end it.
-    static member SetPassMode (turnedOn: bool) = lock monitor (fun () ->
+    // Turning it on leaves scroll mode and refuses Starts until it is turned off. It is switched on
+    // the UI thread only (the tray menu and icon, and --sendPassMode, which the mouse hook posts to
+    // the message loop: see W10Message.afterHook). Scroll mode is left if this call turned it on
+    // (turnedOn): the handlers' state has been reset (onPassModeOn), the trigger could not end it.
+    static member SetPassMode (turnedOn: bool) =
         let b = Pass.Mode
         passMode <- b
         if b || turnedOn then
             exit ()
-    )
 
     static member CheckExit (time: uint32) =
         let dt = time - stime
@@ -1005,12 +996,6 @@ let private setTargetVKCode name =
 // (storeProperties)
 let mutable private storedSettings = Properties.Properties()
 
-// The settings are stored under this lock (storeProperties): at the exit, maybe on another thread
-// (the session ended, see Program.procExit). A setting changed together with its stored value (the
-// keyboard trigger turned off but not stored, setKeyboardHookOf) is changed under it too, so that a
-// store sees both or neither (it would write the one without the other).
-let private storeLock = new Object()
-
 // The keyboard hook installed (again) if the keyboard trigger is on (b), else removed. Also removed
 // while paused (Pass Mode): nothing of the keyboard is seen then (the up of a key held when the pause
 // starts passes alone; the trigger key held when it ends passes until its up, keyboardHookInstalled,
@@ -1023,10 +1008,11 @@ let private setKeyboardHookOf (b: bool) =
         // Not installed (there was none): off, as the settings dialog shows (refreshed after the
         // change or the load). Not stored (as stored too: the file keeps it, it is tried again at
         // the next start or load), as at a load: also before the dialog, during which the settings
-        // can be stored (e.g. at the exit).
-        lock storeLock (fun () ->
-            Volatile.Write(keyboardHook, false)
-            storedSettings.SetBool(DataID.keyboardHook, false))
+        // can be stored (e.g. a change in it). Both together, on the thread of the message loop as the
+        // store (storeProperties): a store sees both or neither (it would write the one without the
+        // other).
+        Volatile.Write(keyboardHook, false)
+        storedSettings.SetBool(DataID.keyboardHook, false)
 
         changeKeyboardTrigger (getTargetVKCode()) false
         Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed keyboard hook install") err) (convLang "Error")
@@ -1108,7 +1094,14 @@ let private createInfoMenuItem () =
 let hideSystemTray () =
     notifyIcon.Visible <- false
 
+// Exit asked: also before the message loop runs (e.g. W10Wheel closed by the Restart Manager while
+// it starts, see SessionEvents), when Application.Exit ends no loop: the loop is not run then
+// (Program.main), the exit is done at once
+let mutable private exitRequested = false
+let isExitRequested () = exitRequested
+
 let exitAction () =
+    exitRequested <- true
     notifyIcon.Visible <- false
     Application.Exit()
 
@@ -1352,9 +1345,9 @@ let isAdminCheckWithProp () =
 // Do not ask again (at startup, before loadProperties): adminCheck false written in the file of the
 // selected properties at once, its other lines kept as storeProperties keeps them (which would
 // write the default values of the other settings, not loaded yet). A new file has all the settings,
-// as at a first exit (no file to load: their default values, those running). Then in prop: the
+// as at a first store (no file to load: their default values, those running). Then in prop: the
 // first load does not read the file again if loadPropertiesFileOnly has read it, and it would be
-// stored as true at exit. Not if it could not be written (e.g. a read-only file): it would be loaded
+// stored as true at the next store (a setting changed). Not if it could not be written (e.g. a read-only file): it would be loaded
 // as stored (storedSettings), and never written; asked again at the next startup.
 let storeNoAdminCheck () =
     try
@@ -1572,41 +1565,39 @@ let private changedSettings (current: Properties.Properties) =
 // settings could be written or not; not for other properties whose file is not found (their list
 // would remain without them).
 let storeProperties () =
-    // Under storeLock (see there)
-    lock storeLock (fun () ->
-        try
-            if not propertiesFile.loaded then
-                Debug.WriteLine("Not loaded properties")
+    try
+        if not propertiesFile.loaded then
+            Debug.WriteLine("Not loaded properties")
+        else
+            let name = getSelectedProperties()
+            let path = Properties.getPath name
+            let current = currentSettings ()
+            let exists = File.Exists(path)
+            if exists || name = Properties.DEFAULT_DEF then
+                storeExclusions name
+            if not exists && name <> Properties.DEFAULT_DEF then
+                let notFound () = FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path)
+                // The excluded programs changed are not stored either (not for these properties):
+                // told as their error, also if only they have changed (none if they are as stored)
+                exclusionsFile.storeError <- if exclusionsUnstored () then Some(notFound ()) else None
+                if not (changedSettings current).IsEmpty then
+                    raise (notFound ())
+                Debug.WriteLine("Properties file not found, not changed")
+            elif not exists then
+                Debug.WriteLine("First write properties")
+                current.Store(path)
             else
-                let name = getSelectedProperties()
-                let path = Properties.getPath name
-                let current = currentSettings ()
-                let exists = File.Exists(path)
-                if exists || name = Properties.DEFAULT_DEF then
-                    storeExclusions name
-                if not exists && name <> Properties.DEFAULT_DEF then
-                    let notFound () = FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path)
-                    // The excluded programs changed are not stored either (not for these properties):
-                    // told as their error, also if only they have changed (none if they are as stored)
-                    exclusionsFile.storeError <- if exclusionsUnstored () then Some(notFound ()) else None
-                    if not (changedSettings current).IsEmpty then
-                        raise (notFound ())
-                    Debug.WriteLine("Properties file not found, not changed")
-                elif not exists then
-                    Debug.WriteLine("First write properties")
-                    current.Store(path)
+                let changed = changedSettings current
+                if changed.IsEmpty then
+                    Debug.WriteLine("Not changed properties")
                 else
-                    let changed = changedSettings current
-                    if changed.IsEmpty then
-                        Debug.WriteLine("Not changed properties")
-                    else
-                        current.Update(path, changed)
-                storedSettings <- current
-                propertiesFile.storeError <- None
-        with
-            | e ->
-                propertiesFile.storeError <- Some e
-                Debug.WriteLine("store: " + (e.ToString())))
+                    current.Update(path, changed)
+            storedSettings <- current
+            propertiesFile.storeError <- None
+    with
+        | e ->
+            propertiesFile.storeError <- Some e
+            Debug.WriteLine("store: " + (e.ToString()))
 
 // Reload, --sendReloadProp: the file of the selected properties read again (true if it has been).
 // If it cannot be (e.g. locked), nothing changes: the settings stay as they are (still stored, if
@@ -1775,9 +1766,9 @@ let private confirmUnstoredLoss (owner: IWin32Window) (lossText: string) (action
                 ((Option.defaultValue "" why) + convLang lossText) (convLang actionText)
 
 // From the settings dialog (owner): W10Wheel started as administrator, then this one exits as by
-// Exit (the hooks removed, the properties stored, the lock released: the new one waits for it). UAC
-// is waited for on another thread: the hooks run on this one, and would time out (Windows removes
-// them) while the user answers, if the input is not on the secure desktop.
+// Exit (the hooks removed, the lock released: the new one waits for it; the properties are stored
+// before, see below). UAC is waited for on another thread: the hooks run on this one, and would
+// time out (Windows removes them) while the user answers, if the input is not on the secure desktop.
 // Set while UAC is answered (on the UI thread): pressed again meanwhile, the button would start a
 // second instance as administrator, which would wait for the lock and then fail (double launch)
 let mutable private restarting = false
@@ -1788,9 +1779,9 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
         // The button grayed until the answer
         refreshSettingsDialog()
         refreshRemapAdmin()
-        // Stored first: the new instance may read them before this one stores them again at its exit.
-        // If some could not be (e.g. a read-only file), the new one would load the file without
-        // them, and this one could not store them at its exit either: asked as when switching.
+        // Stored first: the new instance reads them (again when this one has exited, which does not
+        // store them). If some could not be (e.g. a read-only file), the new one would load the file
+        // without them: asked as when switching.
         storeProperties()
         if not (confirmUnstoredLoss owner "Restarting loses the changes that could not be saved."
                                     "Restart as administrator") then
