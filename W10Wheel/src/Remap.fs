@@ -134,8 +134,8 @@ let validateForTrigger (trigger: Mouse.Trigger) (targets: Target[]): string opti
 let getFilePath (): string =
     Path.Combine(Properties.USER_DIR, sprintf "%s.remap" Properties.PROP_NAME)
 
-let private stateLock = new Object()
-
+// The state of the mapping is changed and read on the thread of the message loop only (the hooks,
+// the dialogs, the loads): with no lock.
 type private State() =
     [<VolatileField>] static let mutable currentConfig = defaultConfig ()
     [<VolatileField>] static let mutable hasActiveMapping = false
@@ -205,9 +205,8 @@ let private applyInternal (cfg: Config) =
 
 // A trigger that conflicts with the mapping turns it off (or a change back on): reset as for Apply
 let setScrollTrigger (trigger: Mouse.Trigger): unit =
-    lock stateLock (fun () ->
-        State.ConsumedButton <- consumedButtonOfTrigger trigger |> Option.defaultValue -1
-        if recomputeActive () then resetHeld ())
+    State.ConsumedButton <- consumedButtonOfTrigger trigger |> Option.defaultValue -1
+    if recomputeActive () then resetHeld ()
 
 let isSuspendedByTriggerConflict (): bool =
     State.SuspendedByButton >= 0
@@ -217,7 +216,7 @@ let getPausedMessage (): string option =
     let b = State.SuspendedByButton
     if b >= 0 then Some(pausedMessage b) else None
 
-// Fast path for the hook thread: no allocation or lock when inactive or non-admin.
+// Fast path for the hook thread: no allocation when inactive or non-admin.
 let isActive (): bool =
     State.HasActiveMapping && Host.isAdmin ()
 
@@ -237,117 +236,113 @@ let getConfig (): Config =
       targets = Array.copy cfg.targets }
 
 let getLoadError (): LoadError option =
-    lock stateLock (fun () -> loadError)
+    loadError
 
 let getStoreError (): exn option =
-    lock stateLock (fun () -> storeError)
+    storeError
 
 let load (): unit =
-    lock stateLock (fun () ->
-        let path = getFilePath ()
-        try
-            let p = Properties.Properties()
-            p.Load(path, true)
+    let path = getFilePath ()
+    try
+        let p = Properties.Properties()
+        p.Load(path, true)
 
-            let enabled =
-                match p.GetPropertyOption KEY_ENABLED with
-                | None -> Ok false
-                | Some s ->
-                    match Boolean.TryParse(s) with
-                    | true, b -> Ok b
-                    | false, _ -> Error(sprintf "Invalid %s value: %s" KEY_ENABLED s)
+        let enabled =
+            match p.GetPropertyOption KEY_ENABLED with
+            | None -> Ok false
+            | Some s ->
+                match Boolean.TryParse(s) with
+                | true, b -> Ok b
+                | false, _ -> Error(sprintf "Invalid %s value: %s" KEY_ENABLED s)
 
-            let targetsRes =
-                let arr = Array.create BUTTON_COUNT Target.NoChange
-                let rec parse i =
-                    if i >= BUTTON_COUNT then
-                        Ok arr
-                    else
-                        let k = buttonKey i
-                        match p.GetPropertyOption k with
-                        | None -> parse (i + 1)
-                        | Some s ->
-                            match tryParseTarget s with
-                            | Some t ->
-                                arr.[i] <- normalizeTarget i t
-                                parse (i + 1)
-                            | None -> Error(sprintf "Invalid %s value: %s" k s)
-                parse 0
+        let targetsRes =
+            let arr = Array.create BUTTON_COUNT Target.NoChange
+            let rec parse i =
+                if i >= BUTTON_COUNT then
+                    Ok arr
+                else
+                    let k = buttonKey i
+                    match p.GetPropertyOption k with
+                    | None -> parse (i + 1)
+                    | Some s ->
+                        match tryParseTarget s with
+                        | Some t ->
+                            arr.[i] <- normalizeTarget i t
+                            parse (i + 1)
+                        | None -> Error(sprintf "Invalid %s value: %s" k s)
+            parse 0
 
-            match enabled, targetsRes with
-            | Error msg, _ | _, Error msg ->
-                Debug.WriteLine("Remap.load invalid: " + msg)
+        match enabled, targetsRes with
+        | Error msg, _ | _, Error msg ->
+            Debug.WriteLine("Remap.load invalid: " + msg)
+            setConfigInternal (defaultConfig ())
+            loadError <- Some(InvalidFile msg)
+            storeError <- None
+        | Ok en, Ok targets ->
+            match (if en then validateWithConsumed None targets else None) with
+            | Some err ->
+                Debug.WriteLine("Remap.load invalid mapping: " + err)
                 setConfigInternal (defaultConfig ())
-                loadError <- Some(InvalidFile msg)
+                loadError <- Some(InvalidFile err)
                 storeError <- None
-            | Ok en, Ok targets ->
-                match (if en then validateWithConsumed None targets else None) with
-                | Some err ->
-                    Debug.WriteLine("Remap.load invalid mapping: " + err)
-                    setConfigInternal (defaultConfig ())
-                    loadError <- Some(InvalidFile err)
-                    storeError <- None
-                | None ->
-                    setConfigInternal { enabled = en; targets = targets }
-                    loadError <- None
-                    storeError <- None
-        with
-            | :? FileNotFoundException | :? DirectoryNotFoundException ->
-                setConfigInternal (defaultConfig ())
+            | None ->
+                setConfigInternal { enabled = en; targets = targets }
                 loadError <- None
                 storeError <- None
-            | e ->
-                Debug.WriteLine("Remap.load error: " + e.ToString())
-                setConfigInternal (defaultConfig ())
-                loadError <- Some(ReadError e)
-                storeError <- None)
+    with
+        | :? FileNotFoundException | :? DirectoryNotFoundException ->
+            setConfigInternal (defaultConfig ())
+            loadError <- None
+            storeError <- None
+        | e ->
+            Debug.WriteLine("Remap.load error: " + e.ToString())
+            setConfigInternal (defaultConfig ())
+            loadError <- Some(ReadError e)
+            storeError <- None
 
 let applyAndSave (config: Config): Result<unit, exn> =
-    lock stateLock (fun () ->
+    let normalized =
+        { enabled = config.enabled
+          targets = normalizeTargets config.targets }
+    match validateConfig normalized with
+    | Some err -> Error(ArgumentException(err) :> exn)
+    | None ->
+        let p = Properties.Properties()
+        p.SetBool(KEY_ENABLED, normalized.enabled)
+        for i in 0 .. BUTTON_COUNT - 1 do
+            p.[buttonKey i] <- targetValue normalized.targets.[i]
+        let stored =
+            try
+                p.Store(getFilePath ())
+                Ok ()
+            with e ->
+                Debug.WriteLine("Remap.applyAndSave error: " + e.ToString())
+                storeError <- Some e
+                Error e
+        match stored with
+        | Ok () ->
+            applyInternal normalized
+            loadError <- None
+            storeError <- None
+            Ok ()
+        | Error e -> Error e
+
+module internal ForTests =
+    let reset () =
+        State.ConsumedButton <- -1
+        // As at a start (Harness.reset then releases what an earlier test held: Ctx.inputLost)
+        setConfigInternal (defaultConfig ())
+        loadError <- None
+        storeError <- None
+
+    let setConfig (config: Config) =
         let normalized =
             { enabled = config.enabled
               targets = normalizeTargets config.targets }
         match validateConfig normalized with
-        | Some err -> Error(ArgumentException(err) :> exn)
+        | Some err -> raise (ArgumentException(err))
         | None ->
-            let p = Properties.Properties()
-            p.SetBool(KEY_ENABLED, normalized.enabled)
-            for i in 0 .. BUTTON_COUNT - 1 do
-                p.[buttonKey i] <- targetValue normalized.targets.[i]
-            let stored =
-                try
-                    p.Store(getFilePath ())
-                    Ok ()
-                with e ->
-                    Debug.WriteLine("Remap.applyAndSave error: " + e.ToString())
-                    storeError <- Some e
-                    Error e
-            match stored with
-            | Ok () ->
-                applyInternal normalized
-                loadError <- None
-                storeError <- None
-                Ok ()
-            | Error e -> Error e)
-
-module internal ForTests =
-    let reset () =
-        lock stateLock (fun () ->
-            State.ConsumedButton <- -1
-            // As at a start (Harness.reset then releases what an earlier test held: Ctx.inputLost)
-            setConfigInternal (defaultConfig ())
+            // As Apply in the dialog (applyAndSave)
+            applyInternal normalized
             loadError <- None
-            storeError <- None)
-
-    let setConfig (config: Config) =
-        lock stateLock (fun () ->
-            let normalized =
-                { enabled = config.enabled
-                  targets = normalizeTargets config.targets }
-            match validateConfig normalized with
-            | Some err -> raise (ArgumentException(err))
-            | None ->
-                // As Apply in the dialog (applyAndSave)
-                applyInternal normalized
-                loadError <- None
-                storeError <- None)
+            storeError <- None
