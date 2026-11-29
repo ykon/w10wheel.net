@@ -142,8 +142,8 @@ let private recordSentDown (input: WinAPI.MINPUT) =
 
 // Wheel events are not sent in Pass Mode, nor if Pass Mode has been turned on (or the state
 // initialized) since they were queued (generation changed): W10Wheel does not scroll then.
-// Not checked under a lock: SendInput waits for the low-level hooks (on the UI thread, where Pass
-// Mode is switched), so the check and the send cannot be made one step with the switch. The resent
+// Not checked under a lock: SendInput waits for the low-level hooks (on the input thread, where
+// Pass Mode is switched), so the check and the send cannot be made one step with the switch. The resent
 // downs and ups are checked by the hook instead, which sees them in the order the application gets
 // them (see dropResent).
 let private sendUnlessPassMode (generation: int) (input: WinAPI.MINPUT): bool =
@@ -593,6 +593,7 @@ let private sendRemapUp (srcButton: int) (pressId: int) (targetButton: int) (pt:
 // Releases any target buttons whose physical buttons are still tracked as remapped-down
 // (direct remap, LR-resent down that passed hook, or LR-resent down still queued).
 let releaseRemappedDowns () =
+    InputThread.assertInputThread "Windows.releaseRemappedDowns"
     let pt = Host.getCursorPos () |> Option.defaultValue (WinAPI.POINT(0, 0))
     let toRelease = List<int * int * int * bool>()
 
@@ -639,8 +640,9 @@ let releaseRemappedDowns () =
 // comes (as after a passed up, dropResent), or it would reach the application alone and the button
 // stay pressed (e.g. the LR trigger's wait timed out, then the up missed); one whose up is queued
 // passes with it (the click is whole). The press IDs are kept (resent events in flight are still
-// told). On the hook thread (the thread of the message loop).
+// told). On the input thread, as the hooks.
 let forgetPresses () =
+    InputThread.assertInputThread "Windows.forgetPresses"
     releaseRemappedDowns ()
     for i in 0 .. Remap.BUTTON_COUNT - 1 do
         let p = presses.[i]
@@ -658,8 +660,9 @@ let setForgetPresses () =
 // which comes later, is dropped as an up whose down did not reach the application (dropLoneUp; the
 // LR trigger's up resent for it is dropped by the sender, its down's release sent first). Nothing is
 // held as remapped after it, so an inactive mapping passes the buttons as before remapping existed
-// (Dispatcher.procMouse). On the thread of the message loop, as the hook.
+// (Dispatcher.procMouse). On the input thread, as the hook.
 let resetRemapState () =
+    InputThread.assertInputThread "Windows.resetRemapState"
     let held =
         Array.init Remap.BUTTON_COUNT (fun i ->
             let p = presses.[i]

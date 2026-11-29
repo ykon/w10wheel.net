@@ -54,7 +54,13 @@ type MessageWindow() =
         
         base.WndProc(&m)
 
-let private messageWindow = new MessageWindow()
+// Made on the input thread (createWindow), which gets its WM_INPUT: the moves are handled there, with
+// the scroll mode they drive (InputThread). Made where first used if not (the tests).
+let private messageWindow = lazy (new MessageWindow())
+
+// At the start of the input thread (Program.main)
+let createWindow () =
+    messageWindow.Force() |> ignore
 
 let private registerMouseRawInputDevice (dwFlags:uint32) (hwnd:nativeint) =
     let rid = [| WinAPI.RAWINPUTDEVICE(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_MOUSE, dwFlags, hwnd) |]
@@ -64,7 +70,7 @@ let private registerMouseRawInputDevice (dwFlags:uint32) (hwnd:nativeint) =
 // return (no mouse input, the dialog could not be closed). Returns whether it succeeded: scroll
 // mode does not start if it failed.
 let register (): bool =
-    let res = registerMouseRawInputDevice RIDEV_INPUTSINK messageWindow.Handle
+    let res = registerMouseRawInputDevice RIDEV_INPUTSINK messageWindow.Value.Handle
     if not res then
         Debug.WriteLine("Failed register RawInput: " + (WinError.getLastErrorMessage()))
     res

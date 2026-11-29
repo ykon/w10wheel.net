@@ -775,6 +775,7 @@ let move (info: HookInfo) =
         callNextHook().Value
 
 let private changeTrigger (changed: bool): unit =
+    InputThread.assertInputThread "EventHandler.changeTrigger"
     Debug.WriteLine("changeTrigger: EventHandler")
 
     let downLR, upLR, downS, upS = handlersOfTrigger ()

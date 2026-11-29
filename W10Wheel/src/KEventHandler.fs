@@ -262,6 +262,7 @@ let keyUp (info: KHookInfo) =
 // it. If the old key is pressed after a change (its down suppressed), suppress it until its up
 // (keyUp). Without the hook, the ups will not be seen: forget the suppressed downs.
 let private changeTrigger (oldVK: int) (keyChanged: bool) =
+    InputThread.assertInputThread "KEventHandler.changeTrigger"
     let pressed =
         match lastEvent with
         | KeyDown(_) -> lastEvent.VKCode = oldVK
