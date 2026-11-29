@@ -205,9 +205,10 @@ type private Exclusion() =
 
 let getExcludedPrograms () = Exclusion.Programs
 
+// On the input thread, which looks them up (InputThread)
 let setExcludedPrograms (paths: string[]) =
     Debug.WriteLine(sprintf "setExcludedPrograms: %A" paths)
-    Exclusion.SetPrograms paths
+    InputThread.invoke (fun () -> Exclusion.SetPrograms paths)
 
 // No program excluded (the default): nothing is looked up, the triggers work as before
 let hasExcludedPrograms () = Exclusion.Lookup.Count > 0
@@ -843,26 +844,32 @@ let private getBooleanOfName (name: string): bool =
     | DataID.adminCheck -> Volatile.Read(&adminCheck.contents)
     | e -> raise (ArgumentException(e))
 
+// The settings of the input written on the input thread (InputThread): a computation there (e.g.
+// Windows.initAccelTable, which reads several) sees them as one state, never half changed
 let private setBooleanOfName (name:string) (b:bool) =
     Debug.WriteLine(sprintf "setBoolean: %s = %s" name (b.ToString()))
     match name with
-    | DataID.realWheelMode -> RealWheel.Mode <- b
-    | DataID.cursorChange -> Scroll.CursorChange <- b
-    | DataID.horizontalScroll -> Scroll.Horizontal <- b
-    | DataID.reverseScroll -> Scroll.Reverse <- b
-    | DataID.quickFirst -> RealWheel.QuickFirst <- b
-    | DataID.quickTurn -> RealWheel.QuickTurn <- b
-    | DataID.accelTable -> Accel.Table <- b
-    | DataID.customAccelTable -> Accel.CustomTable <- b
-    | DataID.draggedLock -> Scroll.DraggedLock <- b
-    | DataID.swapScroll -> Scroll.Swap <- b
-    | DataID.sendMiddleClick -> Volatile.Write(sendMiddleClick, b)
-    | DataID.keyboardHook -> Volatile.Write(keyboardHook, b)
-    | DataID.vhAdjusterMode -> VHAdjuster.Mode <- b
-    | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical <- b
+    // On the UI thread: its setter shows it in the tray (Pass.Mode)
     | DataID.passMode -> Pass.Mode <- b
-    | DataID.adminCheck -> Volatile.Write(adminCheck, b)
-    | e -> raise (ArgumentException(e))
+    | _ ->
+        InputThread.invoke (fun () ->
+            match name with
+            | DataID.realWheelMode -> RealWheel.Mode <- b
+            | DataID.cursorChange -> Scroll.CursorChange <- b
+            | DataID.horizontalScroll -> Scroll.Horizontal <- b
+            | DataID.reverseScroll -> Scroll.Reverse <- b
+            | DataID.quickFirst -> RealWheel.QuickFirst <- b
+            | DataID.quickTurn -> RealWheel.QuickTurn <- b
+            | DataID.accelTable -> Accel.Table <- b
+            | DataID.customAccelTable -> Accel.CustomTable <- b
+            | DataID.draggedLock -> Scroll.DraggedLock <- b
+            | DataID.swapScroll -> Scroll.Swap <- b
+            | DataID.sendMiddleClick -> Volatile.Write(sendMiddleClick, b)
+            | DataID.keyboardHook -> Volatile.Write(keyboardHook, b)
+            | DataID.vhAdjusterMode -> VHAdjuster.Mode <- b
+            | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical <- b
+            | DataID.adminCheck -> Volatile.Write(adminCheck, b)
+            | e -> raise (ArgumentException(e)))
 
 (*
 let private makeSetBooleanEvent (id: String): EventHandler =
@@ -926,7 +933,8 @@ let private addSeparator (col: ToolStripItemCollection) =
 
 let private setAccelMultiplier name =
     Debug.WriteLine("setAccelMultiplier " + name)
-    Accel.Multiplier <- getAccelMultiplierOfName name
+    let m = getAccelMultiplierOfName name
+    InputThread.invoke (fun () -> Accel.Multiplier <- m)
 
 let private setPriority name =
     let p = ProcessPriority.getPriority name
@@ -947,19 +955,21 @@ let private getNumberOfName (name: string): int =
     | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold
     | e -> raise (ArgumentException(e))
 
+// On the input thread, as setBooleanOfName
 let private setNumberOfName (name: string) (n: int): unit =
     Debug.WriteLine(sprintf "setNumber: %s = %d" name n)
-    match name with
-    | DataID.pollTimeout -> Volatile.Write(pollTimeout, n)
-    | DataID.scrollLocktime -> Scroll.LockTime <- n
-    | DataID.verticalThreshold -> Threshold.Vertical <- n
-    | DataID.horizontalThreshold -> Threshold.Horizontal <- n
-    | DataID.wheelDelta -> RealWheel.WheelDelta <- n
-    | DataID.vWheelMove -> RealWheel.VWheelMove <- n
-    | DataID.hWheelMove -> RealWheel.HWheelMove <- n
-    | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold <- n
-    | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold <- n
-    | e -> raise (ArgumentException(e))
+    InputThread.invoke (fun () ->
+        match name with
+        | DataID.pollTimeout -> Volatile.Write(pollTimeout, n)
+        | DataID.scrollLocktime -> Scroll.LockTime <- n
+        | DataID.verticalThreshold -> Threshold.Vertical <- n
+        | DataID.horizontalThreshold -> Threshold.Horizontal <- n
+        | DataID.wheelDelta -> RealWheel.WheelDelta <- n
+        | DataID.vWheelMove -> RealWheel.VWheelMove <- n
+        | DataID.hWheelMove -> RealWheel.HWheelMove <- n
+        | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold <- n
+        | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold <- n
+        | e -> raise (ArgumentException(e)))
 
 let private getVhAdjusterMethodOfName name =
     match name with
@@ -969,7 +979,8 @@ let private getVhAdjusterMethodOfName name =
 
 let private setVhAdjusterMethod name =
     Debug.WriteLine("setVhAdjusterMethod: " + name)
-    VHAdjuster.Method <- (getVhAdjusterMethodOfName name)
+    let m = getVhAdjusterMethodOfName name
+    InputThread.invoke (fun () -> VHAdjuster.Method <- m)
 
 // Called with the old trigger key when the key changes (true), or when the keyboard hook is
 // removed (false): see KEventHandler.changeTrigger
@@ -1209,8 +1220,7 @@ type private CustomTableState =
 let mutable private customTableState = CustomNotWritten
 
 let private setCustomAccelOfProperty (): unit =
-    // Without a valid custom table in this file, do not keep the table of the previous file
-    Accel.CustomDisabled <- true
+    // What the file has (shown in the settings dialog), checked here
     customTableState <- CustomNotWritten
 
     try
@@ -1237,10 +1247,6 @@ let private setCustomAccelOfProperty (): unit =
         else
             Debug.WriteLine(sprintf "customAccelThreshold: %A" cat)
             Debug.WriteLine(sprintf "customAccelMultiplier: %A" cam)
-
-            Accel.CustomThreshold <- cat
-            Accel.CustomMultiplier <- cam
-            Accel.CustomDisabled <- false
             customTableState <- CustomLoaded(cat, cam)
     with
         | :? KeyNotFoundException as e ->
@@ -1255,6 +1261,17 @@ let private setCustomAccelOfProperty (): unit =
         | :? OverflowException as e ->
             Debug.WriteLine("Overflow: " + e.Message)
             customTableState <- CustomInvalid "Not used: a value is not a number"
+
+    // The table set as one step on the input thread (InputThread): its thresholds and multipliers are
+    // read together there (Windows.initAccelTable), never of two tables (of other lengths). Disabled
+    // without a valid one in this file: the table of the previous file is not kept.
+    InputThread.invoke (fun () ->
+        match customTableState with
+        | CustomLoaded(cat, cam) ->
+            Accel.CustomThreshold <- cat
+            Accel.CustomMultiplier <- cam
+            Accel.CustomDisabled <- false
+        | _ -> Accel.CustomDisabled <- true)
 
 let private setPriorityOfProperty (): unit =
     setStringOfProperty DataID.processPriority setPriority
