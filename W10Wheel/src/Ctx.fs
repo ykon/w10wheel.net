@@ -1163,9 +1163,11 @@ let private setUILanguage lang =
     let reset = lang <> getUILanguage()
     Volatile.Write(uiLanguage, lang)
 
-    if reset && isCreatedMenuItems() then
-        resetMenuText()
-        notifyIcon.Text <- getTrayText Pass.Mode
+    if reset then
+        if isCreatedMenuItems() then
+            resetMenuText()
+            notifyIcon.Text <- getTrayText Pass.Mode
+        // The dialogs whatever the menu (they exist only once opened, after the menu is made)
         retextSettingsDialog()
         retextRemapDialog()
 
