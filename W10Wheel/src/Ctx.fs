@@ -1163,9 +1163,11 @@ let private setUILanguage lang =
     let reset = lang <> getUILanguage()
     Volatile.Write(uiLanguage, lang)
 
-    if reset && isCreatedMenuItems() then
-        resetMenuText()
-        notifyIcon.Text <- getTrayText Pass.Mode
+    if reset then
+        if isCreatedMenuItems() then
+            resetMenuText()
+            notifyIcon.Text <- getTrayText Pass.Mode
+        // The dialogs whatever the menu (they exist only once opened, after the menu is made)
         retextSettingsDialog()
         retextRemapDialog()
 
@@ -2381,6 +2383,8 @@ module internal ForTests =
     let setPassMode (b: bool) = Pass.SetModeCore b
     // The properties files (in Properties.USER_DIR)
     let reloadProperties () = tryReloadProperties ()
+    // The remap dialog of the menu (made on first use, as when it is opened)
+    let remapDialog () = remapDialog.Value
     let storeStatus () = storeStatus ()
     let unstoredReason (settingsUnstored: bool) = unstoredReason settingsUnstored
     // The default values kept as at startup, before any setting is changed (the first load would keep

@@ -487,6 +487,11 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     member internal _.SelectDisable (physButton: int) =
         combos.[physButton].SelectedIndex <- (choices.[physButton] |> Array.findIndex ((=) Remap.Target.Disabled))
 
+    member internal _.SelectTarget (physButton: int) (target: Remap.Target) =
+        combos.[physButton].SelectedIndex <- (choices.[physButton] |> Array.findIndex ((=) target))
+
+    member internal _.ApplyEnabled () = applyButton.Enabled
+
     member internal _.DialogWidth () = form.Width
     member internal _.StatusText () = statusLabel.Text
 
