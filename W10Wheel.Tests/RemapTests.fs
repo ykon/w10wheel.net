@@ -18,13 +18,8 @@ let private eq (expected: Decision) (actual: Decision) = Assert.Equal(expected, 
 let private isScrolling () = Harness.isScrolling ()
 let private notScrolling () = Assert.False(Harness.isScrolling ())
 
-let private waitUntil (cond: unit -> bool) =
-    let deadline = DateTime.UtcNow.AddSeconds(1.0)
-    while not (cond ()) && DateTime.UtcNow < deadline do
-        Thread.Sleep(5)
-    cond ()
-
-let private scrolling () = Assert.True(waitUntil Harness.isScrolling)
+// Scroll mode starts in the hook (the LR trigger's too): at once
+let private scrolling () = Assert.True(Harness.isScrolling ())
 
 let private sentInputs (count: int) = takeSent count 1000
 

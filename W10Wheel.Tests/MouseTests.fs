@@ -18,15 +18,8 @@ open Harness
 let private eq (expected: Decision) (actual: Decision) = Assert.Equal(expected, actual)
 let private notScrolling () = Assert.False(isScrolling ())
 
-// Waits up to 1 s for cond
-let private waitUntil (cond: unit -> bool) =
-    let deadline = DateTime.UtcNow.AddSeconds(1.0)
-    while not (cond ()) && DateTime.UtcNow < deadline do
-        Thread.Sleep(5)
-    cond ()
-
-// The LR trigger's scroll starts on the waiter thread
-let private scrolling () = Assert.True(waitUntil isScrolling)
+// Scroll mode starts in the hook (the LR trigger's too): at once
+let private scrolling () = Assert.True(isScrolling ())
 
 // The sent inputs (button, down) within 1 s, count of them
 let private sentButtons (count: int) =
@@ -577,7 +570,6 @@ let ``the passed up of the other button of the pair ends the LR wait`` () =
     Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
     eq Pass (receive downs.Head)
     down Right 10 10 200 |> ignore
-    Thread.Sleep(50)
     notScrolling ()
 
 [<Fact>]

@@ -115,7 +115,7 @@ let private skipFirstUp (me: MouseEvent): nativeint option =
 
 // The earlier press of the button of a down held scroll mode, and its up was missed: the press
 // of the single or drag trigger (triggerStarted), or one of the pair of the LR, left and right
-// triggers (both downs suppressed, see EventWaiter.setFlagsOffer; earlierDownSuppressed). Not
+// triggers (both downs suppressed, see EventWaiter.fromDown; earlierDownSuppressed). Not
 // e.g. the middle trigger's for an X1 down, nor a down passed in the LR trigger's scroll mode
 // after the first up (the other button still holds it). By button, whatever the other buttons
 // have done since (lastEvent).
@@ -234,7 +234,7 @@ let private checkExitScrollUpLR (up: MouseEvent): nativeint option =
             debug "continue scroll mode (Released)" up
             Ctx.setReleasedScrollMode()
 
-        // Its down was suppressed (setFlagsOffer): handled
+        // Its down was suppressed (EventWaiter.fromDown): handled
         Ctx.LastFlags.GetAndReset_SuppressedDown up |> ignore
         secondTriggerUp <- not secondTriggerUp
         suppress()
