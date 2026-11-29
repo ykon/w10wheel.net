@@ -2,18 +2,19 @@
         W10Wheel.NET
 
 バージョン:
-        2.11.0
+        2.11.1
 
 URL:
-        Blog: https://ykon0x1.blogspot.jp
         .NET版: https://github.com/ykon/w10wheel.net
         Java版: https://github.com/ykon/w10wheel
         Rust版: https://github.com/ykon/w10wheel.rs
+        X: https://x.com/ykon0x1
 
 概要:
         マウスホイールシミュレーター
 
 履歴:
+        2026-11-30: v2.11.1: スレッド周りの改善 (リファクタリング)
         2026-11-28: v2.11.0: ボタンのリマップ機能の追加
         2026-11-27: v2.10.3: 連続したクリックの再送が遅れたときや、その直後に除外ウィンドウ上で押したときの不具合を修正
         2026-11-27: v2.10.2: コードの整理と、Pause キーを押し続けたときのちらつきなどの不具合を修正
@@ -485,7 +486,7 @@ URL:
 
 連絡:
         何かの問題や、気になる点、また改良案などがあったら
-        Blog、GitHub、メールなどで報告頂けると幸いです。
+        X、GitHub、メールなどで報告頂けると幸いです。
         
 製作者:
         Yuki Ono <ykon0x1@gmail.com>
