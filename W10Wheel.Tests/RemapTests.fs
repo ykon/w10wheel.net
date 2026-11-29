@@ -776,3 +776,65 @@ let ``direct remap does not deliver Up when remapped Down fails SendInput or did
     let delayed = sentInputs 2
     Assert.Equal<(Button * bool) list>([ (Right, true); (Right, false) ], delayed |> List.choose buttonOfInput)
     Assert.Equal<Decision list>([ Pass; Pass ], delayed |> List.map receive)
+
+[<Fact>]
+let ``a Reload updates the open remap dialog: the trigger's conflict and the language, the edits kept`` () =
+    // As --sendReloadProp: the properties file changed (the trigger and the language) and read again
+    // while the remap dialog of the menu is open with an edit that conflicts with the trigger
+    let runOnSta (action: unit -> unit) =
+        let mutable err: exn option = None
+        let t = new Thread(fun () ->
+            try action ()
+            with e -> err <- Some e)
+        t.SetApartmentState(ApartmentState.STA)
+        t.Start()
+        t.Join()
+        match err with
+        | Some e -> ExceptionDispatchInfo.Capture(e).Throw()
+        | None -> ()
+
+    reset DataID.Middle DataID.None
+    cleanRemapFile ()
+    let propertiesPath = Properties.getPath Properties.DEFAULT_DEF
+    let language = Ctx.getUILanguage ()
+    let writeProperties (trigger: string) (lang: string) =
+        File.WriteAllLines(propertiesPath, [| "firstTrigger=" + trigger; "uiLanguage=" + lang |])
+    writeProperties "MiddleTrigger" DataID.English
+    Ctx.setSelectedProperties Properties.DEFAULT_DEF
+    Ctx.loadProperties true
+    // Enabled, nothing mapped: the edit below is the dialog's only
+    setRemap true []
+    RemapForm.showHiddenForTests <- true
+    try
+        runOnSta (fun () ->
+            Ctx.showRemapDialog ()
+            Application.DoEvents ()
+            let dlg = Ctx.ForTests.remapDialog ()
+            try
+                // Left disabled and Middle sent as Left: the Middle trigger takes Middle, no Left left
+                dlg.SelectDisable 0
+                dlg.SelectTarget 2 (Remap.Target.Button 0)
+                Application.DoEvents ()
+                Assert.False(dlg.ApplyEnabled ())
+                Assert.Equal(Remap.conflictMessage 2, dlg.StatusText ())
+
+                writeProperties "RightDragTrigger" DataID.Japanese
+                Assert.True(Ctx.ForTests.reloadProperties ())
+                Application.DoEvents ()
+
+                // No conflict any more: Apply enabled, the status in Japanese, the edit kept
+                Assert.True(dlg.ApplyEnabled ())
+                Assert.Equal("「適用」を押すと設定を保存して反映します", dlg.StatusText ())
+                let texts = dlg.ComboBoxBoundsAndTexts () |> Array.map (fun (t, _, _, _, _) -> t)
+                let ja (t: Remap.Target) = Locale.convRemapTarget DataID.Japanese (Remap.targetLabel t)
+                Assert.Equal(ja Remap.Target.Disabled, texts.[0])
+                Assert.Equal(ja (Remap.Target.Button 0), texts.[2])
+            finally
+                (dlg :> IDisposable).Dispose())
+    finally
+        RemapForm.showHiddenForTests <- false
+        // The language as before for the other tests, and no file left
+        writeProperties "RightDragTrigger" language
+        Ctx.ForTests.reloadProperties () |> ignore
+        File.Delete(propertiesPath)
+        cleanRemapFile ()
