@@ -83,6 +83,9 @@ let private sessionEvent (wts: int) =
     if wts = WTS_SESSION_LOCK then locked ()
     elif wts = WTS_SESSION_UNLOCK then unlocked ()
 
+let private WM_ENDSESSION = 0x0016
+let private ENDSESSION_CLOSEAPP = 0x1L
+
 // A hidden top-level window: the suspend and resume (WM_POWERBROADCAST) and the lock and unlock
 // (WM_WTSSESSION_CHANGE) are not sent to a message-only window (as RawInput's). They are sent
 // messages, which a thread also handles while .NET waits on it (an STA thread can): what they do is
@@ -90,6 +93,10 @@ let private sessionEvent (wts: int) =
 // The hooks see none of the input while the session is locked (it goes to the secure desktop) or
 // the system asleep: the state is reset at each of them (Ctx.inputLost), and once for a resume
 // (resumed). After an unlock or a resume, the hooks are installed again (scheduleReinstall).
+// W10Wheel alone asked to close, the session going on (WM_ENDSESSION with ENDSESSION_CLOSEAPP, sent
+// by the Restart Manager, e.g. for an update of files it uses): it exits as by Exit, so that the
+// buttons held and the cursor are restored. The end of the session is not handled: the process is
+// ended with it (see Program.procExit).
 type private EventWindow() =
     inherit NativeWindow()
 
@@ -110,6 +117,12 @@ type private EventWindow() =
             powerEvent (int m.WParam)
         elif m.Msg = WM_APP_SESSION then
             sessionEvent (int m.WParam)
+        // wParam: the end is going on (FALSE: canceled after the query). Exit ends the message
+        // loop, and the exit is done after it (Program.main), as for the menu.
+        elif m.Msg = WM_ENDSESSION && m.WParam <> IntPtr.Zero
+             && (m.LParam.ToInt64() &&& ENDSESSION_CLOSEAPP) <> 0L then
+            Debug.WriteLine("SessionEvents: close app (Restart Manager)")
+            Ctx.exitAction ()
 
         base.WndProc(&m)
 
