@@ -778,6 +778,28 @@ let ``direct remap does not deliver Up when remapped Down fails SendInput or did
     Assert.Equal<Decision list>([ Pass; Pass ], delayed |> List.map receive)
 
 [<Fact>]
+let ``a button held by direct remapping whose up was missed is released by its next down, also a trigger's`` () =
+    // X1 is the trigger and sent as Left: over an excluded program it is remapped (Left down), its
+    // up missed; pressed again over another program, it starts the scroll, and Left is released then
+    reset DataID.X1 DataID.None
+    exclude ()
+    addExcludedPoint 100 100
+    setRemap true [ 3, Remap.Target.Button 0 ]
+    eq Suppress (down X1 100 100 100)
+    let lDown = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Left, true) ], lDown |> List.choose buttonOfInput)
+    eq Pass (receive lDown.Head)
+
+    eq Suppress (down X1 10 10 300)
+    scrolling ()
+    let released = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Left, false) ], released |> List.choose buttonOfInput)
+    eq Pass (receive released.Head)
+    eq Suppress (up X1 10 10 900)
+    notScrolling ()
+    Assert.True(noneSent 50)
+
+[<Fact>]
 let ``a Reload updates the open remap dialog: the trigger's conflict and the language, the edits kept`` () =
     // As --sendReloadProp: the properties file changed (the trigger and the language) and read again
     // while the remap dialog of the menu is open with an edit that conflicts with the trigger
