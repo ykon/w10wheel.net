@@ -527,8 +527,13 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
         | None -> ()
 
     reset DataID.RightDrag DataID.None
-    runOnSta (fun () ->
+    // Shown with nothing seen on the desktop and never activated (the user's work goes on)
+    RemapForm.showHiddenForTests <- true
+    try
+      runOnSta (fun () ->
         let checkLayout (dlg: RemapForm.RemapDialog) (expectedTexts: string[]) =
+            // Not activated: no form of W10Wheel is the active window
+            Assert.Null(Form.ActiveForm)
             let actual = dlg.ComboBoxBoundsAndTexts ()
             Assert.Equal(Remap.BUTTON_COUNT, actual.Length)
             for i in 0 .. Remap.BUTTON_COUNT - 1 do
@@ -607,6 +612,8 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
         Application.DoEvents ()
         Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
         Assert.Equal("「適用」を押すと設定を保存して反映します", conflictDlg.StatusText ()))
+    finally
+        RemapForm.showHiddenForTests <- false
 
 [<Fact>]
 let ``single scroll trigger conflict blocks save, suspends remap on trigger switch or reload, and resumes when resolved`` () =

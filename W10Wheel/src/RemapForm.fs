@@ -60,12 +60,29 @@ let private makeChoices (physButton: int): Remap.Target[] =
     (Remap.Target.NoChange :: others) @ [ Remap.Target.Disabled ]
     |> Array.ofList
 
+// For the tests (W10Wheel.Tests): the dialog shown with nothing seen on the desktop (fully transparent,
+// clicked through, not in the taskbar) and never activated, so that the user's work goes on. It is
+// shown still: its layout is that of a dialog shown (its handles, the DPI of its display).
+let mutable internal showHiddenForTests = false
+
+// A Form, shown without being activated in the tests (showHiddenForTests)
+type private DialogForm() =
+    inherit Form()
+
+    override _.ShowWithoutActivation = showHiddenForTests
+
+    override _.CreateParams =
+        let cp = base.CreateParams
+        // WS_EX_TRANSPARENT: the clicks go to the windows under it
+        if showHiddenForTests then cp.ExStyle <- cp.ExStyle ||| 0x20
+        cp
+
 // convTarget: the texts of the remap targets (Locale.convRemapTarget), apart from conv
 type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: unit -> bool,
                  restartAsAdmin: IWin32Window -> unit, isRestarting: unit -> bool,
                  ?onApplied: unit -> unit) =
     let onApplied = defaultArg onApplied ignore
-    let form = new Form()
+    let form = new DialogForm()
     let mutable laidOut = false
     let mutable refreshing = false
 
@@ -343,6 +360,9 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         form.MaximizeBox <- false
         form.MinimizeBox <- false
         form.StartPosition <- FormStartPosition.CenterScreen
+        if showHiddenForTests then
+            form.Opacity <- 0.0
+            form.ShowInTaskbar <- false
         form.AutoSize <- true
         form.AutoSizeMode <- AutoSizeMode.GrowAndShrink
         try
@@ -429,7 +449,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                     moveIntoWorkingArea ()
             form.Show()
 
-        form.Activate()
+        if not showHiddenForTests then form.Activate()
 
     member _.RetextLater () =
         if form.IsHandleCreated then form.BeginInvoke(Action(retext)) |> ignore
