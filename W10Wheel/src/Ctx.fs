@@ -1446,28 +1446,39 @@ let mutable private exclusionsName: string option = None
 // Else none (startup, a switch: those running are of other properties).
 // written: the list just written in the file (addProperties), taken as it is, not read again.
 let private loadExclusions (name: string) (written: string[] option) =
-    try
-        let paths =
-            match written with
-            | Some ps -> ps
-            | None -> Properties.readExclusions (Properties.getExclusionsPath name)
+    // Read first, here (the UI thread): the input thread goes on meanwhile, with the list running
+    let read =
+        try
+            Ok(match written with
+               | Some ps -> ps
+               | None -> Properties.readExclusions (Properties.getExclusionsPath name))
+        with e ->
+            Error e
+    // The list set and scroll mode left as one step on the input thread. applyProperties has left
+    // it, but a trigger pressed since (the input thread runs between the steps of a load) started it
+    // with the list running then: it would go on in a program excluded now.
+    let apply (paths: string[]) =
+        InputThread.invoke (fun () ->
+            setExcludedPrograms paths
+            exitScrollMode ())
+    match read with
+    | Ok paths ->
         exclusionsFile.storeError <- None
         exclusionsRewrite <- false
-        setExcludedPrograms paths
+        apply paths
         exclusionsFile.loaded <- true
         exclusionsFile.loadError <- None
         // As they run (setExcludedPrograms drops the duplicates): not written again until changed
         storedExclusions <- getExcludedPrograms()
-    with
-        | e ->
-            Debug.WriteLine("loadExclusions: " + e.Message)
-            exclusionsFile.loaded <- false
-            exclusionsFile.loadError <- Some e
-            if exclusionsName <> Some name then
-                exclusionsFile.storeError <- None
-                exclusionsRewrite <- false
-                setExcludedPrograms [||]
-                storedExclusions <- [||]
+    | Error e ->
+        Debug.WriteLine("loadExclusions: " + e.Message)
+        exclusionsFile.loaded <- false
+        exclusionsFile.loadError <- Some e
+        if exclusionsName <> Some name then
+            exclusionsFile.storeError <- None
+            exclusionsRewrite <- false
+            apply [||]
+            storedExclusions <- [||]
     exclusionsName <- Some name
 
 // The changes of the excluded programs are not stored yet (or could not be)
