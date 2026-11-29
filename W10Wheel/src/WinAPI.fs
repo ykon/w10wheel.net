@@ -307,6 +307,11 @@ extern nativeint OpenProcess(uint32 dwDesiredAccess, bool bInheritHandle, uint32
 [<DllImport("kernel32.dll")>]
 extern bool CloseHandle(nativeint handle)
 
+// A wait that handles no message (the waits of .NET on an STA thread can: see Windows.closeInput).
+// WAIT_OBJECT_0 (0) if the object was signaled.
+[<DllImport("kernel32.dll")>]
+extern uint32 WaitForSingleObject(nativeint hHandle, uint32 dwMilliseconds)
+
 [<DllImport("psapi.dll", CharSet = CharSet.Ansi)>]
 extern uint32 GetModuleBaseName(nativeint hWnd, nativeint hModule, [<MarshalAs(UnmanagedType.LPStr); Out>] System.Text.StringBuilder lpBaseName, uint32 nSize)
 

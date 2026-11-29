@@ -7,7 +7,6 @@ open System
 open System.Diagnostics
 open System.Threading
 open System.Windows.Forms
-open Microsoft.Win32
 
 let private convLang msg =
     Ctx.convLang msg
@@ -72,12 +71,8 @@ let private closeAll () =
     WinHook.unhook()
 
     // Cancel an LR trigger wait: after its timeout it would resend a down whose up does not
-    // come any more (the hook is removed). Maybe on another thread (SessionEnded): stopping its
-    // timer there must not stop the rest (storing the properties included).
-    try
-        EventWaiter.cancel () |> ignore
-    with
-        | e -> Debug.WriteLine("procExit: " + e.Message)
+    // come any more (the hook is removed)
+    EventWaiter.cancel () |> ignore
 
     // Exiting while scrolling (e.g. --sendExit): restore the cursor and unregister RawInput.
     // This also waits for a scroll start in progress and refuses later ones.
@@ -90,17 +85,16 @@ let private closeAll () =
     Ctx.storeProperties()
     PreventMultiInstance.unlock()
 
-let private exitLock = new Object()
 let mutable private exited = false
 
-// Called when the message loop ends and when the session ends (SessionEnded, maybe on another
-// thread): done once. The other call waits for it to be done, or the process could end while
-// the properties are stored.
-let private procExit () = lock exitLock (fun () ->
+// Called when the message loop ends and when the session ends (SessionEvents, WM_ENDSESSION), both
+// on the thread of the message loop: done once. The end of the session is not handled in the middle
+// of the exit (nothing in it handles messages, see Windows.closeInput), so it finds the exit done,
+// and the process does not end while the properties are stored.
+let private procExit () =
     if not exited then
         exited <- true
         closeAll ()
-)
 
 let private getBool (sl: string list): bool =
     try
@@ -215,8 +209,6 @@ let main argv =
     checkDoubleLaunch ()
     checkAdmin ()
 
-    // Not at SessionEnding: the shutdown can still be canceled there (and W10Wheel kept running)
-    SystemEvents.SessionEnded.Add (fun _ -> procExit())
     initSetFunctions ()
 
     Ctx.loadProperties false
@@ -228,8 +220,10 @@ let main argv =
         Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed mouse hook install") err) (convLang "Error")
         Environment.Exit(1)
     | None -> ()
-    // The hooks are installed again after a resume or an unlock (see Ctx.reinstallHooks)
-    SessionEvents.start ()
+    // The hooks are installed again after a resume or an unlock (see Ctx.reinstallHooks). The exit
+    // is done at the end of the session (WM_ENDSESSION: not at the query, the shutdown can still be
+    // canceled there, and W10Wheel kept running).
+    SessionEvents.start procExit
 
     // Shown when the message loop runs (after the hooks and the tray icon)
     if openSettings then Ctx.showSettingsDialog ()
