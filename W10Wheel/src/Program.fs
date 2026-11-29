@@ -88,8 +88,9 @@ let private closeAll () =
     PreventMultiInstance.unlock()
 
 // Called when the message loop ends (Exit, --sendExit, a restart as administrator, W10Wheel closed
-// by the Restart Manager: SessionEvents). Not when the session ends: the process is ended with it, and nothing of the exit matters then (the buttons, the
-// cursor and the lock end with the session, and the settings are stored as they change).
+// by the Restart Manager: SessionEvents). Not when the session ends: the process is ended with it,
+// and nothing of the exit matters then (the buttons, the cursor and the lock end with the session,
+// and the settings are stored as they change).
 let private procExit () =
     closeAll ()
 
