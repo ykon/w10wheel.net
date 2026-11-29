@@ -266,7 +266,7 @@ let beginClose () =
     Volatile.Write(closing, true)
 
 // Set by the sender thread when it has handled the mark of closeInput (closeOnSender)
-let private closeDone = new ManualResetEvent(false)
+let private closeDone = new ManualResetEventSlim(false)
 
 // Called at exit after the hooks are removed: queues a mark (no inputs) and waits for the sender
 // thread to take it. Everything queued before it has been handled then, also the batch the
@@ -274,14 +274,10 @@ let private closeDone = new ManualResetEvent(false)
 // it, and the process could end before it is sent: the button would stay pressed). The ups
 // queued (for downs resent earlier) are sent after the unsent ones, tried once with retries. The
 // other inputs are dropped.
-// The wait handles no message (WaitForSingleObject): a wait of .NET on the STA thread can, and
-// the end of the session (SessionEvents, WM_ENDSESSION) could then be handled in the middle of the
-// exit, find it done (Program.procExit) and return, and the process be ended before the
-// properties are stored. It is handled after the exit instead.
 let closeInput () =
     Volatile.Write(closing, true)
     inputQueue.Add((0, null))
-    if WinAPI.WaitForSingleObject(closeDone.SafeWaitHandle.DangerousGetHandle(), 1000u) <> 0u then
+    if not (closeDone.Wait(1000)) then
         Debug.WriteLine("closeInput: timeout")
 
 // The mark of closeInput, on the sender thread: the ups of the batches before it (unsent, see
@@ -290,7 +286,7 @@ let private closeOnSender () =
     try
         lock sendLock (fun () -> retryUnsent true)
     finally
-        closeDone.Set() |> ignore
+        closeDone.Set()
 
 // While ups are unsent, they are tried again at this interval even if nothing is queued
 // (e.g. SendInput fails while the secure desktop is shown)

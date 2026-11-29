@@ -76,7 +76,7 @@ let private closeAll () =
     EventWaiter.cancel () |> ignore
 
     // Exiting while scrolling (e.g. --sendExit): restore the cursor and unregister RawInput.
-    // This also waits for a scroll start in progress and refuses later ones.
+    // This also refuses later scroll starts.
     Ctx.closeScrollMode()
 
     // Wait for the sender to handle what is queued (also a resent click being sent, or an up it
@@ -87,16 +87,11 @@ let private closeAll () =
     // after its last change), and one that could not be stored then would mostly fail again
     PreventMultiInstance.unlock()
 
-let mutable private exited = false
-
-// Called when the message loop ends and when the session ends (SessionEvents, WM_ENDSESSION), both
-// on the thread of the message loop: done once. The end of the session is not handled in the middle
-// of the exit (nothing in it handles messages, see Windows.closeInput), so it finds the exit done,
-// and the process does not end while the properties are stored.
+// Called when the message loop ends (Exit, --sendExit, a restart as administrator). Not when the
+// session ends: the process is ended with it, and nothing of the exit matters then (the buttons, the
+// cursor and the lock end with the session, and the settings are stored as they change).
 let private procExit () =
-    if not exited then
-        exited <- true
-        closeAll ()
+    closeAll ()
 
 let private getBool (sl: string list): bool =
     try
@@ -112,7 +107,8 @@ let private getBool (sl: string list): bool =
 // The errors of the arguments are shown in the language of the properties (Default: no other
 // is selected then)
 let private setSelectedProperties name =
-    // Default is always valid (its file is not written until a setting is changed). Other properties are selected by the name of their file (the case may differ).
+    // Default is always valid (its file is not written until a setting is changed). Other properties
+    // are selected by the name of their file (the case may differ).
     let found = if name = Properties.DEFAULT_DEF then Some name else Properties.findName name
     match found with
     | Some n -> Ctx.setSelectedProperties n
@@ -221,10 +217,8 @@ let main argv =
         Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed mouse hook install") err) (convLang "Error")
         Environment.Exit(1)
     | None -> ()
-    // The hooks are installed again after a resume or an unlock (see Ctx.reinstallHooks). The exit
-    // is done at the end of the session (WM_ENDSESSION: not at the query, the shutdown can still be
-    // canceled there, and W10Wheel kept running).
-    SessionEvents.start procExit
+    // The hooks are installed again after a resume or an unlock (see Ctx.reinstallHooks)
+    SessionEvents.start ()
 
     // Shown when the message loop runs (after the hooks and the tray icon)
     if openSettings then Ctx.showSettingsDialog ()
@@ -232,10 +226,6 @@ let main argv =
 
     Application.Run()
     Debug.WriteLine("Exit message loop")
-    // The exit before the window of SessionEvents is destroyed: the end of the session that comes
-    // meanwhile waits for it (nothing in it handles messages, see Windows.closeInput), and Windows
-    // waits for the window's answer, so the process is not ended before the properties are stored.
-    // Destroyed first, the window would not be there to answer (the message would fail at once).
-    procExit()
     SessionEvents.stop ()
+    procExit()
     0

@@ -53,7 +53,7 @@ let private getHookError (hhk: nativeint): string option =
     if hhk = IntPtr.Zero then Some(WinError.getLastErrorMessage()) else None
 
 // The hooks have been removed for the exit (unhook): not installed again after it (e.g. by a
-// timer of Ctx.reinstallHooks, if the session ends while the message loop goes on)
+// timer of Ctx.reinstallHooks)
 // The hooks are installed and removed on the thread of the message loop only (the exit included,
 // see Program.procExit): with no lock.
 let private closed: bool ref = ref false

@@ -83,20 +83,10 @@ let private sessionEvent (wts: int) =
     if wts = WTS_SESSION_LOCK then locked ()
     elif wts = WTS_SESSION_UNLOCK then unlocked ()
 
-let private WM_ENDSESSION = 0x0016
-
-// What the end of the session does (Program.procExit), given to start
-let mutable private sessionEnded: unit -> unit = ignore
-
-// A hidden top-level window: the suspend and resume (WM_POWERBROADCAST), the lock and unlock
-// (WM_WTSSESSION_CHANGE) and the end of the session (WM_ENDSESSION) are not sent to a message-only
-// window (as RawInput's). They are sent messages, which a thread also handles while .NET waits on it
-// (an STA thread pumps them): what the first two do is posted, and done from the message loop, not
-// in the middle of something else.
-// The end of the session is handled at once, on this thread (the thread of the hooks and of the
-// other exits), not posted: the process may be ended as soon as it returns. Not SystemEvents.
-// SessionEnded: it runs on a thread of its own (unless a control had been made before it was
-// subscribed), so the exit needed locks against the hooks and the message loop.
+// A hidden top-level window: the suspend and resume (WM_POWERBROADCAST) and the lock and unlock
+// (WM_WTSSESSION_CHANGE) are not sent to a message-only window (as RawInput's). They are sent
+// messages, which a thread also handles while .NET waits on it (an STA thread can): what they do is
+// posted, and done from the message loop, not in the middle of something else.
 // The hooks see none of the input while the session is locked (it goes to the secure desktop) or
 // the system asleep: the state is reset at each of them (Ctx.inputLost), and once for a resume
 // (resumed). After an unlock or a resume, the hooks are installed again (scheduleReinstall).
@@ -120,10 +110,6 @@ type private EventWindow() =
             powerEvent (int m.WParam)
         elif m.Msg = WM_APP_SESSION then
             sessionEvent (int m.WParam)
-        // wParam: the session is ending (FALSE: the shutdown was canceled after the query)
-        elif m.Msg = WM_ENDSESSION && m.WParam <> IntPtr.Zero then
-            Debug.WriteLine("SessionEvents: session ended")
-            sessionEnded ()
 
         base.WndProc(&m)
 
@@ -155,10 +141,8 @@ let private registerSession () =
 
 sessionRetryTimer.Tick.Add (fun _ -> registerSession ())
 
-// Started once the mouse hook is installed (Program.main), on the thread of the message loop.
-// onSessionEnded: the exit, done when the session ends (see EventWindow)
-let start (onSessionEnded: unit -> unit) =
-    sessionEnded <- onSessionEnded
+// Started once the mouse hook is installed (Program.main), on the thread of the message loop
+let start () =
     window.Create()
     suspendResumeNotification <-
         WinAPI.RegisterSuspendResumeNotification(window.Handle, WinAPI.DEVICE_NOTIFY_WINDOW_HANDLE)
@@ -166,7 +150,7 @@ let start (onSessionEnded: unit -> unit) =
         Debug.WriteLine("RegisterSuspendResumeNotification: " + WinError.getLastErrorMessage())
     registerSession ()
 
-// When the message loop has ended, after the exit (Program.main)
+// When the message loop has ended (Program.main)
 let stop () =
     reinstallTimer.Stop()
     sessionRetryTimer.Stop()
