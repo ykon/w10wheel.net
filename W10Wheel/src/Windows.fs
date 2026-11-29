@@ -372,8 +372,6 @@ let private resendKind (info: HookInfo): (ResendKind * int * int) option =
 
 let private NO_PRESS = 0 // the IDs are 1 to PRESS_ID_MASK - 1
 
-let private pressLock = new Object()
-
 // The latest physical press of a button and the downs resent or remapped for it, as the hook sees
 // them: in the order the target application gets the inputs, whenever SendInput returns. What
 // reached the application, not what the triggers do with the up (Ctx.LastFlags).
@@ -399,23 +397,17 @@ type private Press =
       // have passed the hook and whose Release has not yet passed the hook.
       remappedDownsPassed: List<int * int> }
 
-let private isReleaseQueuedLocked (p: Press) (id: int) =
+let private isReleaseQueued (p: Press) (id: int) =
     p.releasesQueued.Exists(fun (qid, _) -> qid = id)
 
-let private isReleaseQueued (p: Press) (id: int) =
-    lock pressLock (fun () -> isReleaseQueuedLocked p id)
-
-let private queueReleaseLocked (p: Press) (id: int) (isRemapped: bool) =
+let private queueRelease (p: Press) (id: int) (isRemapped: bool) =
     p.releasesQueued.RemoveAll(fun (qid, _) -> qid = id) |> ignore
     p.releasesQueued.Add((id, isRemapped))
     while p.releasesQueued.Count > MAX_RELEASES_QUEUED do
         p.releasesQueued.RemoveAt(0)
 
-let private queueRelease (p: Press) (id: int) (isRemapped: bool) =
-    lock pressLock (fun () -> queueReleaseLocked p id isRemapped)
-
 // By button (0: left, 1: right, 2: middle, 3: X1, 4: X2).
-// Used on the hook thread, with releasesQueued / remappedDownsPassed guarded by pressLock.
+// Used on the hook thread only (the exit included, see Program.procExit): with no lock.
 let private presses =
     Array.init Remap.BUTTON_COUNT (fun _ ->
         { id = NO_PRESS; upPassed = false; downPassedId = NO_PRESS; downPassedButton = -1; downSuppressed = false
@@ -462,9 +454,8 @@ let dropResent (button: int) (isDown: bool) (info: HookInfo): bool =
     | Some(ResendKind.Release, srcButton, id) when not isDown ->
         let p = presses.[srcButton]
         let allow =
-            lock pressLock (fun () ->
-                p.releasesQueued.RemoveAll(fun (qid, _) -> qid = id) |> ignore
-                id = p.downPassedId || p.remappedDownsPassed.Exists(fun (pid, _) -> pid = id))
+            p.releasesQueued.RemoveAll(fun (qid, _) -> qid = id) |> ignore
+            id = p.downPassedId || p.remappedDownsPassed.Exists(fun (pid, _) -> pid = id)
         if not allow then
             Debug.WriteLine("dropResent: an up for a down not passed")
             true
@@ -497,23 +488,20 @@ let handledButton (button: int) (isDown: bool) (info: HookInfo) (passed: bool) =
                 srcPress.downPassedId <- id
                 srcPress.downPassedButton <- button
                 if button <> srcButton then
-                    lock pressLock (fun () ->
-                        srcPress.remappedDownsPassed.RemoveAll(fun (pid, _) -> pid = id) |> ignore
-                        srcPress.remappedDownsPassed.Add((id, button))
-                        while srcPress.remappedDownsPassed.Count > MAX_RELEASES_QUEUED do
-                            srcPress.remappedDownsPassed.RemoveAt(0))
+                    srcPress.remappedDownsPassed.RemoveAll(fun (pid, _) -> pid = id) |> ignore
+                    srcPress.remappedDownsPassed.Add((id, button))
+                    while srcPress.remappedDownsPassed.Count > MAX_RELEASES_QUEUED do
+                        srcPress.remappedDownsPassed.RemoveAt(0)
             | _ when not (isInjected info) ->
                 p.downPassedId <- p.id
                 p.downPassedButton <- button
-                lock pressLock (fun () ->
-                    p.releasesQueued.RemoveAll(fun (_, isRemapped) -> not isRemapped) |> ignore)
+                p.releasesQueued.RemoveAll(fun (_, isRemapped) -> not isRemapped) |> ignore
             | _ -> ()
         else
             match resendKind info with
             | Some(ResendKind.Release, srcButton, id) ->
                 let srcPress = presses.[srcButton]
-                lock pressLock (fun () ->
-                    srcPress.remappedDownsPassed.RemoveAll(fun (pid, _) -> pid = id) |> ignore)
+                srcPress.remappedDownsPassed.RemoveAll(fun (pid, _) -> pid = id) |> ignore
                 if srcPress.downPassedId = id then
                     srcPress.downPassedId <- NO_PRESS
                     srcPress.downPassedButton <- -1
@@ -619,25 +607,23 @@ let releaseRemappedDowns () =
             toRelease.Add((i, id, targetBtn, true))
         | None -> ()
 
-    lock pressLock (fun () ->
-        for i in 0 .. Remap.BUTTON_COUNT - 1 do
-            let p = presses.[i]
-            for (id, targetBtn) in p.remappedDownsPassed do
-                if not (isReleaseQueuedLocked p id) then
-                    queueReleaseLocked p id true
-                    toRelease.Add((i, id, targetBtn, false)))
+    for i in 0 .. Remap.BUTTON_COUNT - 1 do
+        let p = presses.[i]
+        for (id, targetBtn) in p.remappedDownsPassed do
+            if not (isReleaseQueued p id) then
+                queueRelease p id true
+                toRelease.Add((i, id, targetBtn, false))
 
     for i in 0 .. resentTargets.Length - 1 do
         match Interlocked.Exchange(&resentTargets.[i].contents, (NO_PRESS, Remap.Target.NoChange)) with
         | recordedId, Remap.Target.Button dst when recordedId <> NO_PRESS && dst <> i ->
             let added =
-                lock pressLock (fun () ->
-                    let p = presses.[i]
-                    if isReleaseQueuedLocked p recordedId then
-                        false
-                    else
-                        queueReleaseLocked p recordedId true
-                        true)
+                let p = presses.[i]
+                if isReleaseQueued p recordedId then
+                    false
+                else
+                    queueRelease p recordedId true
+                    true
             if added then
                 toRelease.Add((i, recordedId, dst, false))
         | _ -> ()

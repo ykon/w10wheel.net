@@ -85,9 +85,10 @@ let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =
     if nCode < 0 then
         callNextHook()
     else
-        // The handlers use the function of the event being handled. Restored after: waiting for
-        // a lock in the handlers, the thread can handle a hook call within this one (an STA
-        // thread pumps sent messages while it waits), which sets it for its own event.
+        // The handlers use the function of the event being handled. Restored after: if .NET waited
+        // in the handlers, the thread could handle a hook call within this one (an STA thread can
+        // handle sent messages while it waits), which sets it for its own event. They take no lock
+        // (nothing runs on another thread but the sender), so this only keeps such a call harmless.
         let outer = EventHandler.getCallNextHook()
         EventHandler.setCallNextHook callNextHook
         try
@@ -144,7 +145,7 @@ let private procKeyboardEvent nCode (wParam: nativeint) (info:KHookInfo) (callNe
     elif isInjectedKey info then
         callNextHook()
     // The keyboard hook is removed in Pass Mode (Ctx.setKeyboardHookOf): a key comes here only
-    // while it is being turned on (e.g. the thread waiting for a lock meanwhile), and passes
+    // while it is being turned on (if the thread handled a hook call in between), and passes
     elif Ctx.isPassMode() then
         callNextHook()
     else
