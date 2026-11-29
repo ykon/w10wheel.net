@@ -54,7 +54,12 @@ let private OTHER_PROGRAM = @"C:\Apps\app.exe"
 let private EXCLUDED_WINDOW = nativeint 2
 let private OTHER_WINDOW = nativeint 1
 
+// The timer of the LR trigger's wait running (what its tick calls): ticked by waitTimesOut
+let mutable private waitTimer: (unit -> unit) option = None
+
 let private installHost () =
+    Host.startWaitTimer <- (fun _ tick -> waitTimer <- Some tick)
+    Host.stopWaitTimer <- (fun () -> waitTimer <- None)
     Host.sendInput <- (fun input ->
         senderGate.Wait()
         if failSendInput input then
@@ -132,6 +137,16 @@ let releaseSender () = senderGate.Set()
 
 // None sent within timeoutMs
 let noneSent (timeoutMs: int) = (takeSent Int32.MaxValue timeoutMs).IsEmpty
+
+// The timer of the LR trigger's wait ticks, as WM_TIMER does on the thread of the message loop
+// (between the hook's calls): whether one was running
+let waitTimesOut (): bool =
+    match waitTimer with
+    | Some tick ->
+        waitTimer <- None
+        tick ()
+        true
+    | None -> false
 
 let isScrolling () = Ctx.isScrollMode ()
 

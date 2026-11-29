@@ -91,6 +91,11 @@ let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =
         let outer = EventHandler.getCallNextHook()
         EventHandler.setCallNextHook callNextHook
         try
+            // The LR trigger's wait timed out before this event (its timer may not have ticked
+            // yet): handled first, before this event resets the flags of its press (EventHandler.
+            // procDown) and the handlers look at the wait
+            EventWaiter.expireIfDue info
+
             // Before Pass Mode and the triggers: the resent downs and ups are checked whatever
             // handles them, in the order the application gets them
             match buttonEvent with

@@ -6,8 +6,9 @@
  *)
 
 // The mouse triggers (EventHandler, EventWaiter, the checks of Windows), as the Rust version tests
-// them (w10wheel.rs, trigger.rs). The LR trigger's wait runs on its own thread (EventWaiter): its
-// scroll starts, and its timeout resends, some time after the hook returns.
+// them (w10wheel.rs, trigger.rs). The LR trigger's wait runs on the thread of the hooks (EventWaiter):
+// its scroll starts in the hook, and its timeout resends when its timer ticks (waitTimesOut) or a
+// later event comes. The sender sends on its own thread, some time after the hook returns.
 
 open System
 open System.Threading
@@ -108,6 +109,7 @@ let ``the LR pair ends or releases at its second up by the locktime`` () =
 let ``the LR wait timed out resends its down, and the up for it`` () =
     reset DataID.LR DataID.None
     eq Suppress (down Left 50 60 100)
+    Assert.True(waitTimesOut ())
     let downs = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
 
@@ -158,7 +160,8 @@ let ``a reset ends the LR wait, and the lost input forgets its press`` () =
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore
     Ctx.initState ()
-    Assert.True(noneSent 400)
+    Assert.False(waitTimesOut ())
+    Assert.True(noneSent 50)
     eq Suppress (up Left 10 10 200)
 
     // inputLost: the press is forgotten too (its up may have been missed, and the up of a press
@@ -166,7 +169,8 @@ let ``a reset ends the LR wait, and the lost input forgets its press`` () =
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore
     Ctx.inputLost ()
-    Assert.True(noneSent 400)
+    Assert.False(waitTimesOut ())
+    Assert.True(noneSent 50)
     eq Pass (up Left 10 10 200)
 
 [<Fact>]
@@ -239,6 +243,7 @@ let ``a new press forgets a resent down whose up was missed`` () =
     exclude ()
     addExcludedPoint 100 100
     down Left 10 10 100 |> ignore
+    Assert.True(waitTimesOut ())
     let downs = sentInputs 1
     eq Pass (receive downs.Head)
     // Longer from now: only Left's up can end Right's wait
@@ -338,6 +343,7 @@ let ``the trigger changed while the LR pair holds its scroll: the pair's ups are
 let ``the trigger changed after the LR wait resent its down: its up is resent`` () =
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore
+    Assert.True(waitTimesOut ())
     let downs = sentInputs 1
     eq Pass (receive downs.Head)
     Ctx.ForTests.setTrigger DataID.Middle
@@ -351,13 +357,15 @@ let ``the trigger changed while the LR wait is pending: the wait is canceled, th
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore
     Ctx.ForTests.setTrigger DataID.Middle
-    Assert.True(noneSent 400)
+    Assert.False(waitTimesOut ())
+    Assert.True(noneSent 50)
     eq Suppress (up Left 10 10 500)
 
 [<Fact>]
 let ``a down resent for a press forgotten is dropped, one of an unknown kind passes`` () =
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore
+    Assert.True(waitTimesOut ())
     let d = (sentInputs 1).Head
     // The press forgotten (e.g. the session locked) before the resent down reaches the hook: the
     // down would leave the button pressed
@@ -376,7 +384,8 @@ let ``Pass Mode turned on ends the LR wait, the key's up is suppressed alone`` (
     eq Suppress (keyDown VK_LMENU 110)
     Ctx.ForTests.passModeOn ()
     // The wait's down is not resent
-    Assert.True(noneSent 400)
+    Assert.False(waitTimesOut ())
+    Assert.True(noneSent 50)
     // The up of the key suppressed in its scroll is suppressed alone, as its down was
     eq Suppress (keyUp VK_LMENU 600)
     eq Pass (keyUp VK_LMENU 650)
@@ -594,3 +603,40 @@ let ``the other button of the Left or Right trigger released and pressed again k
         Assert.Equal<(Button * bool) list>([ (other, true); (other, false); (other, true); (other, false) ], log)
         // The waiting down resent (not lost)
         Assert.Contains((first, true), all)
+
+[<Fact>]
+let ``a second down later than the timeout is not the pair, whether the timer has ticked or not`` () =
+    // The timer late (WM_TIMER waits for the other messages): Right's down 300 ms after Left's ends
+    // the wait as the timeout (Left's down resent first), and waits itself
+    reset DataID.LR DataID.None
+    eq Suppress (down Left 10 10 100)
+    eq Suppress (down Right 10 10 400)
+    notScrolling ()
+    let downs = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
+    eq Pass (receive downs.Head)
+    // Right's wait times out in its turn: its down resent, both ups resent for them
+    Assert.True(waitTimesOut ())
+    let rDown = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], rDown |> List.choose buttonOfInput)
+    eq Pass (receive rDown.Head)
+    eq Suppress (up Left 10 10 700)
+    eq Suppress (up Right 10 10 720)
+    Assert.Equal<(Button * bool) list>([ (Left, false); (Right, false) ], sentButtons 2)
+
+    // Exactly at the timeout: still the pair (as the Rust version, later than it is not)
+    reset DataID.LR DataID.None
+    eq Suppress (down Left 10 10 100)
+    eq Suppress (down Right 10 10 300)
+    Assert.True(isScrolling ())
+    Assert.True(noneSent 50)
+
+[<Fact>]
+let ``the LR pair stops the timer of the wait`` () =
+    // Scroll mode starts in the hook (no thread of its own): at once, and no timeout follows
+    reset DataID.LR DataID.None
+    eq Suppress (down Left 10 10 100)
+    eq Suppress (down Right 10 10 150)
+    Assert.True(isScrolling ())
+    Assert.False(waitTimesOut ())
+    Assert.True(noneSent 50)

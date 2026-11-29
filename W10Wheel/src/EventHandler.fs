@@ -174,7 +174,7 @@ let private checkExitOtherScroll (down: MouseEvent): nativeint option =
 // While the keyboard trigger's scroll mode is held, the buttons of the LR, left and right
 // triggers wait as when not scrolling: if the trigger is pressed (the second down, offered to
 // the wait before, whichever button it is), it ends that scroll mode instead of starting one
-// (EventWaiter.waiterThread), as another trigger does; otherwise the down is resent (or the
+// (EventWaiter.fromDown), as another trigger does; otherwise the down is resent (or the
 // click) as usual
 let private passPressedScrollMode (down: MouseEvent): nativeint option =
     let isTriggerButton = Ctx.isLRTrigger() || Ctx.isTriggerEvent down
@@ -265,15 +265,6 @@ let private passSingleEvent (me: MouseEvent): nativeint option =
     else
         None
 
-// The wait of the earlier press of the button of a down may have timed out after procDown reset
-// the flags of this down: its resent flag (EventWaiter.fromTimeout) is not of this press, whose
-// up would be resent for a down the hook drops (its press is not the current one), with the
-// wait of this press not offered that up (its down resent later, left pressed). Reset it when no
-// wait is in progress any more: a timeout is handled before the wait ends (EventWaiter.
-// SynchronousQueue.poll). No flag of this press has been set yet (lrDown).
-let private resetRacedResentDown (down: MouseEvent) =
-    Ctx.LastFlags.ResetFor down
-
 let private offerEventWaiter (me: MouseEvent): nativeint option =
     // The up of the other button than the waiting down, whose own down did not reach the
     // application (e.g. suppressed by a wait canceled when Pass Mode was turned on): an up without
@@ -298,7 +289,6 @@ let private offerEventWaiter (me: MouseEvent): nativeint option =
     elif me.IsDown && EventWaiter.isWaitingFor me then
         debug "cancel the wait (down of the waiting button)" me
         EventWaiter.cancel () |> ignore
-        resetRacedResentDown me
         None
     elif EventWaiter.offer me then
         debug "success to offer" me
@@ -307,7 +297,6 @@ let private offerEventWaiter (me: MouseEvent): nativeint option =
         if me.IsDown then secondTriggerUp <- false
         suppress()
     else
-        if me.IsDown then resetRacedResentDown me
         None
 
 let private checkSuppressedDown (up: MouseEvent): nativeint option =
@@ -518,7 +507,7 @@ let private lrDown (me: MouseEvent): nativeint =
         skipResendEventLR
         checkSameLastEvent
         // A wait in progress gets the down first, whatever the scroll mode: started during the
-        // keyboard trigger's scroll mode, the second down ends it (see EventWaiter.waiterThread),
+        // keyboard trigger's scroll mode, the second down ends it (see EventWaiter.fromDown),
         // also if it is locked now (the keyboard trigger released quickly in between); it would
         // not be offered after checkExitScrollDown, and the wait would resend its down
         offerEventWaiter
@@ -549,8 +538,6 @@ let private lrUp (me: MouseEvent): nativeint =
         checkExitScrollUpLR
         checkStartingScroll
         offerEventWaiter
-        // The wait timed out during the checks above: its down has been resent
-        checkResentDown
         checkSuppressedDown
         endNotTrigger
     ]

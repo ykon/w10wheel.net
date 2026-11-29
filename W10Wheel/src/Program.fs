@@ -72,11 +72,10 @@ let private closeAll () =
     WinHook.unhook()
 
     // Cancel an LR trigger wait: after its timeout it would resend a down whose up does not
-    // come any more (the hook is removed)
-    // Maybe on another thread (SessionEnded): an offer made by the hook at the same time throws
-    // (EventWaiter), which must not stop the rest (storing the properties included)
+    // come any more (the hook is removed). Maybe on another thread (SessionEnded): stopping its
+    // timer there must not stop the rest (storing the properties included).
     try
-        EventWaiter.offer Mouse.Cancel |> ignore
+        EventWaiter.cancel () |> ignore
     with
         | e -> Debug.WriteLine("procExit: " + e.Message)
 
