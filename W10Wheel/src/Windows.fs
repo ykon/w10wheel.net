@@ -550,18 +550,30 @@ let handledButton (button: int) (isDown: bool) (info: HookInfo) (passed: bool) =
     if not isDown && not (isInjected info) then
         p.downSuppressed <- false
 
+// Whether the physical up of the button's press has no down in the application to release: its
+// physical down was suppressed, and no down was resent for it, or one sent as another button whose
+// up is queued already (e.g. a remapped down sent late, after the mapping was turned off: the up
+// queued releases it, the physical up would pass alone). A down sent as another button whose up is
+// not queued is still held: the physical up releases it (applyDirectRemap), also after ending the
+// LR trigger's wait of the other button.
+let private hasNoDownPassed (button: int) (info: HookInfo): bool =
+    let p = presses.[button]
+    let downPassed =
+        p.downPassedId = p.id && (p.downPassedButton = button || not (isReleaseQueued p p.id))
+    not (isInjected info) && p.downSuppressed && not downPassed
+
 // Called by the mouse hook when a button up is about to be passed on (by the handlers,
 // or in Pass Mode): true to suppress it instead. If the physical down of its press was
-// suppressed and no down resent alone for it reached the application, the application has the
-// button released (or got a whole click instead): the up alone would be an up without a down
-// (e.g. a right up opens a context menu). The press is ended then: a down resent late for it
-// is dropped (dropResent).
+// suppressed and no down resent for it is left for the up to release (hasNoDownPassed), the
+// application has the button released (or got a whole click instead): the up alone would be an up
+// without a down (e.g. a right up opens a context menu). The press is ended then: a down resent
+// late for it is dropped (dropResent).
 let dropLoneUp (button: int) (info: HookInfo): bool =
     if Volatile.Read(&remappedDirect.[button]) >= 0 then
         false
     else
         let p = presses.[button]
-        if not (isInjected info) && p.downSuppressed && p.downPassedId <> p.id then
+        if hasNoDownPassed button info then
             Debug.WriteLine("dropLoneUp: an up whose down did not reach the application")
             p.upPassed <- true
             true
@@ -586,11 +598,7 @@ let isLoneUp (up: MouseEvent): bool =
         | X1Up(_) -> 3
         | X2Up(_) -> 4
         | _ -> raise (ArgumentException())
-    if Volatile.Read(&remappedDirect.[button]) >= 0 then
-        false
-    else
-        let p = presses.[button]
-        not (isInjected up.Info) && p.downSuppressed && p.downPassedId <> p.id
+    Volatile.Read(&remappedDirect.[button]) < 0 && hasNoDownPassed button up.Info
 
 // The ID of the current press of the button of a left or right event (on the hook thread)
 let pressIdOf (me: MouseEvent): int =

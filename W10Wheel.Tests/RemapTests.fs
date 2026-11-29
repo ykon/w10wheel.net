@@ -800,6 +800,52 @@ let ``a button held by direct remapping whose up was missed is released by its n
     Assert.True(noneSent 50)
 
 [<Fact>]
+let ``remapping turned off while a remapped down is queued: the physical up does not pass alone`` () =
+    // Right sent as Middle, its Middle down still queued when remapping is turned off: Middle is
+    // released after it, and the physical Right up released between them is dropped (an up whose
+    // down did not reach the application, e.g. a context menu)
+    reset DataID.None DataID.None
+    setRemap true [ 1, Remap.Target.Button 2; 2, Remap.Target.Button 1 ]
+    holdSender ()
+    eq Suppress (down Right 10 10 100)
+    setRemap false []
+    releaseSender ()
+    let sent = sentInputs 2
+    Assert.Equal<(Button * bool) list>([ (Middle, true); (Middle, false) ], sent |> List.choose buttonOfInput)
+    eq Pass (receive sent.[0])
+    eq Suppress (up Right 10 10 150)
+    eq Pass (receive sent.[1])
+    Assert.True(noneSent 50)
+    // The next press passes as it is
+    eq Pass (down Right 10 10 200)
+    eq Pass (up Right 10 10 250)
+
+[<Fact>]
+let ``after Pass Mode, the up of the LR trigger's button held as another button ends the other's wait and releases it`` () =
+    // Left sent as Middle (the wait ended by a move): Middle held. Pass Mode turned on and off, then
+    // Right pressed (its wait) and Left released: the wait ends (Right down resent) and Middle is
+    // released, not left pressed by an up taken for one without its down
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    eq Suppress (move 20 10 110)
+    let held = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, true) ], held |> List.choose buttonOfInput)
+    eq Pass (receive held.Head)
+    setPassMode true
+    setPassMode false
+    Ctx.ForTests.setNumber DataID.pollTimeout 500
+    eq Suppress (down Right 20 10 120)
+    eq Suppress (up Left 20 10 130)
+    let released = sentInputs 2
+    Assert.Equal<(Button * bool) list>([ (Right, true); (Middle, false) ], released |> List.choose buttonOfInput)
+    Assert.Equal<Decision list>([ Pass; Pass ], released |> List.map receive)
+    eq Suppress (up Right 20 10 150)
+    let fin = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], fin |> List.choose buttonOfInput)
+    eq Pass (receive fin.Head)
+
+[<Fact>]
 let ``a Reload updates the open remap dialog: the trigger's conflict and the language, the edits kept`` () =
     // As --sendReloadProp: the properties file changed (the trigger and the language) and read again
     // while the remap dialog of the menu is open with an edit that conflicts with the trigger
