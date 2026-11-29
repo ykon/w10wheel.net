@@ -142,9 +142,10 @@ let private recordSentDown (input: WinAPI.MINPUT) =
 
 // Wheel events are not sent in Pass Mode, nor if Pass Mode has been turned on (or the state
 // initialized) since they were queued (generation changed): W10Wheel does not scroll then.
-// Not checked under a lock: SendInput waits for the low-level hooks (on the UI thread), which
-// may wait for that lock (e.g. Pass Mode switched there). The resent downs and ups are checked
-// by the hook instead, which sees them in the order the application gets them (see dropResent).
+// Not checked under a lock: SendInput waits for the low-level hooks (on the UI thread, where Pass
+// Mode is switched), so the check and the send cannot be made one step with the switch. The resent
+// downs and ups are checked by the hook instead, which sees them in the order the application gets
+// them (see dropResent).
 let private sendUnlessPassMode (generation: int) (input: WinAPI.MINPUT): bool =
     if Ctx.isPassMode() || Ctx.getPassModeGeneration() <> generation then
         Debug.WriteLine("sendBatch: dropped (Pass Mode)")

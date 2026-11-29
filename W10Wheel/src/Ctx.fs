@@ -141,31 +141,23 @@ let mutable private onPassModeOn: unit -> unit = (fun () -> ())
 // Set after reinstallHooks: the hooks follow Pass Mode, as it is now (see onPassModeSet below)
 let mutable private onPassModeSet: bool -> unit = (fun _ -> ())
 
-// Pass Mode is switched under this lock, and the LR trigger checks Pass Mode and queues its
-// resent down under it (see EventWaiter.fromTimeout). Held only briefly: SendInput must not
-// be called under it (it waits for the low-level hooks, on the thread switching Pass Mode).
-let passModeLock = new Object()
-
-// Incremented under passModeLock whenever Pass Mode is turned on, and when the state is
-// initialized (initState): the physical ups pass W10Wheel since. Recorded when the LR trigger
-// starts waiting and when inputs are queued: the LR trigger neither resends nor starts scroll
-// mode for a down received before, and Windows does not send the wheel events queued before,
-// even if Pass Mode has been turned off again by then. (The resent downs and ups are checked
-// by the hook: Windows.dropResent.)
+// Incremented whenever Pass Mode is turned on, and when the state is initialized (initState): the
+// physical ups pass W10Wheel since. Recorded when inputs are queued: the sender (on its own thread)
+// does not send the wheel events queued before, even if Pass Mode has been turned off again by
+// then. (The resent downs and ups are checked by the hook: Windows.dropResent.) Changed on the
+// thread of the hooks only (the LR trigger's wait is canceled there at the same time).
 let private passModeGeneration = ref 0
 let getPassModeGeneration () = Volatile.Read(&passModeGeneration.contents)
 
 let private newPassModeGeneration () =
-    lock passModeLock (fun () ->
-        Volatile.Write(passModeGeneration, passModeGeneration.Value + 1))
+    Volatile.Write(passModeGeneration, passModeGeneration.Value + 1)
 
 type private Pass() =
     [<VolatileField>] static let mutable mode = false
 
     static member SetModeCore (b: bool) =
-        lock passModeLock (fun () ->
-            if b then Volatile.Write(passModeGeneration, passModeGeneration.Value + 1)
-            mode <- b)
+        if b then newPassModeGeneration ()
+        mode <- b
         // Before waiting for the lock of Scroll (setScrollPassMode), which can dispatch
         // messages: switched off again meanwhile, it would reset the handlers' state after
         if b then onPassModeOn()
@@ -637,8 +629,8 @@ type private ButtonState =
     | Passed
 
 type LastFlags() =
-    // What became of each button's down (ButtonState): left, right, middle, X1, X2. Also set on the
-    // EventWaiter thread (the LR trigger's wait).
+    // What became of each button's down (ButtonState): left, right, middle, X1, X2. Also set by the
+    // LR trigger's wait (EventWaiter), on the same thread.
     static let buttons = Array.create 5 ButtonState.Idle
 
     // What is known of each key's press whose up has not come yet (KeyState), by virtual-key code
@@ -2245,15 +2237,12 @@ let private RESET_INPUT_LOST =
 
 let private resetState (r: Reset) =
     if r.buttons <> ButtonsReset.Keep then
-        // The physical ups now pass W10Wheel: the LR trigger neither resends nor starts for a down
-        // received before, and the wheel events queued are not sent. A down resent before and
-        // sent after its physical up is dropped by the hook (Windows.dropResent). First, as Pass
-        // Mode does (again for it: as it is): a wait timing out while it is canceled below sees
-        // the new generation and does not resend its down (its state would be reset below, and
-        // its up not resent).
+        // The physical ups now pass W10Wheel: the wheel events queued are not sent. A down resent
+        // before and sent after its physical up is dropped by the hook (Windows.dropResent). As
+        // Pass Mode does (again for it: as it is).
         newPassModeGeneration ()
-        // Cancel the LR trigger wait before the buttons are reset: its timeout could set their
-        // state again after it
+        // Cancel the LR trigger wait before the buttons are reset: its timeout would set their
+        // state again after it (its down resent, with no up resent for it)
         offerEW(Cancel) |> ignore
         initStateMEH()
 
@@ -2296,7 +2285,7 @@ let keyboardHookGone () =
 // while the old one was still installed missed nothing: this is not called then.
 mouseHookLost <- (fun () ->
     Debug.WriteLine("mouseHookLost")
-    // As initState: a wait timing out meanwhile does not resend its down, nor start scroll mode
+    // As initState: the LR trigger's wait is canceled (its down not resent)
     resetState RESET_MOUSE_HOOK_LOST)
 
 // The session was locked or unlocked, or the system suspended or resumed (SessionEvents): the hooks

@@ -60,9 +60,9 @@ let private registerMouseRawInputDevice (dwFlags:uint32) (hwnd:nativeint) =
     let rid = [| WinAPI.RAWINPUTDEVICE(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_MOUSE, dwFlags, hwnd) |]
     Host.registerRawInputDevices rid
 
-// Called by Ctx.Scroll under its lock, maybe on the EventWaiter thread (LR trigger): no dialog,
-// it would block the lock that the hook waits for (no mouse input, the dialog could not be
-// closed). Returns whether it succeeded: scroll mode does not start if it failed.
+// Called by Ctx.Scroll in the hook (a trigger starting scroll mode): no dialog, the hook would not
+// return (no mouse input, the dialog could not be closed). Returns whether it succeeded: scroll
+// mode does not start if it failed.
 let register (): bool =
     let res = registerMouseRawInputDevice RIDEV_INPUTSINK messageWindow.Handle
     if not res then
