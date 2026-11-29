@@ -5,10 +5,10 @@
         2.11.1
 
 URL:
-        Blog: https://ykon0x1.blogspot.jp
         .NET版: https://github.com/ykon/w10wheel.net
         Java版: https://github.com/ykon/w10wheel
         Rust版: https://github.com/ykon/w10wheel.rs
+        X: https://x.com/ykon0x1
 
 概要:
         マウスホイールシミュレーター
@@ -486,7 +486,7 @@ URL:
 
 連絡:
         何かの問題や、気になる点、また改良案などがあったら
-        Blog、GitHub、メールなどで報告頂けると幸いです。
+        X、GitHub、メールなどで報告頂けると幸いです。
         
 製作者:
         Yuki Ono <ykon0x1@gmail.com>
