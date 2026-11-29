@@ -12,11 +12,13 @@
 // it after LowLevelHooksTimeout (200 ms here), or removes it. The settings dialog takes about 0.4 s
 // to be made the first time. The sender keeps its own thread (Windows).
 //
-// The rule: the state of the input is changed on this thread only. It runs the hooks' calls, the
-// timer and RawInput itself; anything else is asked by the UI thread (invoke), which waits for it.
-// So the two never change that state at the same time, with no lock: the UI thread only reads it
-// meanwhile (the settings are Volatile). This thread never waits for the UI thread (what it has the
-// UI thread do is posted, postUI), so they cannot wait for each other.
+// The rule: the state of the input is changed on this thread only, its settings included. It runs
+// the hooks' calls, the timer and RawInput itself; anything else is asked by the UI thread
+// (invoke), which waits for it. So the two never change that state at the same time, with no lock,
+// and what runs here reads it as one state (e.g. several settings, never some changed and not the
+// others of the same step): the UI thread only reads it (Volatile) meanwhile. This thread never
+// waits for the UI thread (what it has the UI thread do is posted, postUI), so they cannot wait for
+// each other.
 //
 // Not started (the tests, and the start of Program.main before start), or stopped (the exit): all
 // runs on the calling thread, as before.
@@ -100,7 +102,14 @@ let invoke (f: unit -> 'T): 'T =
         // messages again. Sent again while f runs too: the queue is empty then, nothing more is run.
         let handle = finished.SafeWaitHandle.DangerousGetHandle()
         while WinAPI.WaitForSingleObject(handle, WAKE_RETRY_MS) <> WAIT_OBJECT_0 do
-            wake ()
+            if Volatile.Read(&stopped.contents) then
+                // The input thread has ended (its loop failed, see loop): what it has not run
+                // runs here, as all does from now on (isInputThread)
+                let mutable g = Unchecked.defaultof<unit -> unit>
+                while queue.TryDequeue(&g) do
+                    g ()
+            else
+                wake ()
         match error.Value with
         | null -> result.Value
         | e ->
@@ -155,7 +164,10 @@ let start (init: unit -> unit) =
             finally
                 ready.Set()
             if isNull error.Value then
-                loop ()),
+                loop ()
+                // Ended by stop, or failed (GetMessage): from now on all runs on the calling thread,
+                // also what invoke had queued and waits for (see there)
+                Volatile.Write(stopped, true)),
             IsBackground = true, Name = "W10Wheel input")
     t.SetApartmentState(ApartmentState.STA)
     thread <- t
