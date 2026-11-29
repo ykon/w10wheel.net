@@ -365,3 +365,33 @@ extern [<MarshalAs(UnmanagedType.Bool)>] bool WTSUnRegisterSessionNotification(n
 
 [<DllImport("user32.dll", SetLastError = true)>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool PostMessage(nativeint hWnd, uint32 Msg, nativeint wParam, nativeint lParam)
+
+// The message loop of the input thread (InputThread)
+// https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-msg
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type MSG =
+    val mutable hwnd: nativeint
+    val mutable message: uint32
+    val mutable wParam: nativeint
+    val mutable lParam: nativeint
+    val mutable time: uint32
+    val mutable pt: POINT
+    val mutable lPrivate: uint32
+
+// -1 on an error, 0 for WM_QUIT
+[<DllImport("user32.dll", SetLastError = true)>]
+extern int GetMessage(MSG& lpMsg, nativeint hWnd, uint32 wMsgFilterMin, uint32 wMsgFilterMax)
+
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool TranslateMessage(MSG& lpMsg)
+
+[<DllImport("user32.dll")>]
+extern nativeint DispatchMessage(MSG& lpMsg)
+
+[<DllImport("user32.dll", SetLastError = true)>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool PostThreadMessage(uint32 idThread, uint32 Msg, nativeint wParam, nativeint lParam)
+
+// A wait that handles no message (the waits of .NET on an STA thread can: see InputThread.invoke).
+// WAIT_OBJECT_0 (0) if the object was signaled.
+[<DllImport("kernel32.dll")>]
+extern uint32 WaitForSingleObject(nativeint hHandle, uint32 dwMilliseconds)

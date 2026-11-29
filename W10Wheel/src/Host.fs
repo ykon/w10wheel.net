@@ -83,7 +83,7 @@ let mutable fullPathOfProcess: uint32 -> string option =
 
 // The timer of the LR trigger's wait (EventWaiter): started for a time (ms) with what to call when it
 // ticks (once), and stopped. A WinForms timer (SetTimer): it ticks on the thread that starts it, the
-// thread of the message loop where the hooks run, so the wait needs no thread of its own. A tick of
+// input thread where the hooks run (InputThread), so the wait needs no thread of its own. A tick of
 // a timer stopped or started again is not raised (WinForms gives each start a new timer ID). The
 // tests tick it themselves.
 let mutable private waitTick: unit -> unit = ignore

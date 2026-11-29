@@ -145,7 +145,7 @@ let mutable private onPassModeSet: bool -> unit = (fun _ -> ())
 // physical ups pass W10Wheel since. Recorded when inputs are queued: the sender (on its own thread)
 // does not send the wheel events queued before, even if Pass Mode has been turned off again by
 // then. (The resent downs and ups are checked by the hook: Windows.dropResent.) Changed on the
-// thread of the hooks only (the LR trigger's wait is canceled there at the same time).
+// input thread only (the LR trigger's wait is canceled there at the same time).
 let private passModeGeneration = ref 0
 let getPassModeGeneration () = Volatile.Read(&passModeGeneration.contents)
 
@@ -155,20 +155,21 @@ let private newPassModeGeneration () =
 type private Pass() =
     [<VolatileField>] static let mutable mode = false
 
+    // On the input thread, with no event handled in between (InputThread)
     static member SetModeCore (b: bool) =
-        if b then newPassModeGeneration ()
-        mode <- b
-        // The handlers' state reset before Scroll is told (setScrollPassMode), which leaves scroll
-        // mode if this turned Pass Mode on
-        if b then onPassModeOn()
-        setScrollPassMode b
+        InputThread.invoke (fun () ->
+            if b then newPassModeGeneration ()
+            mode <- b
+            // The handlers' state reset before Scroll is told (setScrollPassMode), which leaves
+            // scroll mode if this turned Pass Mode on
+            if b then onPassModeOn()
+            setScrollPassMode b)
 
+    // On the UI thread (the tray menu and icon, and --sendPassMode, posted to it: W10Message)
     static member Mode
         with get() = mode
         and set b =
             Pass.SetModeCore b
-            // As it is now, as Scroll.SetPassMode does: switched again while waiting for its lock,
-            // the other call has shown it already
             changeNotifyIcon mode
             passModeMenuItem.Checked <- mode
             onPassModeSet mode
@@ -204,9 +205,10 @@ type private Exclusion() =
 
 let getExcludedPrograms () = Exclusion.Programs
 
+// On the input thread, which looks them up (InputThread)
 let setExcludedPrograms (paths: string[]) =
     Debug.WriteLine(sprintf "setExcludedPrograms: %A" paths)
-    Exclusion.SetPrograms paths
+    InputThread.invoke (fun () -> Exclusion.SetPrograms paths)
 
 // No program excluded (the default): nothing is looked up, the triggers work as before
 let hasExcludedPrograms () = Exclusion.Lookup.Count > 0
@@ -418,9 +420,9 @@ type private Scroll() =
 
     // Not while in scroll mode: the handlers end it before, another trigger's included (for the
     // LR trigger, EventWaiter.fromDown). Refused while exiting or in Pass Mode. Scroll mode starts
-    // and ends on the thread of the hooks only (the triggers, Pass Mode, the resets, the exit): with
-    // no lock.
+    // and ends on the input thread only (the triggers, Pass Mode, the resets, the exit): with no lock.
     static member Start (info: HookInfo) =
+        InputThread.assertInputThread "Scroll.Start"
         if not closed && not passMode && not mode then
             // Without RawInput, the moves would be suppressed with no scroll: refused
             if RawInput.register() then
@@ -436,6 +438,7 @@ type private Scroll() =
                 mode <- true
 
     static member Start (info: KHookInfo) =
+        InputThread.assertInputThread "Scroll.Start"
         if not closed && not passMode && not mode then
             if RawInput.register() then
                 stime <- info.time
@@ -458,10 +461,11 @@ type private Scroll() =
         exit ()
 
     // Pass Mode bypasses the event handlers, so scroll mode could not be left while it is on.
-    // Turning it on leaves scroll mode and refuses Starts until it is turned off. It is switched on
+    // Turning it on leaves scroll mode and refuses Starts until it is turned off. It is switched by
     // the UI thread only (the tray menu and icon, and --sendPassMode, which the mouse hook posts to
-    // the message loop: see W10Message.afterHook). Scroll mode is left if this call turned it on
-    // (turnedOn): the handlers' state has been reset (onPassModeOn), the trigger could not end it.
+    // it: see W10Message.afterHook), on the input thread (Pass.SetModeCore). Scroll mode is left if
+    // this call turned it on (turnedOn): the handlers' state has been reset (onPassModeOn), the
+    // trigger could not end it.
     static member SetPassMode (turnedOn: bool) =
         let b = Pass.Mode
         passMode <- b
@@ -508,8 +512,9 @@ let setScrolled () = Scroll.Scrolled <- true
 let startScrollMode (info: HookInfo): unit = Scroll.Start info
 let startScrollModeK (info: KHookInfo) = Scroll.Start info
 
-let exitScrollMode (): unit = Scroll.Exit()
-let closeScrollMode (): unit = Scroll.Close()
+// Also from the UI thread (a load: applyProperties, the exit): on the input thread
+let exitScrollMode (): unit = InputThread.invoke (fun () -> Scroll.Exit())
+let closeScrollMode (): unit = InputThread.invoke (fun () -> Scroll.Close())
 
 // Pass.Mode (menu, tray icon and --sendPassMode) tells Scroll about Pass Mode
 setScrollPassMode <- (fun b -> Scroll.SetPassMode b)
@@ -839,26 +844,32 @@ let private getBooleanOfName (name: string): bool =
     | DataID.adminCheck -> Volatile.Read(&adminCheck.contents)
     | e -> raise (ArgumentException(e))
 
+// The settings of the input written on the input thread (InputThread): a computation there (e.g.
+// Windows.initAccelTable, which reads several) sees them as one state, never half changed
 let private setBooleanOfName (name:string) (b:bool) =
     Debug.WriteLine(sprintf "setBoolean: %s = %s" name (b.ToString()))
     match name with
-    | DataID.realWheelMode -> RealWheel.Mode <- b
-    | DataID.cursorChange -> Scroll.CursorChange <- b
-    | DataID.horizontalScroll -> Scroll.Horizontal <- b
-    | DataID.reverseScroll -> Scroll.Reverse <- b
-    | DataID.quickFirst -> RealWheel.QuickFirst <- b
-    | DataID.quickTurn -> RealWheel.QuickTurn <- b
-    | DataID.accelTable -> Accel.Table <- b
-    | DataID.customAccelTable -> Accel.CustomTable <- b
-    | DataID.draggedLock -> Scroll.DraggedLock <- b
-    | DataID.swapScroll -> Scroll.Swap <- b
-    | DataID.sendMiddleClick -> Volatile.Write(sendMiddleClick, b)
-    | DataID.keyboardHook -> Volatile.Write(keyboardHook, b)
-    | DataID.vhAdjusterMode -> VHAdjuster.Mode <- b
-    | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical <- b
+    // On the UI thread: its setter shows it in the tray (Pass.Mode)
     | DataID.passMode -> Pass.Mode <- b
-    | DataID.adminCheck -> Volatile.Write(adminCheck, b)
-    | e -> raise (ArgumentException(e))
+    | _ ->
+        InputThread.invoke (fun () ->
+            match name with
+            | DataID.realWheelMode -> RealWheel.Mode <- b
+            | DataID.cursorChange -> Scroll.CursorChange <- b
+            | DataID.horizontalScroll -> Scroll.Horizontal <- b
+            | DataID.reverseScroll -> Scroll.Reverse <- b
+            | DataID.quickFirst -> RealWheel.QuickFirst <- b
+            | DataID.quickTurn -> RealWheel.QuickTurn <- b
+            | DataID.accelTable -> Accel.Table <- b
+            | DataID.customAccelTable -> Accel.CustomTable <- b
+            | DataID.draggedLock -> Scroll.DraggedLock <- b
+            | DataID.swapScroll -> Scroll.Swap <- b
+            | DataID.sendMiddleClick -> Volatile.Write(sendMiddleClick, b)
+            | DataID.keyboardHook -> Volatile.Write(keyboardHook, b)
+            | DataID.vhAdjusterMode -> VHAdjuster.Mode <- b
+            | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical <- b
+            | DataID.adminCheck -> Volatile.Write(adminCheck, b)
+            | e -> raise (ArgumentException(e)))
 
 (*
 let private makeSetBooleanEvent (id: String): EventHandler =
@@ -897,15 +908,20 @@ let setChangeTrigger (f: bool -> unit) =
 // shows it while the trigger is None (Mouse unchecked) and sets it again when Mouse is checked
 let mutable private lastMouseTrigger = getFirstTrigger()
 
+// The trigger, the handlers of the events and the mapping changed together on the input thread: no
+// event is handled in between with the one changed and not the others
 let private setTrigger (text: string) =
     let res = Mouse.getTriggerOfStr text
     Debug.WriteLine("setTrigger: " + res.Name)
-    let changed = res <> getFirstTrigger()
-    Volatile.Write(firstTrigger, res)
-    Remap.setScrollTrigger res
+    let changed =
+        InputThread.invoke (fun () ->
+            let changed = res <> getFirstTrigger()
+            Volatile.Write(firstTrigger, res)
+            Remap.setScrollTrigger res
+            changeTrigger changed
+            changed)
     if not res.IsNone then lastMouseTrigger <- res
 
-    changeTrigger changed
     if changed then refreshRemapState ()
 
 let private addClick (item: ToolStripMenuItem) f =
@@ -917,7 +933,8 @@ let private addSeparator (col: ToolStripItemCollection) =
 
 let private setAccelMultiplier name =
     Debug.WriteLine("setAccelMultiplier " + name)
-    Accel.Multiplier <- getAccelMultiplierOfName name
+    let m = getAccelMultiplierOfName name
+    InputThread.invoke (fun () -> Accel.Multiplier <- m)
 
 let private setPriority name =
     let p = ProcessPriority.getPriority name
@@ -938,19 +955,21 @@ let private getNumberOfName (name: string): int =
     | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold
     | e -> raise (ArgumentException(e))
 
+// On the input thread, as setBooleanOfName
 let private setNumberOfName (name: string) (n: int): unit =
     Debug.WriteLine(sprintf "setNumber: %s = %d" name n)
-    match name with
-    | DataID.pollTimeout -> Volatile.Write(pollTimeout, n)
-    | DataID.scrollLocktime -> Scroll.LockTime <- n
-    | DataID.verticalThreshold -> Threshold.Vertical <- n
-    | DataID.horizontalThreshold -> Threshold.Horizontal <- n
-    | DataID.wheelDelta -> RealWheel.WheelDelta <- n
-    | DataID.vWheelMove -> RealWheel.VWheelMove <- n
-    | DataID.hWheelMove -> RealWheel.HWheelMove <- n
-    | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold <- n
-    | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold <- n
-    | e -> raise (ArgumentException(e))
+    InputThread.invoke (fun () ->
+        match name with
+        | DataID.pollTimeout -> Volatile.Write(pollTimeout, n)
+        | DataID.scrollLocktime -> Scroll.LockTime <- n
+        | DataID.verticalThreshold -> Threshold.Vertical <- n
+        | DataID.horizontalThreshold -> Threshold.Horizontal <- n
+        | DataID.wheelDelta -> RealWheel.WheelDelta <- n
+        | DataID.vWheelMove -> RealWheel.VWheelMove <- n
+        | DataID.hWheelMove -> RealWheel.HWheelMove <- n
+        | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold <- n
+        | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold <- n
+        | e -> raise (ArgumentException(e)))
 
 let private getVhAdjusterMethodOfName name =
     match name with
@@ -960,7 +979,8 @@ let private getVhAdjusterMethodOfName name =
 
 let private setVhAdjusterMethod name =
     Debug.WriteLine("setVhAdjusterMethod: " + name)
-    VHAdjuster.Method <- (getVhAdjusterMethodOfName name)
+    let m = getVhAdjusterMethodOfName name
+    InputThread.invoke (fun () -> VHAdjuster.Method <- m)
 
 // Called with the old trigger key when the key changes (true), or when the keyboard hook is
 // removed (false): see KEventHandler.changeTrigger
@@ -983,14 +1003,16 @@ let mutable private keyboardHookInstalled: unit -> unit = (fun () -> ())
 let setKeyboardHookInstalled f =
     keyboardHookInstalled <- f
 
+// The key and the handler of the keys changed together on the input thread (as setTrigger)
 let private setTargetVKCode name =
     Debug.WriteLine("setTargetVKCode: " + name)
-    let old = getTargetVKCode()
     let code = Keyboard.getVKCode name
-    Volatile.Write(targetVKCode, code)
+    InputThread.invoke (fun () ->
+        let old = getTargetVKCode()
+        Volatile.Write(targetVKCode, code)
 
-    if code <> old then
-        changeKeyboardTrigger old true
+        if code <> old then
+            changeKeyboardTrigger old true)
 
 // The settings as they were loaded, or last stored: only those changed since are stored
 // (storeProperties)
@@ -1001,34 +1023,41 @@ let mutable private storedSettings = Properties.Properties()
 // starts passes alone; the trigger key held when it ends passes until its up, keyboardHookInstalled,
 // the other keys pass anyway). Installed again when the pause ends
 // (reinstallHooks). The mouse hook stays: it receives the commands (W10Message), and passes all.
+// From the UI thread: the hook installed and the handler of the keys told on the input thread (the
+// hook is called on the thread that installs it), the failure shown here.
 let private setKeyboardHookOf (b: bool) =
-    let b = b && not Pass.Mode
-    match WinHook.setOrUnsetKeyboardHook b with
-    | WinHook.Failed err ->
+    let failed =
+        InputThread.invoke (fun () ->
+            let b = b && not Pass.Mode
+            match WinHook.setOrUnsetKeyboardHook b with
+            | WinHook.Failed err ->
+                Volatile.Write(keyboardHook, false)
+                changeKeyboardTrigger (getTargetVKCode()) false
+                Some err
+            // Replaced on every load (e.g. Reload after Windows removed it): keys may have been
+            // missed only if Windows had removed the old one
+            | WinHook.Replaced true -> keyboardHookLost (); None
+            // Installed where there was none (e.g. at the end of a pause): the records of the keys
+            // were reset when it was removed or could not be installed; a trigger key held now passes
+            | WinHook.Installed -> keyboardHookInstalled (); None
+            // Replaced seamlessly, the old one still installed: nothing was missed, nothing is
+            // changed (a keyboard scroll goes on, unless a load ends it: applyProperties). Not
+            // replaced (it could not be): the old one stays.
+            | _ when b -> None
+            | _ ->
+                changeKeyboardTrigger (getTargetVKCode()) false
+                None)
+    match failed with
+    | Some err ->
         // Not installed (there was none): off, as the settings dialog shows (refreshed after the
         // change or the load). Not stored (as stored too: the file keeps it, it is tried again at
         // the next start or load), as at a load: also before the dialog, during which the settings
-        // can be stored (e.g. a change in it). Both together, on the thread of the message loop as the
-        // store (storeProperties): a store sees both or neither (it would write the one without the
-        // other).
-        Volatile.Write(keyboardHook, false)
+        // can be stored (e.g. a change in it). Both before anything else on this thread, which
+        // stores (storeProperties): a store sees both or neither (it would write the one without
+        // the other).
         storedSettings.SetBool(DataID.keyboardHook, false)
-
-        changeKeyboardTrigger (getTargetVKCode()) false
         Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed keyboard hook install") err) (convLang "Error")
-    // Replaced on every load (e.g. Reload after Windows removed it): keys may have been missed
-    // only if Windows had removed the old one
-    | WinHook.Replaced true -> keyboardHookLost ()
-    // Installed where there was none (e.g. at the end of a pause): the records of the keys were
-    // reset when it was removed or could not be installed; a trigger key held now passes
-    | WinHook.Installed -> keyboardHookInstalled ()
-    | _ when b ->
-        // Replaced seamlessly, the old one still installed: nothing was missed, nothing is changed
-        // (a keyboard scroll goes on, unless a load ends it: applyProperties). Not replaced (it
-        // could not be): the old one stays.
-        ()
-    | _ ->
-        changeKeyboardTrigger (getTargetVKCode()) false
+    | None -> ()
 
 // Set at the end of this file: the mouse hook has been replaced, and Windows had removed the old one
 let mutable private mouseHookLost: unit -> unit = (fun () -> ())
@@ -1191,8 +1220,7 @@ type private CustomTableState =
 let mutable private customTableState = CustomNotWritten
 
 let private setCustomAccelOfProperty (): unit =
-    // Without a valid custom table in this file, do not keep the table of the previous file
-    Accel.CustomDisabled <- true
+    // What the file has (shown in the settings dialog), checked here
     customTableState <- CustomNotWritten
 
     try
@@ -1219,10 +1247,6 @@ let private setCustomAccelOfProperty (): unit =
         else
             Debug.WriteLine(sprintf "customAccelThreshold: %A" cat)
             Debug.WriteLine(sprintf "customAccelMultiplier: %A" cam)
-
-            Accel.CustomThreshold <- cat
-            Accel.CustomMultiplier <- cam
-            Accel.CustomDisabled <- false
             customTableState <- CustomLoaded(cat, cam)
     with
         | :? KeyNotFoundException as e ->
@@ -1237,6 +1261,17 @@ let private setCustomAccelOfProperty (): unit =
         | :? OverflowException as e ->
             Debug.WriteLine("Overflow: " + e.Message)
             customTableState <- CustomInvalid "Not used: a value is not a number"
+
+    // The table set as one step on the input thread (InputThread): its thresholds and multipliers are
+    // read together there (Windows.initAccelTable), never of two tables (of other lengths). Disabled
+    // without a valid one in this file: the table of the previous file is not kept.
+    InputThread.invoke (fun () ->
+        match customTableState with
+        | CustomLoaded(cat, cam) ->
+            Accel.CustomThreshold <- cat
+            Accel.CustomMultiplier <- cam
+            Accel.CustomDisabled <- false
+        | _ -> Accel.CustomDisabled <- true)
 
 let private setPriorityOfProperty (): unit =
     setStringOfProperty DataID.processPriority setPriority
@@ -1301,8 +1336,10 @@ let private currentSettings () =
 let reinstallHooks () =
     Debug.WriteLine("reinstallHooks")
     if not (WinHook.isClosed ()) then
-        if WinHook.reinstallMouseHook () = Some true then
-            mouseHookLost ()
+        // On the input thread, which the hook is called on
+        InputThread.invoke (fun () ->
+            if WinHook.reinstallMouseHook () = Some true then
+                mouseHookLost ())
         if Volatile.Read(&keyboardHook.contents) then
             setKeyboardHookOf true
             // Not installed where there was none (at the end of a pause): turned off as at a load,
@@ -1419,6 +1456,11 @@ let mutable private exclusionsRewrite = false
 // The properties whose excluded programs run (loadExclusions), None before the first load
 let mutable private exclusionsName: string option = None
 
+// Set by EventWaiter (setOfferEW): an LR trigger wait for a down at a point excluded now ends, its
+// down resent (EventWaiter.endIfExcluded)
+let mutable private endWaitIfExcluded: unit -> unit = ignore
+let setEndWaitIfExcluded f = endWaitIfExcluded <- f
+
 // With the properties of name (applyLoaded: they are loaded). If the file cannot be read (e.g.
 // being written by an editor, or scanned), at a Reload (the same properties): the list running is
 // kept, as Reload keeps the settings when the properties file cannot be read (they were excluded
@@ -1426,28 +1468,41 @@ let mutable private exclusionsName: string option = None
 // Else none (startup, a switch: those running are of other properties).
 // written: the list just written in the file (addProperties), taken as it is, not read again.
 let private loadExclusions (name: string) (written: string[] option) =
-    try
-        let paths =
-            match written with
-            | Some ps -> ps
-            | None -> Properties.readExclusions (Properties.getExclusionsPath name)
+    // Read first, here (the UI thread): the input thread goes on meanwhile, with the list running
+    let read =
+        try
+            Ok(match written with
+               | Some ps -> ps
+               | None -> Properties.readExclusions (Properties.getExclusionsPath name))
+        with e ->
+            Error e
+    // The list set, the LR trigger wait ended where excluded now and scroll mode left, as one step on
+    // the input thread. applyProperties has left scroll mode, but a trigger pressed since (the input
+    // thread runs between the steps of a load) was handled with the list running then: its scroll
+    // would go on, and its wait start one, in a program excluded now.
+    let apply (paths: string[]) =
+        InputThread.invoke (fun () ->
+            setExcludedPrograms paths
+            endWaitIfExcluded ()
+            exitScrollMode ())
+    match read with
+    | Ok paths ->
         exclusionsFile.storeError <- None
         exclusionsRewrite <- false
-        setExcludedPrograms paths
+        apply paths
         exclusionsFile.loaded <- true
         exclusionsFile.loadError <- None
         // As they run (setExcludedPrograms drops the duplicates): not written again until changed
         storedExclusions <- getExcludedPrograms()
-    with
-        | e ->
-            Debug.WriteLine("loadExclusions: " + e.Message)
-            exclusionsFile.loaded <- false
-            exclusionsFile.loadError <- Some e
-            if exclusionsName <> Some name then
-                exclusionsFile.storeError <- None
-                exclusionsRewrite <- false
-                setExcludedPrograms [||]
-                storedExclusions <- [||]
+    | Error e ->
+        Debug.WriteLine("loadExclusions: " + e.Message)
+        exclusionsFile.loaded <- false
+        exclusionsFile.loadError <- Some e
+        if exclusionsName <> Some name then
+            exclusionsFile.storeError <- None
+            exclusionsRewrite <- false
+            apply [||]
+            storedExclusions <- [||]
     exclusionsName <- Some name
 
 // The changes of the excluded programs are not stored yet (or could not be)
@@ -1767,8 +1822,8 @@ let private confirmUnstoredLoss (owner: IWin32Window) (lossText: string) (action
 
 // From the settings dialog (owner): W10Wheel started as administrator, then this one exits as by
 // Exit (the hooks removed, the lock released: the new one waits for it; the properties are stored
-// before, see below). UAC is waited for on another thread: the hooks run on this one, and would
-// time out (Windows removes them) while the user answers, if the input is not on the secure desktop.
+// before, see below). UAC is waited for on another thread: the UI thread goes on meanwhile (the tray
+// menu, the dialogs painted), the hooks run on the input thread anyway.
 // Set while UAC is answered (on the UI thread): pressed again meanwhile, the button would start a
 // second instance as administrator, which would wait for the lock and then fail (double launch)
 let mutable private restarting = false
@@ -2226,38 +2281,41 @@ let private RESET_KEYBOARD_HOOK_GONE =
 let private RESET_INPUT_LOST =
     { scroll = ScrollReset.Any; buttons = ButtonsReset.Forget; keys = KeysReset.Clear }
 
+// On the input thread (InputThread): from the hooks (Esc), and from the UI thread (the commands, Pass
+// Mode, the session events, the hooks lost), with no event handled in the middle of it
 let private resetState (r: Reset) =
-    if r.buttons <> ButtonsReset.Keep then
-        // The physical ups now pass W10Wheel: the wheel events queued are not sent. A down resent
-        // before and sent after its physical up is dropped by the hook (Windows.dropResent). As
-        // Pass Mode does (again for it: as it is).
-        newPassModeGeneration ()
-        // Cancel the LR trigger wait before the buttons are reset: its timeout would set their
-        // state again after it (its down resent, with no up resent for it)
-        offerEW(Cancel) |> ignore
-        initStateMEH()
+    InputThread.invoke (fun () ->
+        if r.buttons <> ButtonsReset.Keep then
+            // The physical ups now pass W10Wheel: the wheel events queued are not sent. A down resent
+            // before and sent after its physical up is dropped by the hook (Windows.dropResent). As
+            // Pass Mode does (again for it: as it is).
+            newPassModeGeneration ()
+            // Cancel the LR trigger wait before the buttons are reset: its timeout would set their
+            // state again after it (its down resent, with no up resent for it)
+            offerEW(Cancel) |> ignore
+            initStateMEH()
 
-    if r.keys <> KeysReset.Keep then
-        initStateKEH()
+        if r.keys <> KeysReset.Keep then
+            initStateKEH()
 
-    if r.buttons <> ButtonsReset.Keep then
-        LastFlags.InitButtons()
+        if r.buttons <> ButtonsReset.Keep then
+            LastFlags.InitButtons()
 
-    match r.keys with
-    | KeysReset.LoneUp -> LastFlags.SuppressedKeysToLoneUp()
-    | KeysReset.Clear -> LastFlags.ResetKeys()
-    | KeysReset.Keep -> ()
+        match r.keys with
+        | KeysReset.LoneUp -> LastFlags.SuppressedKeysToLoneUp()
+        | KeysReset.Clear -> LastFlags.ResetKeys()
+        | KeysReset.Keep -> ()
 
-    if r.buttons = ButtonsReset.Forget then
-        forgetPresses ()
+        if r.buttons = ButtonsReset.Forget then
+            forgetPresses ()
 
-    match r.scroll with
-    | ScrollReset.Any -> exitScrollMode()
-    | ScrollReset.Mouse ->
-        if (Scroll.IsMode && not Scroll.ByKeyboard) then exitScrollMode()
-    | ScrollReset.Keyboard ->
-        if Scroll.IsMode && Scroll.ByKeyboard then exitScrollMode()
-    | ScrollReset.Keep -> ()
+        match r.scroll with
+        | ScrollReset.Any -> exitScrollMode()
+        | ScrollReset.Mouse ->
+            if (Scroll.IsMode && not Scroll.ByKeyboard) then exitScrollMode()
+        | ScrollReset.Keyboard ->
+            if Scroll.IsMode && Scroll.ByKeyboard then exitScrollMode()
+        | ScrollReset.Keep -> ())
 
 let initState () =
     resetState RESET_INIT_STATE

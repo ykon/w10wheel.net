@@ -62,24 +62,19 @@ let private recvInitState () =
     Debug.WriteLine("recv W10_MESSAGE_INIT_STATE")
     Ctx.initState ()
 
-// Run after the mouse hook has returned, from the message loop (the hook runs on its thread): a
+// Run after the mouse hook has returned, on the UI thread (the hook runs on the input thread): a
 // hook must return quickly, or Windows removes it (W10Wheel would stop working, saying nothing).
 // A load reads the file and installs the keyboard hook again (an error shown in a message box if
-// it fails), and the exit closes the settings dialog (the settings stored). No context (no message
-// loop yet): at once. After the message loop (Application.Run has returned: W10Wheel is exiting),
-// the context posts to the thread pool: the command is dropped, not run on another thread. An
-// exception is written to the debug output, as the hook did (Dispatcher.mouseProc), not shown as
-// unhandled.
+// it fails), and the exit closes the settings dialog. Posted to its message loop (InputThread.
+// postUI): not run if it has ended (W10Wheel is exiting). An exception is written to the debug
+// output, as the hook did (Dispatcher.mouseProc), not shown as unhandled.
 let private afterHook (f: unit -> unit) =
     let run () =
         try
             f ()
         with e ->
             Debug.WriteLine("command: " + e.ToString())
-    match SynchronizationContext.Current with
-    | :? WindowsFormsSynchronizationContext as ui -> ui.Post((fun _ -> run ()), null)
-    | null -> run ()
-    | _ -> Debug.WriteLine("command dropped: the message loop has ended")
+    InputThread.postUI run
 
 // Called by the mouse hook (Dispatcher.procCommand): true if msg is a command (its event is not
 // passed). All run after the hook, in the order they have been received (e.g. --sendPassMode

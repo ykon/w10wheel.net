@@ -54,13 +54,14 @@ let private getHookError (hhk: nativeint): string option =
 
 // The hooks have been removed for the exit (unhook): not installed again after it (e.g. by a
 // timer of Ctx.reinstallHooks)
-// The hooks are installed and removed on the thread of the message loop only (the exit included,
-// see Program.procExit): with no lock.
+// The hooks are installed and removed on the input thread only (the exit included, see
+// Program.procExit): they are called on the thread that installs them (InputThread). With no lock.
 let private closed: bool ref = ref false
 let isClosed () = Volatile.Read(&closed.contents)
 
 // None if installed, else the error message. Not after the exit (None then, W10Wheel is exiting).
 let setMouseHook (): string option =
+    InputThread.assertInputThread "WinHook.setMouseHook"
     if Volatile.Read(&closed.contents) then
         None
     else
@@ -77,6 +78,7 @@ let setMouseHook (): string option =
 // Some(true): Windows had removed the old one already (e.g. for a timeout; UnhookWindowsHookEx
 // failed), so events may have been missed before.
 let reinstallMouseHook (): bool option =
+    InputThread.assertInputThread "WinHook.reinstallMouseHook"
     let old = Volatile.Read(&mouseHhk.contents)
     if Volatile.Read(&closed.contents) || old = IntPtr.Zero then
         None
@@ -123,6 +125,7 @@ let unhookKeyboard () =
 // timeout. As the mouse hook (reinstallMouseHook): the new one is installed before the old one is
 // removed, with no event handled in between, and the old one stays if that fails.
 let setOrUnsetKeyboardHook (b: bool): KeyboardHookResult =
+    InputThread.assertInputThread "WinHook.setOrUnsetKeyboardHook"
     Debug.WriteLine(sprintf "setOrUnsetKeyboardHook: %b" b)
     let old = Volatile.Read(&keyboardHhk.contents)
     // Not installed again after the hooks have been removed for the exit (as reinstallMouseHook)
@@ -145,6 +148,7 @@ let setOrUnsetKeyboardHook (b: bool): KeyboardHookResult =
         Unchanged
 
 let unhook () =
+    InputThread.assertInputThread "WinHook.unhook"
     Volatile.Write(closed, true)
     unhookMouse()
     unhookKeyboard()

@@ -64,24 +64,29 @@ let private checkAdmin () =
 let private closeAll () =
     Debug.WriteLine("procExit")
 
-    // Release any remapped buttons still held before stopping input sending and unhooking
-    Windows.releaseRemappedDowns()
+    // On the input thread, which has the state of the triggers and the hooks
+    InputThread.invoke (fun () ->
+        // Release any remapped buttons still held before stopping input sending and unhooking
+        Windows.releaseRemappedDowns()
 
-    // No more downs are resent: the hooks are removed next (see Windows.beginClose)
-    Windows.beginClose()
-    WinHook.unhook()
+        // No more downs are resent: the hooks are removed next (see Windows.beginClose)
+        Windows.beginClose()
+        WinHook.unhook()
 
-    // Cancel an LR trigger wait: after its timeout it would resend a down whose up does not
-    // come any more (the hook is removed)
-    EventWaiter.cancel () |> ignore
+        // Cancel an LR trigger wait: after its timeout it would resend a down whose up does not
+        // come any more (the hook is removed)
+        EventWaiter.cancel () |> ignore
 
-    // Exiting while scrolling (e.g. --sendExit): restore the cursor and unregister RawInput.
-    // This also refuses later scroll starts.
-    Ctx.closeScrollMode()
+        // Exiting while scrolling (e.g. --sendExit): restore the cursor and unregister RawInput.
+        // This also refuses later scroll starts.
+        Ctx.closeScrollMode()
 
-    // Wait for the sender to handle what is queued (also a resent click being sent, or an up it
-    // has taken already: their ups are sent), send the ups still queued and stop sending
-    Windows.closeInput()
+        // Wait for the sender to handle what is queued (also a resent click being sent, or an up
+        // it has taken already: their ups are sent), send the ups still queued and stop sending
+        Windows.closeInput())
+
+    // Its windows (RawInput, the timer of the wait) go with it
+    InputThread.stop ()
 
     // The settings are not stored: the settings dialog stores each change at once (a number 300 ms
     // after its last change), and one that could not be stored then would mostly fail again
@@ -209,10 +214,14 @@ let main argv =
 
     initSetFunctions ()
 
+    // The input thread first: the hooks are installed on it (the load installs the keyboard hook),
+    // with the window of RawInput (InputThread)
+    InputThread.start (fun () -> RawInput.createWindow ())
+
     Ctx.loadProperties false
     Remap.load ()
     Ctx.setSystemTray ()
-    match WinHook.setMouseHook () with
+    match InputThread.invoke WinHook.setMouseHook with
     | Some(err) ->
         Ctx.hideSystemTray ()
         Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed mouse hook install") err) (convLang "Error")

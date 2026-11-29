@@ -28,6 +28,7 @@
     <Compile Include="src\WinAPI.fs" />
     <Compile Include="src\Host.fs" />
     <Compile Include="src\WinError.fs" />
+    <Compile Include="src\InputThread.fs" />
     <Compile Include="src\WinCursor.fs" />
     <Compile Include="src\Dialog.fs" />
     <Compile Include="src\RawInput.fs" />

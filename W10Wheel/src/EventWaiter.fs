@@ -13,10 +13,10 @@ open Mouse
 // The wait of the LR trigger (and of the Left and Right triggers) for the second button: started by
 // the mouse hook at the trigger's down (suppressed), ended by the event that decides it (the other
 // button's down starts scroll mode, the same button's up resends a click, a move or another button
-// resends the down) or by the timeout (the down resent). All on the thread of the hooks (the
-// message loop): an event is decided while the hook handles it, the timeout by a timer
+// resends the down) or by the timeout (the down resent). All on the input thread, which runs the
+// hooks (InputThread): an event is decided while the hook handles it, the timeout by a timer
 // (Host.startWaitTimer, WM_TIMER) or by the time of a later event (expireIfDue), whichever comes
-// first. Nothing runs between the hook's calls (no other thread), so the state needs no lock.
+// first. Nothing else changes the state between the hook's calls (InputThread), so it needs no lock.
 
 type private Wait =
     { id: int
@@ -116,7 +116,7 @@ let private fromTimeout (w: Wait) =
         Windows.resendDown w.pressId w.down
         Ctx.LastFlags.SetResent w.down
 
-// The timer of the wait id has ticked (on the thread of the message loop)
+// The timer of the wait id has ticked (on the input thread)
 let private onTimer (id: int) () =
     try
         match wait with
@@ -174,11 +174,24 @@ let isWaitingAt (me: MouseEvent): bool =
     | Some w -> Mouse.samePoint w.down me
     | None -> false
 
+// The excluded programs changed (a load: Ctx.loadExclusions): a wait for a down at a point excluded
+// now ends as a move ends it (its down resent, its up at its physical up), as the trigger pressed
+// there would have passed (EventHandler.passExcludedWindowLR). Else the other button pressed there
+// would start scroll mode over the program excluded.
+let private endIfExcluded () =
+    match wait with
+    | Some w when Windows.isExcludedWindowAt w.down.Info.pt ->
+        Debug.WriteLine(sprintf "wait Trigger (%s): excluded now, resend" w.down.Name)
+        endByResend w.down |> ignore
+    | _ -> ()
+
 let setOfferEW () =
     Ctx.setOfferEW offer
+    Ctx.setEndWaitIfExcluded endIfExcluded
 
 // Called by the mouse hook when the physical down is received (suppressed)
 let start (down: MouseEvent) =
+    InputThread.assertInputThread "EventWaiter.start"
     if not (down.IsDown) then
         raise (ArgumentException())
 

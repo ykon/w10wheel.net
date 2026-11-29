@@ -134,8 +134,9 @@ let validateForTrigger (trigger: Mouse.Trigger) (targets: Target[]): string opti
 let getFilePath (): string =
     Path.Combine(Properties.USER_DIR, sprintf "%s.remap" Properties.PROP_NAME)
 
-// The state of the mapping is changed and read on the thread of the message loop only (the hooks,
-// the dialogs, the loads): with no lock.
+// The state of the mapping is changed on the input thread (applyInternal, setScrollTrigger; the load
+// at startup, before the mouse hook), and read there by the hooks and on the UI thread by the dialogs:
+// with no lock (InputThread).
 type private State() =
     [<VolatileField>] static let mutable currentConfig = defaultConfig ()
     [<VolatileField>] static let mutable hasActiveMapping = false
@@ -198,15 +199,17 @@ let private setConfigInternal (cfg: Config) =
     recomputeActive () |> ignore
 
 // The mapping applied (Apply in the dialog): the state of remapping is reset, whatever changed. On
-// the thread of the message loop, as the hook: no button event is handled in between.
+// the input thread, as the hook: no button event is handled in between (InputThread).
 let private applyInternal (cfg: Config) =
-    setConfigInternal cfg
-    resetHeld ()
+    InputThread.invoke (fun () ->
+        setConfigInternal cfg
+        resetHeld ())
 
 // A trigger that conflicts with the mapping turns it off (or a change back on): reset as for Apply
 let setScrollTrigger (trigger: Mouse.Trigger): unit =
-    State.ConsumedButton <- consumedButtonOfTrigger trigger |> Option.defaultValue -1
-    if recomputeActive () then resetHeld ()
+    InputThread.invoke (fun () ->
+        State.ConsumedButton <- consumedButtonOfTrigger trigger |> Option.defaultValue -1
+        if recomputeActive () then resetHeld ())
 
 let isSuspendedByTriggerConflict (): bool =
     State.SuspendedByButton >= 0
