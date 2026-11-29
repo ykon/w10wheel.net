@@ -144,3 +144,28 @@ let ``the defaults are those of a start, not the settings of a test`` () =
     Assert.Equal(Some "RightDragTrigger", Ctx.ForTests.defaultSetting DataID.firstTrigger)
     Assert.Equal(Some DataID.VK_NONCONVERT, Ctx.ForTests.defaultSetting DataID.targetVKCode)
     Assert.Equal(Some "200", Ctx.ForTests.defaultSetting DataID.pollTimeout)
+
+[<Fact>]
+let ``a Reload that excludes the program under a waiting LR trigger ends its wait`` () =
+    // The LR trigger waits over a program, then a Reload excludes it (the input thread handles the
+    // down while the UI thread loads): the wait ends as by a move, its down resent (the trigger
+    // pressed there passes), and the other button pressed there does not start scroll mode
+    loadEmpty ()
+    Ctx.ForTests.setTrigger DataID.LR
+    Ctx.storeProperties ()
+    addExcludedPoint 100 100
+    Assert.Equal(Suppress, down Left 100 100 1000)
+    Properties.writeExclusions (exclusionsPath ()) [| EXCLUDED_PROGRAM |]
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    let downs = takeSent 1 1000
+    Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
+    Assert.Equal(Pass, receive downs.Head)
+    Assert.False(waitTimesOut ())
+    Assert.Equal(Pass, down Right 100 100 1050)
+    Assert.False(isScrolling ())
+    // The up resent for the resent down, the other button's up passes
+    Assert.Equal(Suppress, up Left 100 100 1100)
+    let ups = takeSent 1 1000
+    Assert.Equal<(Button * bool) list>([ (Left, false) ], ups |> List.choose buttonOfInput)
+    Assert.Equal(Pass, receive ups.Head)
+    Assert.Equal(Pass, up Right 100 100 1150)

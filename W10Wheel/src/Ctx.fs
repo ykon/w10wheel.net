@@ -1439,6 +1439,11 @@ let mutable private exclusionsRewrite = false
 // The properties whose excluded programs run (loadExclusions), None before the first load
 let mutable private exclusionsName: string option = None
 
+// Set by EventWaiter (setOfferEW): an LR trigger wait for a down at a point excluded now ends, its
+// down resent (EventWaiter.endIfExcluded)
+let mutable private endWaitIfExcluded: unit -> unit = ignore
+let setEndWaitIfExcluded f = endWaitIfExcluded <- f
+
 // With the properties of name (applyLoaded: they are loaded). If the file cannot be read (e.g.
 // being written by an editor, or scanned), at a Reload (the same properties): the list running is
 // kept, as Reload keeps the settings when the properties file cannot be read (they were excluded
@@ -1454,12 +1459,14 @@ let private loadExclusions (name: string) (written: string[] option) =
                | None -> Properties.readExclusions (Properties.getExclusionsPath name))
         with e ->
             Error e
-    // The list set and scroll mode left as one step on the input thread. applyProperties has left
-    // it, but a trigger pressed since (the input thread runs between the steps of a load) started it
-    // with the list running then: it would go on in a program excluded now.
+    // The list set, the LR trigger wait ended where excluded now and scroll mode left, as one step on
+    // the input thread. applyProperties has left scroll mode, but a trigger pressed since (the input
+    // thread runs between the steps of a load) was handled with the list running then: its scroll
+    // would go on, and its wait start one, in a program excluded now.
     let apply (paths: string[]) =
         InputThread.invoke (fun () ->
             setExcludedPrograms paths
+            endWaitIfExcluded ()
             exitScrollMode ())
     match read with
     | Ok paths ->

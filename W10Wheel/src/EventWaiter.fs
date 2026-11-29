@@ -174,8 +174,20 @@ let isWaitingAt (me: MouseEvent): bool =
     | Some w -> Mouse.samePoint w.down me
     | None -> false
 
+// The excluded programs changed (a load: Ctx.loadExclusions): a wait for a down at a point excluded
+// now ends as a move ends it (its down resent, its up at its physical up), as the trigger pressed
+// there would have passed (EventHandler.passExcludedWindowLR). Else the other button pressed there
+// would start scroll mode over the program excluded.
+let private endIfExcluded () =
+    match wait with
+    | Some w when Windows.isExcludedWindowAt w.down.Info.pt ->
+        Debug.WriteLine(sprintf "wait Trigger (%s): excluded now, resend" w.down.Name)
+        endByResend w.down |> ignore
+    | _ -> ()
+
 let setOfferEW () =
     Ctx.setOfferEW offer
+    Ctx.setEndWaitIfExcluded endIfExcluded
 
 // Called by the mouse hook when the physical down is received (suppressed)
 let start (down: MouseEvent) =
