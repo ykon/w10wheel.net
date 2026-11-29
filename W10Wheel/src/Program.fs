@@ -231,6 +231,10 @@ let main argv =
 
     Application.Run()
     Debug.WriteLine("Exit message loop")
-    SessionEvents.stop ()
+    // The exit before the window of SessionEvents is destroyed: the end of the session that comes
+    // meanwhile waits for it (nothing in it handles messages, see Windows.closeInput), and Windows
+    // waits for the window's answer, so the process is not ended before the properties are stored.
+    // Destroyed first, the window would not be there to answer (the message would fail at once).
     procExit()
+    SessionEvents.stop ()
     0

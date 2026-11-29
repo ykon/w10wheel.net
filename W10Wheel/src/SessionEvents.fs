@@ -166,7 +166,7 @@ let start (onSessionEnded: unit -> unit) =
         Debug.WriteLine("RegisterSuspendResumeNotification: " + WinError.getLastErrorMessage())
     registerSession ()
 
-// When the message loop has ended (Program.main)
+// When the message loop has ended, after the exit (Program.main)
 let stop () =
     reinstallTimer.Stop()
     sessionRetryTimer.Stop()
