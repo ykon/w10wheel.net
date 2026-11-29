@@ -221,14 +221,16 @@ let main argv =
     // The hooks are installed again after a resume or an unlock (see Ctx.reinstallHooks)
     SessionEvents.start ()
 
-    // Shown when the message loop runs (after the hooks and the tray icon)
-    if openSettings then Ctx.showSettingsDialog ()
-    if openRemapSettings then Ctx.showRemapDialog ()
-
     // Not if Exit was asked already (e.g. by the Restart Manager, handled while starting): it ended
-    // no loop, this one would run on
+    // no loop, this one would run on. Nor the dialogs: they would only be shown for the exit.
     if not (Ctx.isExitRequested ()) then
-        Application.Run()
+        // Shown when the message loop runs (after the hooks and the tray icon)
+        if openSettings then Ctx.showSettingsDialog ()
+        if openRemapSettings then Ctx.showRemapDialog ()
+
+        // Again: maybe asked while they were made
+        if not (Ctx.isExitRequested ()) then
+            Application.Run()
     Debug.WriteLine("Exit message loop")
     SessionEvents.stop ()
     procExit()

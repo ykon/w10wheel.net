@@ -1766,9 +1766,9 @@ let private confirmUnstoredLoss (owner: IWin32Window) (lossText: string) (action
                 ((Option.defaultValue "" why) + convLang lossText) (convLang actionText)
 
 // From the settings dialog (owner): W10Wheel started as administrator, then this one exits as by
-// Exit (the hooks removed, the properties stored, the lock released: the new one waits for it). UAC
-// is waited for on another thread: the hooks run on this one, and would time out (Windows removes
-// them) while the user answers, if the input is not on the secure desktop.
+// Exit (the hooks removed, the lock released: the new one waits for it; the properties are stored
+// before, see below). UAC is waited for on another thread: the hooks run on this one, and would
+// time out (Windows removes them) while the user answers, if the input is not on the secure desktop.
 // Set while UAC is answered (on the UI thread): pressed again meanwhile, the button would start a
 // second instance as administrator, which would wait for the lock and then fail (double launch)
 let mutable private restarting = false
