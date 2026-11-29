@@ -1094,7 +1094,14 @@ let private createInfoMenuItem () =
 let hideSystemTray () =
     notifyIcon.Visible <- false
 
+// Exit asked: also before the message loop runs (e.g. W10Wheel closed by the Restart Manager while
+// it starts, see SessionEvents), when Application.Exit ends no loop: the loop is not run then
+// (Program.main), the exit is done at once
+let mutable private exitRequested = false
+let isExitRequested () = exitRequested
+
 let exitAction () =
+    exitRequested <- true
     notifyIcon.Visible <- false
     Application.Exit()
 

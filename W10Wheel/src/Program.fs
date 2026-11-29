@@ -225,7 +225,10 @@ let main argv =
     if openSettings then Ctx.showSettingsDialog ()
     if openRemapSettings then Ctx.showRemapDialog ()
 
-    Application.Run()
+    // Not if Exit was asked already (e.g. by the Restart Manager, handled while starting): it ended
+    // no loop, this one would run on
+    if not (Ctx.isExitRequested ()) then
+        Application.Run()
     Debug.WriteLine("Exit message loop")
     SessionEvents.stop ()
     procExit()
