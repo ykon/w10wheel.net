@@ -127,11 +127,12 @@ let private onTimer (id: int) () =
     with e ->
         Debug.WriteLine("EventWaiter.onTimer: " + e.ToString())
 
-// Called by the mouse hook for each event before it is handled: a physical event later than the
-// timeout after the waiting down is not its pair, whether the timer has ticked yet or not (the timer
-// can be late: WM_TIMER comes only when no other message is waiting, and not while the thread is
-// busy). The timeout is handled first, as if the timer had ticked before the event. Not for the
-// injected events, whose time is not of the physical input.
+// Called by the mouse hook for each button event before it is handled (not for the moves, see
+// Dispatcher.procMouse): a physical event later than the timeout after the waiting down is not its
+// pair, whether the timer has ticked yet or not (the timer can be late: WM_TIMER comes only when no
+// other message is waiting, and not while the thread is busy). The timeout is handled first, as if
+// the timer had ticked before the event. Not for the injected events, whose time is not of the
+// physical input.
 let expireIfDue (info: HookInfo) =
     match wait with
     | Some w when not (Windows.isInjectedEvent (Move(info))) && int (info.time - w.down.Info.time) > w.timeout ->

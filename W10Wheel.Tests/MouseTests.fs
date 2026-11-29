@@ -640,3 +640,20 @@ let ``the LR pair stops the timer of the wait`` () =
     Assert.True(isScrolling ())
     Assert.False(waitTimesOut ())
     Assert.True(noneSent 50)
+
+[<Fact>]
+let ``a move later than the timeout before the timer ticks ends the wait as a move does`` () =
+    // The timer late: the move would pass before the down resent for the timeout (a drag started
+    // from the point moved to). It ends the wait as a move in it does: the down resent, the move
+    // suppressed, so the application gets the down at its point before the moves after it.
+    reset DataID.LR DataID.None
+    eq Suppress (down Left 10 10 100)
+    eq Suppress (move 12 10 400)
+    Assert.False(waitTimesOut ())
+    let downs = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
+    Assert.Equal(10, downs.Head.mi.dx)
+    eq Pass (receive downs.Head)
+    eq Pass (move 14 10 410)
+    eq Suppress (up Left 14 10 500)
+    Assert.Equal<(Button * bool) list>([ (Left, false) ], sentButtons 1)
