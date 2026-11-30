@@ -846,6 +846,41 @@ let ``a resent down dropped by the hook is not released at exit`` () =
     Assert.True(noneSent 50)
 
 [<Fact>]
+let ``the up of an LR down resent as Disabled or released by a mapping change queues nothing`` () =
+    // Left Disabled: its timeout sends nothing; the mapping turned off while it is held keeps its
+    // target, so that its up queues nothing (not a Left up for a down never sent: the sender would
+    // drop it, and it would stay queued, releasesQueued)
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Disabled; 3, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
+    Assert.True(noneSent 50)
+    setRemap false []
+    // (Those left by earlier tests are kept: compared before and after)
+    let before = Windows.ForTests.releasesQueued 0
+    eq Suppress (up Left 10 10 400)
+    Assert.True(noneSent 50)
+    Assert.Equal<int list>(before, Windows.ForTests.releasesQueued 0)
+
+    // Left sent as Middle, the mapping turned off while it is held: Middle released then; the Left
+    // up after it queues nothing either (released already: its target is marked so)
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
+    let downM = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, true) ], downM |> List.choose buttonOfInput)
+    eq Pass (receive downM.Head)
+    setRemap false []
+    let released = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, false) ], released |> List.choose buttonOfInput)
+    eq Pass (receive released.Head)
+    let before2 = Windows.ForTests.releasesQueued 0
+    eq Suppress (up Left 10 10 400)
+    Assert.True(noneSent 50)
+    Assert.Equal<int list>(before2, Windows.ForTests.releasesQueued 0)
+
+[<Fact>]
 let ``remapping turned off while a remapped down is queued: the physical up does not pass alone`` () =
     // Right sent as Middle, its Middle down still queued when remapping is turned off: Middle is
     // released after it, and the physical Right up released between them is dropped (an up whose

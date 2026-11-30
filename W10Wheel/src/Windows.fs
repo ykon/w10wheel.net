@@ -653,9 +653,12 @@ let releaseRemappedDowns () =
                 queueRelease p id true
                 toRelease.Add((i, id, targetBtn, false))
 
+    // Only those resent as another button: the others keep their target for their up (resendUp: e.g.
+    // Disabled sends nothing), which would be taken for the button itself without it
     for i in 0 .. resentTargets.Length - 1 do
-        match Interlocked.Exchange(&resentTargets.[i].contents, (NO_PRESS, Remap.Target.NoChange)) with
+        match Volatile.Read(&resentTargets.[i].contents) with
         | recordedId, Remap.Target.Button dst when recordedId <> NO_PRESS && dst <> i ->
+            markResentReleased i recordedId
             let added =
                 let p = presses.[i]
                 if isReleaseQueued p recordedId then
@@ -700,9 +703,9 @@ let setForgetPresses () =
 // The mapping applied, or turned on or off by a trigger change (Remap.resetHeld): the presses held as
 // remapped are not continued. Their targets are released now, and the physical up of their button,
 // which comes later, is dropped as an up whose down did not reach the application (dropLoneUp; the
-// LR trigger's up resent for it is dropped by the sender, its down's release sent first). Nothing is
-// held as remapped after it, so an inactive mapping passes the buttons as before remapping existed
-// (Dispatcher.procMouse). On the input thread, as the hook.
+// LR trigger's up resent for it sends nothing, its down's release sent first: markResentReleased).
+// Nothing is held as remapped after it, so an inactive mapping passes the buttons as before remapping
+// existed (Dispatcher.procMouse). On the input thread, as the hook.
 let resetRemapState () =
     InputThread.assertInputThread "Windows.resetRemapState"
     let held =
@@ -1221,3 +1224,10 @@ let isExcludedWindowAtCursor (): bool =
         match Host.getCursorPos () with
         | Some(pt) -> isExcludedWindowAt pt
         | None -> false
+
+// For the tests (W10Wheel.Tests)
+module internal ForTests =
+    // The presses of a button whose up has been queued and not come back to the hook yet
+    // (releasesQueued). An up the sender drops (its down not sent) stays there.
+    let releasesQueued (button: int): int list =
+        presses.[button].releasesQueued |> Seq.map fst |> List.ofSeq
