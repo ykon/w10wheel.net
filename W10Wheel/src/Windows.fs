@@ -484,6 +484,9 @@ let dropResent (button: int) (isDown: bool) (info: HookInfo): bool =
         let p = presses.[srcButton]
         if (id <> p.id || p.upPassed) && not (isReleaseQueued p id) then
             Debug.WriteLine("dropResent: a down after its physical up")
+            // Its target forgotten: it did not reach the application, nothing is released for it
+            // (releaseRemappedDowns, e.g. at exit with the hooks removed: the up would pass alone)
+            clearResentTargetIf srcButton id
             true
         else
             false

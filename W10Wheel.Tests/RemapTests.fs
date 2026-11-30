@@ -827,6 +827,25 @@ let ``the LR trigger's down resent as another button whose up was missed is rele
     Assert.True(noneSent 50)
 
 [<Fact>]
+let ``a resent down dropped by the hook is not released at exit`` () =
+    // Left sent as Right at the timeout, the Left up handled in Pass Mode (dropped as an up whose
+    // down did not reach the application) before the Right down came back: the hook drops that
+    // down. Nothing of it is released afterwards (at exit the hooks are removed first, the up
+    // would reach the application alone: a context menu).
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
+    let downR = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], downR |> List.choose buttonOfInput)
+    setPassMode true
+    up Left 10 10 200 |> ignore
+    setPassMode false
+    eq Suppress (receive downR.Head)
+    Windows.releaseRemappedDowns ()
+    Assert.True(noneSent 50)
+
+[<Fact>]
 let ``remapping turned off while a remapped down is queued: the physical up does not pass alone`` () =
     // Right sent as Middle, its Middle down still queued when remapping is turned off: Middle is
     // released after it, and the physical Right up released between them is dropped (an up whose
