@@ -430,6 +430,15 @@ let private clearResentTargetIf (srcButton: int) (expectedId: int) =
         if fst cur = expectedId then
             Interlocked.CompareExchange(&resentTargets.[srcButton].contents, (NO_PRESS, Remap.Target.NoChange), cur) |> ignore
 
+// A down resent as another button released before its up (releaseRemappedDowns, handlingButton): its
+// up, when it comes, sends nothing (resendUp), as for Disabled: the button it was sent as has been
+// released already
+let private markResentReleased (srcButton: int) (id: int) =
+    if srcButton >= 0 && srcButton < resentTargets.Length then
+        let cur = Volatile.Read(&resentTargets.[srcButton].contents)
+        if fst cur = id then
+            Interlocked.CompareExchange(&resentTargets.[srcButton].contents, (id, Remap.Target.Disabled), cur) |> ignore
+
 open WinAPI.Event
 
 let private createInput (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (extra:uint64): WinAPI.MINPUT =
@@ -456,6 +465,10 @@ let private sendRemapDown (srcButton: int) (pressId: int) (targetButton: int) (p
 
 let private sendRemapUp (srcButton: int) (pressId: int) (targetButton: int) (pt: WinAPI.POINT) =
     enqueue (Ctx.getPassModeGeneration()) [| createButtonInput pt targetButton false (remapExtra ResendKind.Release srcButton pressId) |]
+
+// The up of a down resent by the LR trigger (resendDown), as the button it was sent as
+let private sendResentUp (srcButton: int) (pressId: int) (targetButton: int) (pt: WinAPI.POINT) =
+    enqueue (Ctx.getPassModeGeneration()) [| createButtonInput pt targetButton false (resendExtra ResendKind.Release srcButton pressId) |]
 
 // Called by the mouse hook for a button down or up before it is handled, also in
 // Pass Mode: true to drop it.
@@ -492,15 +505,24 @@ let dropResent (button: int) (isDown: bool) (info: HookInfo): bool =
 // A button still held by direct remapping has had its up missed (e.g. Windows skipped the hook):
 // the button sent for it is released now, before the triggers, which may take this down
 // (applyDirectRemap would not see it, e.g. the scroll trigger pressed out of an excluded program).
+// So is a down resent as another button that has passed the hook (the LR trigger's,
+// remappedDownsPassed) with no up queued for it: its up was missed too, the other button would stay
+// pressed. One not passed yet is dropped when it comes (dropResent: not of this press).
 let handlingButton (button: int) (isDown: bool) (info: HookInfo) =
     if isDown && not (isInjected info) then
+        let p = presses.[button]
         match unpackDirect (Interlocked.Exchange(&remappedDirect.[button], -1)) with
         | Some(oldId, oldTarget) ->
             Debug.WriteLine("handlingButton: a remapped down whose up was missed")
-            queueRelease presses.[button] oldId true
+            queueRelease p oldId true
             sendRemapUp button oldId oldTarget info.pt
         | None -> ()
-        let p = presses.[button]
+        for (oldId, target) in p.remappedDownsPassed do
+            if not (isReleaseQueued p oldId) then
+                Debug.WriteLine("handlingButton: a down resent as another button whose up was missed")
+                queueRelease p oldId true
+                markResentReleased button oldId
+                sendResentUp button oldId target info.pt
         lastPressId <- lastPressId % (PRESS_ID_MASK - 1) + 1
         p.id <- lastPressId
         p.upPassed <- false
