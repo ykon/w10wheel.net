@@ -800,6 +800,87 @@ let ``a button held by direct remapping whose up was missed is released by its n
     Assert.True(noneSent 50)
 
 [<Fact>]
+let ``the LR trigger's down resent as another button whose up was missed is released by the next down`` () =
+    // Left sent as Middle: the resent Middle down passed, the Left up missed. The next Left down
+    // releases that Middle first (as for direct remapping), also if its own resent Middle down
+    // cannot be sent; nothing is left for inputLost to release.
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
+    let downM = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, true) ], downM |> List.choose buttonOfInput)
+    eq Pass (receive downM.Head)
+
+    setFailSendInput (fun input -> match buttonOfInput input with Some(Middle, true) -> true | _ -> false)
+    try
+        eq Suppress (down Left 10 10 1000)
+        let released = sentInputs 1
+        Assert.Equal<(Button * bool) list>([ (Middle, false) ], released |> List.choose buttonOfInput)
+        eq Pass (receive released.Head)
+        Assert.True(waitTimesOut ())
+        Assert.True(noneSent 50)
+    finally
+        setFailSendInput (fun _ -> false)
+
+    Ctx.inputLost ()
+    Assert.True(noneSent 50)
+
+[<Fact>]
+let ``a resent down dropped by the hook is not released at exit`` () =
+    // Left sent as Right at the timeout, the Left up handled in Pass Mode (dropped as an up whose
+    // down did not reach the application) before the Right down came back: the hook drops that
+    // down. Nothing of it is released afterwards (at exit the hooks are removed first, the up
+    // would reach the application alone: a context menu).
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 1; 1, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
+    let downR = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], downR |> List.choose buttonOfInput)
+    setPassMode true
+    up Left 10 10 200 |> ignore
+    setPassMode false
+    eq Suppress (receive downR.Head)
+    Windows.releaseRemappedDowns ()
+    Assert.True(noneSent 50)
+
+[<Fact>]
+let ``the up of an LR down resent as Disabled or released by a mapping change queues nothing`` () =
+    // Left Disabled: its timeout sends nothing; the mapping turned off while it is held keeps its
+    // target, so that its up queues nothing (not a Left up for a down never sent: the sender would
+    // drop it, and it would stay queued, releasesQueued)
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Disabled; 3, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
+    Assert.True(noneSent 50)
+    setRemap false []
+    // (Those left by earlier tests are kept: compared before and after)
+    let before = Windows.ForTests.releasesQueued 0
+    eq Suppress (up Left 10 10 400)
+    Assert.True(noneSent 50)
+    Assert.Equal<int list>(before, Windows.ForTests.releasesQueued 0)
+
+    // Left sent as Middle, the mapping turned off while it is held: Middle released then; the Left
+    // up after it queues nothing either (released already: its target is marked so)
+    reset DataID.LR DataID.None
+    setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
+    eq Suppress (down Left 10 10 100)
+    Assert.True(waitTimesOut ())
+    let downM = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, true) ], downM |> List.choose buttonOfInput)
+    eq Pass (receive downM.Head)
+    setRemap false []
+    let released = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Middle, false) ], released |> List.choose buttonOfInput)
+    eq Pass (receive released.Head)
+    let before2 = Windows.ForTests.releasesQueued 0
+    eq Suppress (up Left 10 10 400)
+    Assert.True(noneSent 50)
+    Assert.Equal<int list>(before2, Windows.ForTests.releasesQueued 0)
+
+[<Fact>]
 let ``remapping turned off while a remapped down is queued: the physical up does not pass alone`` () =
     // Right sent as Middle, its Middle down still queued when remapping is turned off: Middle is
     // released after it, and the physical Right up released between them is dropped (an up whose
