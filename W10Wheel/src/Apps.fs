@@ -79,6 +79,20 @@ let entryIcon (entry: string): Bitmap option =
         if WinAPI.SHGetFileInfoPath(entry, 0u, &info, fileInfoSize, iconFlags) = IntPtr.Zero then None
         else bitmapOfIcon info.hIcon
 
+// The package of an app installed (for this user): its family (the AUMID before "!") has a
+// package. For an app not in shell:AppsFolder (an app hidden from the Start menu, e.g.
+// AppListEntry="none" in its manifest), found then, by its AUMID only.
+let private isPackageInstalled (appId: string): bool =
+    let i = appId.IndexOf('!')
+    if i <= 0 then
+        false
+    else
+        let mutable count = 0u
+        let mutable length = 0u
+        // ERROR_INSUFFICIENT_BUFFER (122) with the number of packages, as no buffer is given
+        let result = WinAPI.GetPackagesByPackageFamily(appId.Substring(0, i), &count, IntPtr.Zero, &length, IntPtr.Zero)
+        (result = 0 || result = 122) && count > 0u
+
 // An entry as the settings dialog shows it: an app by its name and AUMID, a program by its path;
 // and whether it is found (an app installed, a program's file there: else e.g. uninstalled, or
 // the path of an older version of a packaged program). A path that is not full (e.g. written in
@@ -88,7 +102,7 @@ let describeEntry (entry: string): string * bool =
     | Some(id) ->
         match appName id with
         | Some(name) -> sprintf "%s (%s)" name id, true
-        | None -> id, false
+        | None -> id, isPackageInstalled id
     | None ->
         let found = try Path.IsPathFullyQualified(entry) && File.Exists(entry) with _ -> false
         entry, found

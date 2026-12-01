@@ -337,6 +337,10 @@ extern int32 GetApplicationUserModelId(nativeint hProcess, uint32& applicationUs
 
 let APPLICATION_USER_MODEL_ID_MAX_LENGTH = 130
 
+// The packages of a family (count): with no buffers, ERROR_INSUFFICIENT_BUFFER (122) and the count
+[<DllImport("kernel32.dll", CharSet = CharSet.Unicode)>]
+extern int32 GetPackagesByPackageFamily(string packageFamilyName, uint32& count, nativeint packageFullNames, uint32& bufferLength, nativeint buffer)
+
 [<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
 extern int32 GetClassName(nativeint hWnd, [<Out>]System.Text.StringBuilder lpClassName, int32 nMaxCount)
 
