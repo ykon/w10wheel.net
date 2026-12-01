@@ -108,9 +108,9 @@ let offer (me: MouseEvent): bool =
         true
 
 let private fromTimeout (w: Wait) =
-    // Pass Mode cancels the wait when it is turned on (Ctx.onPassModeOn): not resent in it anyway
-    if Ctx.isPassMode() then
-        Debug.WriteLine(sprintf "wait Trigger (%s -->> Timeout): dropped (Pass Mode)" w.down.Name)
+    // Pause cancels the wait when it is turned on (Ctx.onPauseOn): not resent in it anyway
+    if Ctx.isPaused() then
+        Debug.WriteLine(sprintf "wait Trigger (%s -->> Timeout): dropped (Pause)" w.down.Name)
     else
         Debug.WriteLine(sprintf "wait Trigger (%s -->> Timeout): resend %s" w.down.Name w.down.Name)
         Windows.resendDown w.pressId w.down

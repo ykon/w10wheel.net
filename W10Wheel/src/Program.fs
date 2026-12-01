@@ -135,7 +135,7 @@ let private procArgv (argv: string[]) =
     let sent =
         match argv |> Array.toList with
         | "--sendExit" :: _ -> Some(W10Message.sendExit ())
-        | "--sendPassMode" :: rest -> Some(W10Message.sendPassMode (getBool(rest)))
+        | "--sendPause" :: rest -> Some(W10Message.sendPause (getBool(rest)))
         | "--sendReloadProp" :: _ -> Some(W10Message.sendReloadProp ())
         | "--sendInitState" :: _ -> Some(W10Message.sendInitState ())
         // Not a command for the users: the old instance is exiting (see checkDoubleLaunch)

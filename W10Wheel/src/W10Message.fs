@@ -4,7 +4,7 @@ open System
 open System.Diagnostics
 open System.Runtime.InteropServices
 
-// The commands (--sendExit, --sendPassMode, --sendReloadProp, --sendInitState) are sent by another
+// The commands (--sendExit, --sendPause, --sendReloadProp, --sendInitState) are sent by another
 // instance of W10Wheel, started with the command, to the one running, as window messages (no hook
 // is needed to receive them: the mouse hook is removed while paused). The protocol is shared by
 // W10Wheel.NET, W10Wheel (Java) and W10Wheel.rs, so that the command of any of them reaches any of
@@ -24,7 +24,7 @@ open System.Runtime.InteropServices
 // - wParam: the command, as the values of the commands of before (sent as a wheel event to the
 //   mouse hook, W10Wheel 2.12 and before):
 //     EXIT        0x0FC8C5BC
-//     PASSMODE    0x0FC8C5BD (off), 0x1FC8C5BD (on: 0x10000000 set; any of the top 4 bits read)
+//     PAUSE       0x0FC8C5BD (off), 0x1FC8C5BD (on: 0x10000000 set; any of the top 4 bits read)
 //     RELOAD_PROP 0x0FC8C5BE
 //     INIT_STATE  0x0FC8C5BF
 //   lParam: 0 (reserved: a message with another lParam, or another wParam, is refused).
@@ -38,7 +38,7 @@ open System.Runtime.InteropServices
 
 let private W10_MESSAGE_BASE = 264816059 &&& 0x0FFFFFFF
 let W10_MESSAGE_EXIT = W10_MESSAGE_BASE + 1
-let W10_MESSAGE_PASSMODE = W10_MESSAGE_BASE + 2
+let W10_MESSAGE_PAUSE = W10_MESSAGE_BASE + 2
 let W10_MESSAGE_RELOAD_PROP = W10_MESSAGE_BASE + 3
 let W10_MESSAGE_INIT_STATE = W10_MESSAGE_BASE + 4
 
@@ -91,14 +91,14 @@ let private recvExit () =
     Debug.WriteLine("recv W10_MESSAGE_EXIT")
     Ctx.exitAction()
 
-let sendPassMode b =
-    Debug.WriteLine("send W10_MESSAGE_PASSMODE")
-    let msg = setBoolBit W10_MESSAGE_PASSMODE b
+let sendPause b =
+    Debug.WriteLine("send W10_MESSAGE_PAUSE")
+    let msg = setBoolBit W10_MESSAGE_PAUSE b
     sendMessage msg
 
-let private recvPassMode msg =
-    Debug.WriteLine("recv W10_MESSAGE_PASSMODE")
-    Ctx.setPassMode (getBoolBit msg)
+let private recvPause msg =
+    Debug.WriteLine("recv W10_MESSAGE_PAUSE")
+    Ctx.setPaused (getBoolBit msg)
 
 let sendReloadProp () =
     Debug.WriteLine("send W10_MESSAGE_RELOAD_PROP")
@@ -125,7 +125,7 @@ let private commandOf (wParam: nativeint) (lParam: nativeint): (unit -> unit) op
         let msg = int (uint32 w)
         match getFlag msg with
         | n when n = W10_MESSAGE_EXIT -> Some recvExit
-        | n when n = W10_MESSAGE_PASSMODE -> Some (fun () -> recvPassMode msg)
+        | n when n = W10_MESSAGE_PAUSE -> Some (fun () -> recvPause msg)
         | n when n = W10_MESSAGE_RELOAD_PROP -> Some recvReloadProp
         | n when n = W10_MESSAGE_INIT_STATE -> Some recvInitState
         | _ -> None

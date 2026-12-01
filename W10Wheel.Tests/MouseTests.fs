@@ -371,11 +371,11 @@ let ``a down resent for a press forgotten is dropped, one of an unknown kind pas
     eq Pass (receive (WinAPI.MINPUT(mi)))
 
 [<Fact>]
-let ``Pass Mode turned on ends the LR wait, the key's up is suppressed alone`` () =
+let ``Pause turned on ends the LR wait, the key's up is suppressed alone`` () =
     reset DataID.LR DataID.VK_LMENU
     down Left 10 10 100 |> ignore
     eq Suppress (keyDown VK_LMENU 110)
-    Ctx.ForTests.passModeOn ()
+    Ctx.ForTests.pauseOn ()
     // The wait's down is not resent
     Assert.False(waitTimesOut ())
     Assert.True(noneSent 50)
@@ -385,7 +385,7 @@ let ``Pass Mode turned on ends the LR wait, the key's up is suppressed alone`` (
     Ctx.exitScrollMode ()
 
 [<Fact>]
-let ``a resent down still queued when Pass Mode is turned on is not sent`` () =
+let ``a resent down still queued when Pause is turned on is not sent`` () =
     // The mouse hook is removed while paused: it would not drop the down if its physical up has
     // passed already (dropResent), and nothing would release it. The sender is held by the click
     // of a first press (it sends a click whole), the down of the second queued behind it.
@@ -395,7 +395,7 @@ let ``a resent down still queued when Pass Mode is turned on is not sent`` () =
     up Left 10 10 150 |> ignore
     down Left 10 10 300 |> ignore
     Assert.True(waitTimesOut ())
-    setPassMode true
+    setPaused true
     releaseSender ()
     Assert.Equal<(Button * bool) list>([ (Left, true); (Left, false) ], sentButtons 2)
     Assert.True(noneSent 50)

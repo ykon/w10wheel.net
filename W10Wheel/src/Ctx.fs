@@ -105,7 +105,7 @@ let private resetMenuText (): unit =
     let menu = notifyIcon.ContextMenuStrip
     loop (toList menu.Items)
 
-let mutable private passModeMenuItem: ToolStripMenuItem = null
+let mutable private pauseMenuItem: ToolStripMenuItem = null
 
 // With the name of the selected properties if not Default (e.g. "W10Wheel.NET - 実行中 (Left)"), at
 // most 127 characters (NotifyIcon.Text throws above)
@@ -121,7 +121,7 @@ let private getIcon (name: string) =
     use stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)
     new Drawing.Icon(stream, SystemInformation.SmallIconSize)
 
-// Made once: a new icon for every switch of Pass Mode would not be released
+// Made once: a new icon for every switch of Pause would not be released
 let private trayIconRun = lazy (getIcon ICON_RUN_NAME)
 let private trayIconStop = lazy (getIcon ICON_STOP_NAME)
 
@@ -132,60 +132,60 @@ let private changeNotifyIcon b =
     notifyIcon.Text <- (getTrayText b)
     notifyIcon.Icon <- (getTrayIcon b)
 
-// Set to Scroll.SetPassMode after Scroll is defined (see below)
-let mutable private setScrollPassMode: bool -> unit = (fun _ -> ())
+// Set to Scroll.SetPause after Scroll is defined (see below)
+let mutable private setScrollPause: bool -> unit = (fun _ -> ())
 
-// Set at the end of this file: resets the event handlers' state when Pass Mode is turned on
-let mutable private onPassModeOn: unit -> unit = (fun () -> ())
+// Set at the end of this file: resets the event handlers' state when Pause is turned on
+let mutable private onPauseOn: unit -> unit = (fun () -> ())
 
-// Set after reinstallHooks: the hooks follow Pass Mode, as it is now (see onPassModeSet below)
-let mutable private onPassModeSet: bool -> unit = (fun _ -> ())
+// Set after reinstallHooks: the hooks follow Pause, as it is now (see onPauseSet below)
+let mutable private onPauseSet: bool -> unit = (fun _ -> ())
 
 // Set after reinstallHooks: the mouse hook installed for the end of a pause, false if it could not
 // be (see resumeMouseHook below)
 let mutable private resumeMouseHook: unit -> bool = (fun () -> true)
 
-// Incremented whenever Pass Mode is turned on, and when the state is initialized (initState): the
+// Incremented whenever Pause is turned on, and when the state is initialized (initState): the
 // physical ups pass W10Wheel since. Recorded when inputs are queued: the sender (on its own thread)
-// does not send the wheel events queued before, even if Pass Mode has been turned off again by
+// does not send the wheel events queued before, even if Pause has been turned off again by
 // then. (The resent downs and ups are checked by the hook: Windows.dropResent.) Changed on the
 // input thread only (the LR trigger's wait is canceled there at the same time).
-let private passModeGeneration = ref 0
-let getPassModeGeneration () = Volatile.Read(&passModeGeneration.contents)
+let private pauseGeneration = ref 0
+let getPauseGeneration () = Volatile.Read(&pauseGeneration.contents)
 
-let private newPassModeGeneration () =
-    Volatile.Write(passModeGeneration, passModeGeneration.Value + 1)
+let private newPauseGeneration () =
+    Volatile.Write(pauseGeneration, pauseGeneration.Value + 1)
 
-type private Pass() =
+type private Pause() =
     [<VolatileField>] static let mutable mode = false
 
     // On the input thread, with no event handled in between (InputThread)
     static member SetModeCore (b: bool) =
         InputThread.invoke (fun () ->
-            if b then newPassModeGeneration ()
+            if b then newPauseGeneration ()
             mode <- b
-            // The handlers' state reset before Scroll is told (setScrollPassMode), which leaves
-            // scroll mode if this turned Pass Mode on
-            if b then onPassModeOn()
-            setScrollPassMode b)
+            // The handlers' state reset before Scroll is told (setScrollPause), which leaves
+            // scroll mode if this turned Pause on
+            if b then onPauseOn()
+            setScrollPause b)
 
-    // On the UI thread (the tray menu and icon, and --sendPassMode, posted to it: W10Message). The
-    // mouse hook is removed while paused (onPassModeSet), as at the exit: nothing of the input goes
+    // On the UI thread (the tray menu and icon, and --sendPause, posted to it: W10Message). The
+    // mouse hook is removed while paused (onPauseSet), as at the exit: nothing of the input goes
     // through W10Wheel. It is installed again before the pause ends (resumeMouseHook): if it cannot
     // be, the pause goes on (the menu item, unchecked by its click, checked again).
     static member Mode
         with get() = mode
         and set b =
             if not b && not (resumeMouseHook ()) then
-                passModeMenuItem.Checked <- mode
+                pauseMenuItem.Checked <- mode
             else
-                Pass.SetModeCore b
+                Pause.SetModeCore b
                 changeNotifyIcon mode
-                passModeMenuItem.Checked <- mode
-                onPassModeSet mode
+                pauseMenuItem.Checked <- mode
+                onPauseSet mode
 
     static member toggleMode () =
-        Pass.Mode <- not mode
+        Pause.Mode <- not mode
 
 // The programs in whose windows the triggers do nothing (in a file of their own, see
 // loadExclusions): their entries (Apps: the full paths of their .exe, and the apps by their
@@ -428,7 +428,7 @@ type private Scroll() =
     [<VolatileField>] static let mutable swap = false
     [<VolatileField>] static let mutable releasedMode = false
     [<VolatileField>] static let mutable closed = false // set at exit: no more scroll mode
-    [<VolatileField>] static let mutable passMode = false // Pass Mode is on: no scroll mode
+    [<VolatileField>] static let mutable paused = false // paused: no scroll mode
     [<VolatileField>] static let mutable byKeyboard = false // started by the keyboard trigger
     // A wheel event has been sent since scroll mode started (Windows.sendInput): the press of
     // the drag trigger is a drag then, even if the cursor would not have moved
@@ -449,11 +449,11 @@ type private Scroll() =
         WinCursor.restore() |> ignore
 
     // Not while in scroll mode: the handlers end it before, another trigger's included (for the
-    // LR trigger, EventWaiter.fromDown). Refused while exiting or in Pass Mode. Scroll mode starts
-    // and ends on the input thread only (the triggers, Pass Mode, the resets, the exit): with no lock.
+    // LR trigger, EventWaiter.fromDown). Refused while exiting or paused. Scroll mode starts
+    // and ends on the input thread only (the triggers, Pause, the resets, the exit): with no lock.
     static member Start (info: HookInfo) =
         InputThread.assertInputThread "Scroll.Start"
-        if not closed && not passMode && not mode then
+        if not closed && not paused && not mode then
             // Without RawInput, the moves would be suppressed with no scroll: refused
             if RawInput.register() then
                 stime <- info.time
@@ -469,7 +469,7 @@ type private Scroll() =
 
     static member Start (info: KHookInfo) =
         InputThread.assertInputThread "Scroll.Start"
-        if not closed && not passMode && not mode then
+        if not closed && not paused && not mode then
             if RawInput.register() then
                 stime <- info.time
                 setStartPoint(Cursor.Position.X, Cursor.Position.Y)
@@ -490,15 +490,16 @@ type private Scroll() =
         closed <- true
         exit ()
 
-    // Pass Mode bypasses the event handlers, so scroll mode could not be left while it is on.
+    // While paused the event handlers see nothing (the mouse hook is removed), so scroll mode
+    // could not be left.
     // Turning it on leaves scroll mode and refuses Starts until it is turned off. It is switched by
-    // the UI thread only (the tray menu and icon, and --sendPassMode, which the window of the
-    // commands posts to it: see W10Message.later), on the input thread (Pass.SetModeCore). Scroll mode is left if
-    // this call turned it on (turnedOn): the handlers' state has been reset (onPassModeOn), the
+    // the UI thread only (the tray menu and icon, and --sendPause, which the window of the
+    // commands posts to it: see W10Message.later), on the input thread (Pause.SetModeCore). Scroll mode is left if
+    // this call turned it on (turnedOn): the handlers' state has been reset (onPauseOn), the
     // trigger could not end it.
-    static member SetPassMode (turnedOn: bool) =
-        let b = Pass.Mode
-        passMode <- b
+    static member SetPause (turnedOn: bool) =
+        let b = Pause.Mode
+        paused <- b
         if b || turnedOn then
             exit ()
 
@@ -546,8 +547,8 @@ let startScrollModeK (info: KHookInfo) = Scroll.Start info
 let exitScrollMode (): unit = InputThread.invoke (fun () -> Scroll.Exit())
 let closeScrollMode (): unit = InputThread.invoke (fun () -> Scroll.Close())
 
-// Pass.Mode (menu, tray icon and --sendPassMode) tells Scroll about Pass Mode
-setScrollPassMode <- (fun b -> Scroll.SetPassMode b)
+// Pause.Mode (menu, tray icon and --sendPause) tells Scroll about Pause
+setScrollPause <- (fun b -> Scroll.SetPause b)
 
 let checkExitScroll (time: uint32) = Scroll.CheckExit time
 let getScrollStartPoint () = Scroll.StartPoint
@@ -810,11 +811,11 @@ type LastFlags() =
 let getPollTimeout () =
     Volatile.Read(&pollTimeout.contents)
 
-let isPassMode () =
-    Pass.Mode
+let isPaused () =
+    Pause.Mode
 
-let setPassMode b =
-    Pass.Mode <- b
+let setPaused b =
+    Pause.Mode <- b
 
 type HookInfo = WinAPI.MSLLHOOKSTRUCT
 type KHookInfo = WinAPI.KBDLLHOOKSTRUCT
@@ -870,7 +871,7 @@ let private getBooleanOfName (name: string): bool =
     | DataID.keyboardHook -> Volatile.Read(&keyboardHook.contents)
     | DataID.vhAdjusterMode -> VHAdjuster.Mode
     | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical
-    | DataID.passMode -> Pass.Mode
+    | DataID.pause -> Pause.Mode
     | DataID.adminCheck -> Volatile.Read(&adminCheck.contents)
     | e -> raise (ArgumentException(e))
 
@@ -879,8 +880,8 @@ let private getBooleanOfName (name: string): bool =
 let private setBooleanOfName (name:string) (b:bool) =
     Debug.WriteLine(sprintf "setBoolean: %s = %s" name (b.ToString()))
     match name with
-    // On the UI thread: its setter shows it in the tray (Pass.Mode)
-    | DataID.passMode -> Pass.Mode <- b
+    // On the UI thread: its setter shows it in the tray (Pause.Mode)
+    | DataID.pause -> Pause.Mode <- b
     | _ ->
         InputThread.invoke (fun () ->
             match name with
@@ -1049,16 +1050,16 @@ let private setTargetVKCode name =
 let mutable private storedSettings = Properties.Properties()
 
 // The keyboard hook installed (again) if the keyboard trigger is on (b), else removed. Also removed
-// while paused (Pass Mode): nothing of the keyboard is seen then (the up of a key held when the pause
+// while paused (Pause): nothing of the keyboard is seen then (the up of a key held when the pause
 // starts passes alone; the trigger key held when it ends passes until its up, keyboardHookInstalled,
 // the other keys pass anyway). Installed again when the pause ends
-// (reinstallKeyboardHook). The mouse hook is removed too (see Pass.Mode).
+// (reinstallKeyboardHook). The mouse hook is removed too (see Pause.Mode).
 // From the UI thread: the hook installed and the handler of the keys told on the input thread (the
 // hook is called on the thread that installs it), the failure shown here.
 let private setKeyboardHookOf (b: bool) =
     let failed =
         InputThread.invoke (fun () ->
-            let b = b && not Pass.Mode
+            let b = b && not Pause.Mode
             match WinHook.setOrUnsetKeyboardHook b with
             | WinHook.Failed err ->
                 Volatile.Write(keyboardHook, false)
@@ -1092,13 +1093,13 @@ let private setKeyboardHookOf (b: bool) =
 // Set at the end of this file: the mouse hook has been replaced, and Windows had removed the old one
 let mutable private mouseHookLost: unit -> unit = (fun () -> ())
 
-let private createPassModeMenuItem () =
-    let id = DataID.passMode
-    // Pass Mode (its name in the code and the command --sendPassMode)
+let private createPauseMenuItem () =
+    let id = DataID.pause
+    // Pause (also the command --sendPause)
     let item = createMenuItem_NonID "Pause"
     item.Click.AddHandler(new EventHandler(makeSetBooleanEvent id))
     item.CheckOnClick <- true
-    passModeMenuItem <- item
+    pauseMenuItem <- item
     item
 
 // The argument of the instance started as administrator by startAsAdmin: it waits for this one
@@ -1196,7 +1197,7 @@ let private setUILanguage lang =
     if reset then
         if isCreatedMenuItems() then
             resetMenuText()
-            notifyIcon.Text <- getTrayText Pass.Mode
+            notifyIcon.Text <- getTrayText Pause.Mode
         // The dialogs whatever the menu (they exist only once opened, after the menu is made)
         retextSettingsDialog()
         retextRemapDialog()
@@ -1361,7 +1362,7 @@ let private currentSettings () =
 // Installs the hooks again, to be first in the chain again (the newest hook is called first): after
 // a resume or an unlock (SessionEvents), when mouse software can install its hook again (e.g.
 // X-Mouse Button Control). It is then called first, blocks the buttons it remaps and injects others,
-// and W10Wheel ignores injected input: no mouse trigger works any more. Also when Pass Mode is
+// and W10Wheel ignores injected input: no mouse trigger works any more. Also when Pause is
 // turned off: the way to do it by hand (e.g. after that software was turned off and on). If the
 // mouse hook cannot be installed now, the old one stays. None is installed while paused (none to
 // replace): it is installed when the pause ends (resumeMouseHook). Not after the hooks have been
@@ -1391,9 +1392,9 @@ let reinstallHooks () =
 let private RESUME_HOOK_TRIES = 3
 let private RESUME_HOOK_RETRY_MS = 100
 
-// Before Pass Mode is turned off (Pass.Mode): the mouse hook, removed while paused, installed again
+// Before Pause is turned off (Pause.Mode): the mouse hook, removed while paused, installed again
 // (up to RESUME_HOOK_TRIES times), as a new one at startup: it sees no button held from before (the
-// buttons' records were forgotten when the pause started, see onPassModeOn), their ups pass. Not
+// buttons' records were forgotten when the pause started, see onPauseOn), their ups pass. Not
 // paused, the one installed is replaced (reinstallMouseHook: the way to be first in the chain again
 // by hand). false if it could not be installed: the pause goes on, the error shown. Not after the
 // hooks have been removed for the exit (nothing installed then, true).
@@ -1418,10 +1419,10 @@ resumeMouseHook <- (fun () ->
         false
     | None -> true)
 
-// Turned on: the mouse hook removed after the state has been reset (Pass.SetModeCore), with the
+// Turned on: the mouse hook removed after the state has been reset (Pause.SetModeCore), with the
 // keyboard hook. Turned off: the mouse hook has been installed again before (resumeMouseHook), the
 // keyboard hook is.
-onPassModeSet <- (fun b ->
+onPauseSet <- (fun b ->
     if b then
         InputThread.invoke WinHook.unhookMouse
         setKeyboardHookOf false
@@ -1662,7 +1663,7 @@ let private loadReadWith (name: string) (p: Properties.Properties) (writtenExclu
         | e -> Debug.WriteLine("load: " + (e.ToString()))
     refreshSettingsDialog()
     // The tip of the tray icon has the name of the properties
-    notifyIcon.Text <- getTrayText Pass.Mode
+    notifyIcon.Text <- getTrayText Pause.Mode
 
 let private loadRead (name: string) (p: Properties.Properties) =
     loadReadWith name p None
@@ -2052,7 +2053,7 @@ let private accelItems =
      DataID.M7, DataID.M7 + " (1.4 ... 6.7)"; DataID.M8, DataID.M8 + " (1.6 ... 7.7)";
      DataID.M9, DataID.M9 + " (1.8 ... 8.7)"]
 
-// The settings dialog. A change is applied and stored at once. Not for Pass Mode (in the tray
+// The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
 // menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
 // reloaded yet.
 let private createSettingsDialog () =
@@ -2300,10 +2301,10 @@ let private createContextMenuStrip (): ContextMenuStrip =
     let menu = new ContextMenuStrip()
     MenuStyle.apply menu
     let add = fun (item: ToolStripMenuItem) -> menu.Items.Add(item) |> ignore
-    // The settings are in the dialog. Pass Mode is also switched by a double click on the icon.
+    // The settings are in the dialog. Pause is also switched by a double click on the icon.
     add (createSettingsMenuItem())
     add (createRemapMenuItem())
-    add (createPassModeMenuItem())
+    add (createPauseMenuItem())
     addSeparator menu.Items
 
     add (createInfoMenuItem())
@@ -2319,7 +2320,7 @@ let setSystemTray (): unit =
     ni.ContextMenuStrip <- createContextMenuStrip()
     // A double click of the left button only: DoubleClick is also raised for the other buttons
     // (e.g. two right clicks to open the menu)
-    ni.MouseDoubleClick.Add (fun e -> if e.Button = MouseButtons.Left then Pass.toggleMode())
+    ni.MouseDoubleClick.Add (fun e -> if e.Button = MouseButtons.Left then Pause.toggleMode())
     
 let mutable private initStateMEH: unit -> unit = (fun () -> ())
 let mutable private initStateKEH: unit -> unit = (fun () -> ())
@@ -2355,10 +2356,10 @@ type private Reset = { scroll: ScrollReset; buttons: ButtonsReset; keys: KeysRes
 // initState (Esc, --sendInitState): the scroll ended, the triggers' state reset
 let private RESET_INIT_STATE =
     { scroll = ScrollReset.Any; buttons = ButtonsReset.Reset; keys = KeysReset.LoneUp }
-// Pass Mode turned on: as initState, its scroll ended by Scroll.SetPassMode (under its lock). The
+// Pause turned on: as initState, its scroll ended by Scroll.SetPause (under its lock). The
 // buttons' records forgotten (Windows.forgetPresses, as the remapped buttons released): the mouse hook
 // is removed while paused, it sees none of their ups.
-let private RESET_PASS_MODE_ON =
+let private RESET_PAUSE_ON =
     { RESET_INIT_STATE with scroll = ScrollReset.Keep; buttons = ButtonsReset.Forget }
 // The mouse hook lost (see mouseHookLost): the mouse triggers' only
 let private RESET_MOUSE_HOOK_LOST =
@@ -2370,15 +2371,15 @@ let private RESET_KEYBOARD_HOOK_GONE =
 let private RESET_INPUT_LOST =
     { scroll = ScrollReset.Any; buttons = ButtonsReset.Forget; keys = KeysReset.Clear }
 
-// On the input thread (InputThread): from the hooks (Esc), and from the UI thread (the commands, Pass
-// Mode, the session events, the hooks lost), with no event handled in the middle of it
+// On the input thread (InputThread): from the hooks (Esc), and from the UI thread (the commands, Pause,
+// the session events, the hooks lost), with no event handled in the middle of it
 let private resetState (r: Reset) =
     InputThread.invoke (fun () ->
         if r.buttons <> ButtonsReset.Keep then
             // The physical ups now pass W10Wheel: the wheel events queued are not sent. A down resent
             // before and sent after its physical up is dropped by the hook (Windows.dropResent). As
-            // Pass Mode does (again for it: as it is).
-            newPassModeGeneration ()
+            // Pause does (again for it: as it is).
+            newPauseGeneration ()
             // Cancel the LR trigger wait before the buttons are reset: its timeout would set their
             // state again after it (its down resent, with no up resent for it)
             offerEW(Cancel) |> ignore
@@ -2439,15 +2440,15 @@ let inputLost () =
     if not (WinHook.isClosed ()) then
         resetState RESET_INPUT_LOST
 
-// The mouse hook is removed while paused (Pass.Mode), so nothing the handlers wait for completes:
+// The mouse hook is removed while paused (Pause.Mode), so nothing the handlers wait for completes:
 // e.g. the LR trigger wait would resend a down after the timeout although the up has already
-// passed. Cancel the wait and reset their state (scroll mode is left by Scroll.SetPassMode), as at
+// passed. Cancel the wait and reset their state (scroll mode is left by Scroll.SetPause), as at
 // the exit.
-onPassModeOn <- (fun () ->
+onPauseOn <- (fun () ->
     // A down resent by W10Wheel (LR trigger) waits for W10Wheel to resend its up when the
     // physical up comes. While paused the physical up passes instead and releases it; a resent
     // down not sent yet is not sent (Windows.sendBatch).
-    resetState RESET_PASS_MODE_ON)
+    resetState RESET_PAUSE_ON)
 
 // For the tests (W10Wheel.Tests): the settings the handlers read, set as a load sets them, and the
 // events of the hooks as the program calls them (without the files, the dialogs and the hooks
@@ -2464,10 +2465,10 @@ module internal ForTests =
     let keyboardHookLost () = keyboardHookLost ()
     let keyboardHookInstalled () = keyboardHookInstalled ()
     let mouseHookLost () = mouseHookLost ()
-    // The handlers' state reset as Pass Mode is turned on (its scroll ended by Scroll.SetPassMode)
-    let passModeOn () = onPassModeOn ()
-    // Toggles Pass Mode without touching tray menu items or reinstalling Windows hooks
-    let setPassMode (b: bool) = Pass.SetModeCore b
+    // The handlers' state reset as Pause is turned on (its scroll ended by Scroll.SetPause)
+    let pauseOn () = onPauseOn ()
+    // Toggles Pause without touching tray menu items or reinstalling Windows hooks
+    let setPaused (b: bool) = Pause.SetModeCore b
     // The properties files (in Properties.USER_DIR)
     let reloadProperties () = tryReloadProperties ()
     // The remap dialog of the menu (made on first use, as when it is opened)

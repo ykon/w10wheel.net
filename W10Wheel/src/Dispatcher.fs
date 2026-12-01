@@ -24,10 +24,10 @@ let private buttonOf (msg: int) (info: HookInfo): (int * bool) option =
     else None
 
 let private procMouseEvent (wParam: nativeint) (info: HookInfo) (callNextHook: unit -> nativeint): nativeint =
-    // The mouse hook is removed in Pass Mode (Ctx.Pass): an event comes here only while it is being
-    // turned on (between Pass Mode set and the hook removed, two calls of the UI thread to the input
+    // The mouse hook is removed while paused (Ctx.Pause): an event comes here only while it is being
+    // turned on (between Pause set and the hook removed, two calls of the UI thread to the input
     // thread), and passes
-    if Ctx.isPassMode() then
+    if Ctx.isPaused() then
         callNextHook()
     else
         match wParam.ToInt32() with
@@ -87,7 +87,7 @@ let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =
             if buttonEvent.IsSome then
                 EventWaiter.expireIfDue info
 
-            // Before Pass Mode and the triggers: the resent downs and ups are checked whatever
+            // Before Pause and the triggers: the resent downs and ups are checked whatever
             // handles them, in the order the application gets them
             match buttonEvent with
             | Some(button, isDown) when Windows.dropResent button isDown info -> IntPtr(1)
@@ -129,10 +129,10 @@ let private procKeyboardEvent nCode (wParam: nativeint) (info:KHookInfo) (callNe
     // They do not change the flags of the physical keys either.
     elif isInjectedKey info then
         callNextHook()
-    // The keyboard hook is removed in Pass Mode (Ctx.setKeyboardHookOf): a key comes here only
-    // while it is being turned on (between Pass Mode set and the hook removed, two calls of the UI
-    // thread to the input thread: Ctx.Pass), and passes
-    elif Ctx.isPassMode() then
+    // The keyboard hook is removed while paused (Ctx.setKeyboardHookOf): a key comes here only
+    // while it is being turned on (between Pause set and the hook removed, two calls of the UI
+    // thread to the input thread: Ctx.Pause), and passes
+    elif Ctx.isPaused() then
         callNextHook()
     else
         match wParam.ToInt32() with

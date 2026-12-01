@@ -455,7 +455,7 @@ let ``disabled button still exits released scroll mode without sending input`` (
     Assert.True(noneSent 50)
 
 [<Fact>]
-let ``held remapped buttons release their original target on config change, Pass Mode, inputLost, or exit`` () =
+let ``held remapped buttons release their original target on config change, Pause, inputLost, or exit`` () =
     // 1. Config change while X1 -> Right is held: released at the change (see also "applying the
     //    mapping ends the presses held as remapped")
     reset DataID.None DataID.None
@@ -466,16 +466,16 @@ let ``held remapped buttons release their original target on config change, Pass
     Assert.Equal<(Button * bool) list>([ (Right, false) ], sentButtons 1)
     eq Suppress (up X1 10 10 150)
 
-    // 2. Pass Mode turned on while X1 -> Right is held directly: released at once (the mouse hook
+    // 2. Pause turned on while X1 -> Right is held directly: released at once (the mouse hook
     //    is removed while paused, it does not see the X1 up)
     reset DataID.None DataID.None
     setRemap true [ 3, Remap.Target.Button 1 ]
     eq Suppress (down X1 10 10 100)
     eq Pass (receive (sentInputs 1).Head)
-    setPassMode true
+    setPaused true
     Assert.Equal<(Button * bool) list>([ (Right, false) ], sentButtons 1)
 
-    // 3. Pass Mode turned on after LR-trigger remapped Down (Left -> Middle) passed: as 2
+    // 3. Pause turned on after LR-trigger remapped Down (Left -> Middle) passed: as 2
     reset DataID.LR DataID.None
     setRemap true [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ]
     eq Suppress (down Left 10 10 100)
@@ -483,7 +483,7 @@ let ``held remapped buttons release their original target on config change, Pass
     let lDown = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Middle, true) ], lDown |> List.choose buttonOfInput)
     eq Pass (receive lDown.Head)
-    setPassMode true
+    setPaused true
     Assert.Equal<(Button * bool) list>([ (Middle, false) ], sentButtons 1)
 
     // 4. releaseRemappedDowns at exit and inputLost
@@ -762,13 +762,13 @@ let ``direct remap does not deliver Up when remapped Down fails SendInput or did
     Assert.Equal<(Button * bool) list>([ (Right, false) ], rUp |> List.choose buttonOfInput)
     eq Suppress (receive rUp.Head)
 
-    // 3. Click completed before Pass Mode still delivers when sender resumes after a Pass Mode physical click
+    // 3. Click completed before Pause still delivers when sender resumes after a Pause physical click
     reset DataID.None DataID.None
     setRemap true [ 3, Remap.Target.Button 1 ]
     holdSender ()
     eq Suppress (down X1 10 10 100)
     eq Suppress (up X1 10 10 120)
-    setPassMode true
+    setPaused true
     eq Pass (down X1 10 10 200)
     eq Pass (up X1 10 10 220)
     releaseSender ()
@@ -827,7 +827,7 @@ let ``the LR trigger's down resent as another button whose up was missed is rele
 
 [<Fact>]
 let ``a resent down dropped by the hook is not released at exit`` () =
-    // Left sent as Right at the timeout, the Left up handled in Pass Mode (dropped as an up whose
+    // Left sent as Right at the timeout, the Left up handled after initState (dropped as an up whose
     // down did not reach the application) before the Right down came back: the hook drops that
     // down. Nothing of it is released afterwards (at exit the hooks are removed first, the up
     // would reach the application alone: a context menu).
@@ -900,8 +900,8 @@ let ``remapping turned off while a remapped down is queued: the physical up does
     eq Pass (up Right 10 10 250)
 
 [<Fact>]
-let ``after Pass Mode, the LR trigger's button held as another button is released and its up passes`` () =
-    // Left sent as Middle (the wait ended by a move): Middle held. Pass Mode turned on releases
+let ``after Pause, the LR trigger's button held as another button is released and its up passes`` () =
+    // Left sent as Middle (the wait ended by a move): Middle held. Pause turned on releases
     // Middle at once (the mouse hook is removed while paused, as at the exit). Turned off with Left
     // still held, then Right pressed (its wait) and Left released: Left is not held as Middle any
     // more (forgotten), nothing more of it is sent
@@ -912,11 +912,11 @@ let ``after Pass Mode, the LR trigger's button held as another button is release
     let held = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Middle, true) ], held |> List.choose buttonOfInput)
     eq Pass (receive held.Head)
-    setPassMode true
+    setPaused true
     let released = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Middle, false) ], released |> List.choose buttonOfInput)
     eq Pass (receive released.Head)
-    setPassMode false
+    setPaused false
     Ctx.ForTests.setNumber DataID.pollTimeout 500
     eq Suppress (down Right 20 10 120)
     up Left 20 10 130 |> ignore
