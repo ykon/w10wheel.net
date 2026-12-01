@@ -3,6 +3,7 @@
 open System
 open System.Diagnostics
 open System.Runtime.InteropServices
+open System.Threading
 
 // The commands (--sendExit, --sendPause, --sendReloadProp, --sendInitState) are sent by another
 // instance of W10Wheel, started with the command, to the one running, as window messages (no hook
@@ -35,6 +36,9 @@ open System.Runtime.InteropServices
 //   returns 1 if it has taken the command, else 0. It does not run it while answering: it runs it
 //   later on its own thread, the commands in the order they are received. The sender exits with 0
 //   if a window has taken it, else 1 (also if none is running: nothing is shown).
+// - EXIT: the sender waits for the processes that have taken it to end (5000 ms at most each,
+//   opened with SYNCHRONIZE before it is sent), so that W10Wheel can be started again right after
+//   (its lock released). 1000 ms if one could not be opened.
 // - The receiver allows the message from the processes of a lower integrity
 //   (ChangeWindowMessageFilterEx, MSGFLT_ALLOW): a command started as a user reaches W10Wheel
 //   running as administrator (UIPI would drop it).
@@ -53,6 +57,9 @@ let private MSGFLT_ALLOW = 1u
 let private SMTO_ABORTIFHUNG = 0x0002u
 let private SMTO_ERRORONEXIT = 0x0020u
 let private SEND_TIMEOUT_MS = 5000u
+let private SYNCHRONIZE = 0x00100000u
+let private EXIT_WAIT_MS = 5000u
+let private EXIT_WAIT_UNOPENED_MS = 1000
 
 // The number of the message (RegisterWindowMessage): 0 if it could not be registered
 let private messageId = lazy (WinAPI.RegisterWindowMessage(MESSAGE_NAME))
@@ -66,8 +73,17 @@ let private getBoolBit msg =
 let private getFlag msg =
     msg &&& 0x0FFFFFFF
 
-// To each W10Wheel running (see the protocol above): true if one has taken it
-let private sendMessage (msg: int): bool =
+// The process of a window, to wait for it (EXIT): 0 if it could not be opened
+let private openProcessOf (hwnd: nativeint): nativeint =
+    let mutable pid = 0u
+    if WinAPI.GetWindowThreadProcessId(hwnd, &pid) = 0u then
+        IntPtr.Zero
+    else
+        WinAPI.OpenProcess(SYNCHRONIZE, false, pid)
+
+// To each W10Wheel running (see the protocol above): true if one has taken it. waitExit (EXIT):
+// then waits for the processes that have taken it to end.
+let private sendMessage (msg: int) (waitExit: bool): bool =
     let id = messageId.Value
     if id = 0u then
         Debug.WriteLine("RegisterWindowMessage: " + WinError.getLastErrorMessage())
@@ -79,19 +95,30 @@ let private sendMessage (msg: int): bool =
             match WinAPI.FindWindowEx(HWND_MESSAGE, after, CLASS_NAME, null) with
             | hwnd when hwnd = IntPtr.Zero -> List.rev found
             | hwnd -> find hwnd (hwnd :: found)
+        // Whether it has taken it, and its process (opened before: not another one given its ID
+        // after it has ended)
         let send (hwnd: nativeint) =
+            let proc = if waitExit then openProcessOf hwnd else IntPtr.Zero
             let mutable result = IntPtr.Zero
             let sent =
                 WinAPI.SendMessageTimeout(hwnd, id, nativeint msg, IntPtr.Zero,
                                           SMTO_ABORTIFHUNG ||| SMTO_ERRORONEXIT, SEND_TIMEOUT_MS, &result) <> IntPtr.Zero
             Debug.WriteLine(sprintf "SendMessageTimeout: %b, %d" sent result)
-            sent && result = nativeint 1
+            (sent && result = nativeint 1), proc
         // Sent to each, also after one has taken it
-        find IntPtr.Zero [] |> List.map send |> List.contains true
+        let results = find IntPtr.Zero [] |> List.map send
+        for taken, proc in results do
+            if proc <> IntPtr.Zero then
+                if taken && WinAPI.WaitForSingleObject(proc, EXIT_WAIT_MS) <> 0u then
+                    Debug.WriteLine("W10Message: not ended in time")
+                WinAPI.CloseHandle(proc) |> ignore
+        if waitExit && results |> List.exists (fun (taken, proc) -> taken && proc = IntPtr.Zero) then
+            Thread.Sleep(EXIT_WAIT_UNOPENED_MS)
+        results |> List.exists fst
 
 let sendExit () =
     Debug.WriteLine("send W10_MESSAGE_EXIT")
-    sendMessage W10_MESSAGE_EXIT
+    sendMessage W10_MESSAGE_EXIT true
 
 let private recvExit () =
     Debug.WriteLine("recv W10_MESSAGE_EXIT")
@@ -100,7 +127,7 @@ let private recvExit () =
 let sendPause b =
     Debug.WriteLine("send W10_MESSAGE_PAUSE")
     let msg = setBoolBit W10_MESSAGE_PAUSE b
-    sendMessage msg
+    sendMessage msg false
 
 let private recvPause msg =
     Debug.WriteLine("recv W10_MESSAGE_PAUSE")
@@ -108,7 +135,7 @@ let private recvPause msg =
 
 let sendReloadProp () =
     Debug.WriteLine("send W10_MESSAGE_RELOAD_PROP")
-    sendMessage W10_MESSAGE_RELOAD_PROP
+    sendMessage W10_MESSAGE_RELOAD_PROP false
 
 let private recvReloadProp () =
     Debug.WriteLine("recv W10_MESSAGE_RELOAD_PROP")
@@ -116,7 +143,7 @@ let private recvReloadProp () =
 
 let sendInitState () =
     Debug.WriteLine("send W10_MESSAGE_INIT_STATE")
-    sendMessage W10_MESSAGE_INIT_STATE
+    sendMessage W10_MESSAGE_INIT_STATE false
 
 let private recvInitState () =
     Debug.WriteLine("recv W10_MESSAGE_INIT_STATE")
