@@ -704,23 +704,29 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let mutable typed = ""
         let mutable typedAt = DateTime.MinValue
         lb.KeyPress.Add(fun e ->
-            if not (Char.IsControl(e.KeyChar)) && not (Control.ModifierKeys.HasFlag(Keys.Control)) then
+            let now = DateTime.UtcNow
+            let searching = typed <> "" && (now - typedAt).TotalMilliseconds <= 1000.0
+            // Space selects (the caret's item, e.g. after Ctrl+arrow keys), as the list box does,
+            // unless in a search (a name with a space)
+            if not (Char.IsControl(e.KeyChar)) && not (Control.ModifierKeys.HasFlag(Keys.Control))
+               && (e.KeyChar <> ' ' || searching) then
                 e.Handled <- true
-                let now = DateTime.UtcNow
                 let key = string e.KeyChar
-                typed <- if (now - typedAt).TotalMilliseconds > 1000.0 then key else typed + key
+                typed <- if searching then typed + key else key
                 typedAt <- now
-                // The same key repeated: its next item, as with a single key
-                let repeated = typed.Length > 1 && typed |> Seq.forall (fun c -> c = e.KeyChar)
+                // The same key repeated (in any case, as searched): its next item, as with a single key
+                let isKey (c: char) = String.Equals(string c, key, StringComparison.CurrentCultureIgnoreCase)
+                let repeated = typed.Length > 1 && typed |> Seq.forall isKey
                 let prefix = if repeated then key else typed
                 let count = described.Length
                 if count > 0 then
                     // The caret (LB_GETCARETINDEX, 0x19F): the item with the focus rectangle
                     let caret = if lb.IsHandleCreated then int (WinAPI.SendMessage(lb.Handle, 0x19Fu, IntPtr.Zero, IntPtr.Zero)) else 0
                     let current = if caret >= 0 && caret < count then caret else 0
-                    // From the next item for a new search of one key, else from the current one
+                    // From the next item for a new search of one key if the caret's is selected, else
+                    // from the caret's (e.g. the list just focused with none selected)
                     let search (prefix: string) =
-                        let start = if prefix.Length = 1 then current + 1 else current
+                        let start = if prefix.Length = 1 && lb.GetSelected(current) then current + 1 else current
                         Seq.init count (fun k -> (start + k) % count)
                         |> Seq.tryFind (fun i -> (fst described.[i]).StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
                     let found =
