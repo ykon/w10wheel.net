@@ -703,6 +703,16 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         // not its name looked up later)
         let mutable typed = ""
         let mutable typedAt = DateTime.MinValue
+        // The search ends when the caret is moved otherwise (the arrow keys, Home..., a click) or
+        // the list loses the focus: e.g. Space then selects the caret's item, not a search with a space
+        let endSearch () = typed <- ""
+        lb.KeyDown.Add(fun e ->
+            match e.KeyCode with
+            | Keys.Up | Keys.Down | Keys.Left | Keys.Right | Keys.PageUp | Keys.PageDown | Keys.Home | Keys.End
+            | Keys.Delete -> endSearch ()
+            | _ -> ())
+        lb.MouseDown.Add(fun _ -> endSearch ())
+        lb.LostFocus.Add(fun _ -> endSearch ())
         lb.KeyPress.Add(fun e ->
             let now = DateTime.UtcNow
             let searching = typed <> "" && (now - typedAt).TotalMilliseconds <= 1000.0
