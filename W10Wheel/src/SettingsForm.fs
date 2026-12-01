@@ -445,9 +445,10 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // text of each Add button and its ask: the items to add (e.g. chosen in a file dialog), none if
     // canceled; they are selected once added. Remove (or the Delete key) removes the selected
     // items. describe: an item as it is shown, and whether it is found (else it is gray after a
-    // warning icon, e.g. an uninstalled program), looked up when the items change. missingNote: a
-    // warning under the list while some are not found, their number in it ({0}). A long item
-    // scrolls horizontally: the list keeps its width.
+    // warning icon, e.g. an uninstalled program), looked up when the items change, and again when
+    // the list is shown (its page, or the dialog shown again: a program may have been uninstalled
+    // meanwhile). missingNote: a warning under the list while some are not found, their number in
+    // it ({0}). A long item scrolls horizontally: the list keeps its width.
     member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
                       removeText: string, describe: string -> string * bool, missingNote: string,
                       ?tip: string, ?key: string) =
@@ -578,10 +579,29 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addRow [lb :> Control, 3]
         addRow [buttons :> Control, 3]
         // After the list's binding: refreshed after its items
-        addNote (fun () ->
+        let missingRow, missingStatus = noteRow (fun () ->
             let missing = described |> Array.filter (snd >> not) |> Array.length
             if missing = 0 then None
             else Some(NoteKind.Warning, String.Format(conv missingNote, missing))) false
+        register missingStatus
+        addRow [missingRow, 3]
+
+        // The items looked up again when the list is shown, the selection kept
+        let describeAgain () =
+            if shown.Length > 0 && (shown |> Array.map describe) <> described then
+                let selected = lb.SelectedIndices |> Seq.cast<int> |> Array.ofSeq
+                show shown
+                for i in selected do if i < lb.Items.Count then lb.SetSelected(i, true)
+                missingStatus.refresh ()
+        lb.VisibleChanged.Add(fun _ -> if lb.Visible then describeAgain ())
+        // The dialog shown again (hidden, its pages raise no VisibleChanged): once, the handle may be
+        // created again
+        let mutable formHooked = false
+        lb.HandleCreated.Add(fun _ ->
+            let form = lb.FindForm()
+            if not formHooked && not (isNull form) then
+                formHooked <- true
+                form.VisibleChanged.Add(fun _ -> if form.Visible then describeAgain ()))
 
     // A group of its own (one panel): the other radio buttons of the page are not unchecked.
     // enabled: as AddCheck.
