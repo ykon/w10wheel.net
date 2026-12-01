@@ -131,6 +131,8 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
 // their entries (Apps), none if canceled. A window by its icon, its title and its program (an app's
 // name, or the file name of the .exe; the entry in its tooltip); several can be chosen (as the file
 // dialog does). Listed again by Refresh, e.g. after the window of a program not listed is opened.
+// The windows and the icons are looked up on a thread of their own (STA, for the shell), not to
+// stop the dialog: listed once found (Refresh disabled meanwhile).
 let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
                (listWindows: unit -> Apps.OpenWindow list): string[] =
     use f = new Form(Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
@@ -183,13 +185,15 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     f.Disposed.Add(fun _ -> images.Dispose())
     list.SmallImageList <- images
 
-    let fill () =
+    // The windows found, and the icons of the entries that had none
+    let fill (windows: Apps.OpenWindow list) (icons: (string * Bitmap) list) =
+        for (entry, icon) in icons do
+            if not (images.Images.ContainsKey(entry)) then images.Images.Add(entry, icon)
+            icon.Dispose()
         list.BeginUpdate()
         try
             list.Items.Clear()
-            for w in listWindows () do
-                if not (images.Images.ContainsKey(w.entry)) then
-                    Apps.entryIcon w.entry |> Option.iter (fun icon -> images.Images.Add(w.entry, icon); icon.Dispose())
+            for w in windows do
                 let item = ListViewItem(w.title, w.entry, Tag = w.entry, ToolTipText = w.entry)
                 item.SubItems.Add(w.program) |> ignore
                 list.Items.Add(item) |> ignore
@@ -204,10 +208,39 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
             list.EndUpdate()
         ok.Enabled <- list.SelectedItems.Count > 0
 
+    // The last listing started: an earlier one is dropped
+    let mutable listing = 0
+    let load () =
+        listing <- listing + 1
+        let id = listing
+        refresh.Enabled <- false
+        let known = Collections.Generic.HashSet<string>(images.Images.Keys |> Seq.cast<string>)
+        let find () =
+            let windows = try listWindows () with e -> Diagnostics.Debug.WriteLine("listWindows: " + e.Message); []
+            let icons =
+                windows |> List.map (fun w -> w.entry) |> List.distinct |> List.filter (known.Contains >> not)
+                |> List.choose (fun entry -> (try Apps.entryIcon entry with _ -> None) |> Option.map (fun icon -> entry, icon))
+            windows, icons
+        let found (windows, icons: (string * Bitmap) list) =
+            if id = listing && not f.IsDisposed then
+                fill windows icons
+                refresh.Enabled <- true
+            else
+                for (_, icon) in icons do icon.Dispose()
+        let ui = Threading.SynchronizationContext.Current
+        if isNull ui then
+            found (find ())
+        else
+            let t = Threading.Thread((fun () ->
+                let result = find ()
+                ui.Post((fun _ -> found result), null)), IsBackground = true, Name = "List windows")
+            t.SetApartmentState(Threading.ApartmentState.STA)
+            t.Start()
+
     list.SelectedIndexChanged.Add(fun _ -> ok.Enabled <- list.SelectedItems.Count > 0)
     list.ItemActivate.Add(fun _ -> if list.SelectedItems.Count > 0 then f.DialogResult <- DialogResult.OK)
-    refresh.Click.Add(fun _ -> fill (); list.Focus() |> ignore)
-    f.Load.Add(fun _ -> fill ())
+    refresh.Click.Add(fun _ -> load (); list.Focus() |> ignore)
+    f.Load.Add(fun _ -> load ())
 
     if f.ShowDialog(owner) = DialogResult.OK then
         list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Tag :?> string) |> Seq.distinct |> Array.ofSeq
