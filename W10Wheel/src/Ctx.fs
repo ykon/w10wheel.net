@@ -141,9 +141,9 @@ let mutable private onPauseOn: unit -> unit = (fun () -> ())
 // Set after reinstallHooks: the hooks follow Pause, as it is now (see onPauseSet below)
 let mutable private onPauseSet: bool -> unit = (fun _ -> ())
 
-// Set after reinstallHooks: the mouse hook installed for the end of a pause, false if it could not
-// be (see resumeMouseHook below)
-let mutable private resumeMouseHook: unit -> bool = (fun () -> true)
+// Set after reinstallHooks: the mouse hook installed for the end of a pause, the error if it could
+// not be (see resumeMouseHook below)
+let mutable private resumeMouseHook: unit -> string option = (fun () -> None)
 
 // Incremented whenever Pause is turned on, and when the state is initialized (initState): the
 // physical ups pass W10Wheel since. Recorded when inputs are queued: the sender (on its own thread)
@@ -176,9 +176,12 @@ type private Pause() =
     static member Mode
         with get() = mode
         and set b =
-            if not b && not (resumeMouseHook ()) then
+            match (if b then None else resumeMouseHook ()) with
+            | Some err ->
+                // Before the message box: the menu shows the pause meanwhile
                 pauseMenuItem.Checked <- mode
-            else
+                Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed mouse hook install") err) (convLang "Error")
+            | None ->
                 Pause.SetModeCore b
                 changeNotifyIcon mode
                 pauseMenuItem.Checked <- mode
@@ -1396,28 +1399,22 @@ let private RESUME_HOOK_RETRY_MS = 100
 // (up to RESUME_HOOK_TRIES times), as a new one at startup: it sees no button held from before (the
 // buttons' records were forgotten when the pause started, see onPauseOn), their ups pass. Not
 // paused, the one installed is replaced (reinstallMouseHook: the way to be first in the chain again
-// by hand). false if it could not be installed: the pause goes on, the error shown. Not after the
-// hooks have been removed for the exit (nothing installed then, true).
+// by hand). The error if it could not be installed: the pause goes on (Pause.Mode shows it). Not
+// after the hooks have been removed for the exit (nothing installed then, None).
 resumeMouseHook <- (fun () ->
-    let err =
-        InputThread.invoke (fun () ->
-            if WinHook.isMouseHooked () then
-                reinstallMouseHook ()
-                None
-            else
-                let rec install n =
-                    match WinHook.setMouseHook () with
-                    | Some err when n > 1 ->
-                        Debug.WriteLine("resumeMouseHook: " + err)
-                        Thread.Sleep(RESUME_HOOK_RETRY_MS)
-                        install (n - 1)
-                    | res -> res
-                install RESUME_HOOK_TRIES)
-    match err with
-    | Some e ->
-        Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed mouse hook install") e) (convLang "Error")
-        false
-    | None -> true)
+    InputThread.invoke (fun () ->
+        if WinHook.isMouseHooked () then
+            reinstallMouseHook ()
+            None
+        else
+            let rec install n =
+                match WinHook.setMouseHook () with
+                | Some err when n > 1 ->
+                    Debug.WriteLine("resumeMouseHook: " + err)
+                    Thread.Sleep(RESUME_HOOK_RETRY_MS)
+                    install (n - 1)
+                | res -> res
+            install RESUME_HOOK_TRIES))
 
 // Turned on: the mouse hook removed after the state has been reset (Pause.SetModeCore), with the
 // keyboard hook. Turned off: the mouse hook has been installed again before (resumeMouseHook), the
