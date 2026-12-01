@@ -614,7 +614,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let waiting = Collections.Generic.Queue<string>()
         let mutable running = 0
         let rec startLookups (ui: Threading.SynchronizationContext) =
-            while running < MAX_LOOKUPS && waiting.Count > 0 do
+            // None once the list is disposed (with the dialog)
+            while running < MAX_LOOKUPS && waiting.Count > 0 && not lb.IsDisposed do
                 let item = waiting.Dequeue()
                 // Removed meanwhile: not looked up
                 if not (Array.contains item shown) then
@@ -704,7 +705,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             let form = lb.FindForm()
             if not formHooked && not (isNull form) then
                 formHooked <- true
-                form.VisibleChanged.Add(fun _ -> if form.Visible then describeAgain ()))
+                // Only if the list is shown (its page): else when its page is shown (VisibleChanged above)
+                form.VisibleChanged.Add(fun _ -> if form.Visible && lb.Visible then describeAgain ()))
 
     // A group of its own (one panel): the other radio buttons of the page are not unchecked.
     // enabled: as AddCheck.
