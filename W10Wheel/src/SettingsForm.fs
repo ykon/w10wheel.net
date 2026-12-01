@@ -696,6 +696,39 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addRow [lb :> Control, 3]
         addRow [buttons :> Control, 3]
 
+        // A key typed selects the next item whose shown text starts with the keys typed (within a
+        // second: a prefix; the same key again: the next one), as the list box does, but with the
+        // texts shown now: it would search those its items had when added (e.g. the AUMID of an app,
+        // not its name looked up later)
+        let mutable typed = ""
+        let mutable typedAt = DateTime.MinValue
+        lb.KeyPress.Add(fun e ->
+            if not (Char.IsControl(e.KeyChar)) && not (Control.ModifierKeys.HasFlag(Keys.Control)) then
+                e.Handled <- true
+                let now = DateTime.UtcNow
+                let key = string e.KeyChar
+                typed <- if (now - typedAt).TotalMilliseconds > 1000.0 then key else typed + key
+                typedAt <- now
+                // The same key repeated: its next item, as with a single key
+                let repeated = typed.Length > 1 && typed |> Seq.forall (fun c -> c = e.KeyChar)
+                let prefix = if repeated then key else typed
+                let count = described.Length
+                if count > 0 then
+                    // The caret (LB_GETCARETINDEX, 0x19F): the item with the focus rectangle
+                    let caret = if lb.IsHandleCreated then int (WinAPI.SendMessage(lb.Handle, 0x19Fu, IntPtr.Zero, IntPtr.Zero)) else 0
+                    let current = if caret >= 0 && caret < count then caret else 0
+                    // From the next item for a new search of one key, else from the current one
+                    let start = if prefix.Length = 1 then current + 1 else current
+                    let found =
+                        Seq.init count (fun k -> (start + k) % count)
+                        |> Seq.tryFind (fun i -> (fst described.[i]).StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
+                    found |> Option.iter (fun i ->
+                        lb.ClearSelected()
+                        lb.SetSelected(i, true)
+                        if lb.IsHandleCreated then
+                            WinAPI.SendMessage(lb.Handle, 0x19Cu, nativeint i, IntPtr.Zero) |> ignore
+                            WinAPI.SendMessage(lb.Handle, 0x19Eu, nativeint i, IntPtr.Zero) |> ignore))
+
         // The items looked up again when the list is shown
         let describeAgain () = describeLater ()
         lb.VisibleChanged.Add(fun _ -> if lb.Visible then describeAgain ())

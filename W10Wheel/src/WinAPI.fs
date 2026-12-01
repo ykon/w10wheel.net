@@ -421,6 +421,11 @@ extern nativeint SHGetFileInfoPath(string pszPath, uint32 dwFileAttributes, SHFI
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool DestroyIcon(nativeint hIcon)
 
+// The caret and the anchor (of a Shift selection) of a list box (SettingsPage.AddList):
+// LB_GETCARETINDEX (0x19F), LB_SETCARETINDEX (0x19E), LB_SETANCHORINDEX (0x19C)
+[<DllImport("user32.dll")>]
+extern nativeint SendMessage(nativeint hWnd, uint32 msg, nativeint wParam, nativeint lParam)
+
 // The file of new properties (Properties.NewFile)
 let GENERIC_WRITE = 0x40000000u
 let DELETE = 0x00010000u
