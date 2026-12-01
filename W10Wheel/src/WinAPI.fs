@@ -494,3 +494,48 @@ extern [<MarshalAs(UnmanagedType.Bool)>] bool PostThreadMessage(uint32 idThread,
 // WAIT_OBJECT_0 (0) if the object was signaled.
 [<DllImport("kernel32.dll")>]
 extern uint32 WaitForSingleObject(nativeint hHandle, uint32 dwMilliseconds)
+
+// The window of the commands (W10Message): a window class of its own, its name fixed (WinForms adds
+// its own prefix to a class name, NativeWindow cannot make it)
+type WndProc = delegate of nativeint * uint32 * nativeint * nativeint -> nativeint
+
+// https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-wndclassexw
+[<Struct; StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)>]
+type WNDCLASSEX =
+    val mutable cbSize: uint32
+    val mutable style: uint32
+    val mutable lpfnWndProc: WndProc
+    val mutable cbClsExtra: int32
+    val mutable cbWndExtra: int32
+    val mutable hInstance: nativeint
+    val mutable hIcon: nativeint
+    val mutable hCursor: nativeint
+    val mutable hbrBackground: nativeint
+    val mutable lpszMenuName: string
+    val mutable lpszClassName: string
+    val mutable hIconSm: nativeint
+
+// 0 if it failed
+[<DllImport("user32.dll", EntryPoint = "RegisterClassExW", SetLastError = true, CharSet = CharSet.Unicode)>]
+extern uint16 RegisterClassEx(WNDCLASSEX& lpwcx)
+
+[<DllImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true, CharSet = CharSet.Unicode)>]
+extern nativeint CreateWindowEx(uint32 dwExStyle, string lpClassName, string lpWindowName, uint32 dwStyle, int32 x, int32 y, int32 nWidth, int32 nHeight, nativeint hWndParent, nativeint hMenu, nativeint hInstance, nativeint lpParam)
+
+[<DllImport("user32.dll", SetLastError = true)>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool DestroyWindow(nativeint hWnd)
+
+[<DllImport("user32.dll", EntryPoint = "DefWindowProcW")>]
+extern nativeint DefWindowProc(nativeint hWnd, uint32 msg, nativeint wParam, nativeint lParam)
+
+// 0 if it failed
+[<DllImport("user32.dll", EntryPoint = "RegisterWindowMessageW", SetLastError = true, CharSet = CharSet.Unicode)>]
+extern uint32 RegisterWindowMessage(string lpString)
+
+// MSGFLT_ALLOW (1): the message from processes of a lower integrity too (UIPI)
+[<DllImport("user32.dll", SetLastError = true)>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool ChangeWindowMessageFilterEx(nativeint hwnd, uint32 message, uint32 action, nativeint pChangeFilterStruct)
+
+// 0 if it failed or timed out
+[<DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)>]
+extern nativeint SendMessageTimeout(nativeint hWnd, uint32 Msg, nativeint wParam, nativeint lParam, uint32 fuFlags, uint32 uTimeout, nativeint& lpdwResult)

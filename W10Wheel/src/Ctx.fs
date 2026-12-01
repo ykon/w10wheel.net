@@ -482,8 +482,8 @@ type private Scroll() =
 
     // Pass Mode bypasses the event handlers, so scroll mode could not be left while it is on.
     // Turning it on leaves scroll mode and refuses Starts until it is turned off. It is switched by
-    // the UI thread only (the tray menu and icon, and --sendPassMode, which the mouse hook posts to
-    // it: see W10Message.afterHook), on the input thread (Pass.SetModeCore). Scroll mode is left if
+    // the UI thread only (the tray menu and icon, and --sendPassMode, which the window of the
+    // commands posts to it: see W10Message.later), on the input thread (Pass.SetModeCore). Scroll mode is left if
     // this call turned it on (turnedOn): the handlers' state has been reset (onPassModeOn), the
     // trigger could not end it.
     static member SetPassMode (turnedOn: bool) =
@@ -1042,7 +1042,7 @@ let mutable private storedSettings = Properties.Properties()
 // while paused (Pass Mode): nothing of the keyboard is seen then (the up of a key held when the pause
 // starts passes alone; the trigger key held when it ends passes until its up, keyboardHookInstalled,
 // the other keys pass anyway). Installed again when the pause ends
-// (reinstallHooks). The mouse hook stays: it receives the commands (W10Message), and passes all.
+// (reinstallHooks). The mouse hook stays, and passes all.
 // From the UI thread: the hook installed and the handler of the keys told on the input thread (the
 // hook is called on the thread that installs it), the failure shown here.
 let private setKeyboardHookOf (b: bool) =

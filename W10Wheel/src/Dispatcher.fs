@@ -9,19 +9,6 @@ open WinAPI.Message
 type HookInfo = WinAPI.MSLLHOOKSTRUCT
 type KHookInfo = WinAPI.KBDLLHOOKSTRUCT
 
-let private procCommand (info: HookInfo): bool =
-    if (info.mouseData >>> 16) <> 1u then
-        false
-    else
-        Debug.WriteLine("receive (mouseData >>> 16) = 1")
-        // Commands are sent with 32-bit values: anything larger is a normal wheel event
-        // (ToUInt32() would throw on it)
-        let extra = info.dwExtraInfo.ToUInt64()
-        if extra > 0xFFFFFFFFUL then
-            false
-        else
-            W10Message.procMessage (int (uint32 extra))
-
 // The button (0: left, 1: right, 2: middle, 3: X1, 4: X2) and whether it is a down, for the
 // checks of Windows (dropResent, dropLoneUp)
 let private buttonOf (msg: int) (info: HookInfo): (int * bool) option =
@@ -38,10 +25,7 @@ let private buttonOf (msg: int) (info: HookInfo): (int * bool) option =
 
 let private procMouseEvent (wParam: nativeint) (info: HookInfo) (callNextHook: unit -> nativeint): nativeint =
     if Ctx.isPassMode() then
-        if wParam.ToInt32() = WM_MOUSEHWHEEL && procCommand info then
-            IntPtr(1)
-        else
-            callNextHook()
+        callNextHook()
     else
         match wParam.ToInt32() with
         | WM_MOUSEMOVE -> EventHandler.move info
@@ -53,9 +37,6 @@ let private procMouseEvent (wParam: nativeint) (info: HookInfo) (callNextHook: u
         | WM_MBUTTONUP -> EventHandler.middleUp info
         | WM_XBUTTONDOWN -> EventHandler.xDown info
         | WM_XBUTTONUP -> EventHandler.xUp info
-        | WM_MOUSEWHEEL -> callNextHook()
-        | WM_MOUSEHWHEEL ->
-            if procCommand info then IntPtr(1) else callNextHook()
         | _ -> callNextHook()
 
 let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =

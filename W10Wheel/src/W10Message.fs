@@ -2,10 +2,39 @@
 
 open System
 open System.Diagnostics
-open System.Threading
-open System.Windows.Forms
+open System.Runtime.InteropServices
 
-open WinAPI.Event
+// The commands (--sendExit, --sendPassMode, --sendReloadProp, --sendInitState) are sent by another
+// instance of W10Wheel, started with the command, to the one running, as window messages (no hook
+// is needed to receive them: the mouse hook is removed while paused). The protocol is shared by
+// W10Wheel.NET, W10Wheel (Java) and W10Wheel.rs, so that the command of any of them reaches any of
+// them running: keep it the same in all three.
+//
+// Protocol (version 1):
+// - The window: a message-only window (its parent HWND_MESSAGE) of the class "W10Wheel.Command",
+//   the same in all three. Made by the running instance once it is ready (its hooks and tray icon
+//   made, before its message loop), and destroyed first at its exit (when its message loop ends).
+// - The sender finds every such window with FindWindowEx(HWND_MESSAGE, after, "W10Wheel.Command",
+//   NULL), after = the window found before (NULL first): FindWindow does not find message-only
+//   windows. Only those of its own session (desktop). It sends the command to each (e.g. two
+//   implementations running at once).
+// - The message: RegisterWindowMessage("W10Wheel.Command"), the same number in all the processes
+//   of the session. Not a WM_APP number (those are each program's own), and a window of another
+//   program with the same class name does not take it for a command (it returns 0).
+// - wParam: the command, as the values of the commands of before (sent as a wheel event to the
+//   mouse hook, W10Wheel 2.12 and before):
+//     EXIT        0x0FC8C5BC
+//     PASSMODE    0x0FC8C5BD (off), 0x1FC8C5BD (on: 0x10000000 set; any of the top 4 bits read)
+//     RELOAD_PROP 0x0FC8C5BE
+//     INIT_STATE  0x0FC8C5BF
+//   lParam: 0 (reserved: a message with another lParam, or another wParam, is refused).
+// - Sent with SendMessageTimeout (SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 5000 ms). The receiver
+//   returns 1 if it has taken the command, else 0. It does not run it while answering: it runs it
+//   later on its own thread, the commands in the order they are received. The sender exits with 0
+//   if a window has taken it, else 1 (also if none is running: nothing is shown).
+// - The receiver allows the message from the processes of a lower integrity
+//   (ChangeWindowMessageFilterEx, MSGFLT_ALLOW): a command started as a user reaches W10Wheel
+//   running as administrator (UIPI would drop it).
 
 let private W10_MESSAGE_BASE = 264816059 &&& 0x0FFFFFFF
 let W10_MESSAGE_EXIT = W10_MESSAGE_BASE + 1
@@ -13,20 +42,17 @@ let W10_MESSAGE_PASSMODE = W10_MESSAGE_BASE + 2
 let W10_MESSAGE_RELOAD_PROP = W10_MESSAGE_BASE + 3
 let W10_MESSAGE_INIT_STATE = W10_MESSAGE_BASE + 4
 
-// false if SendInput failed
-let private sendMessage (msg: int): bool =
-    let pt = WinAPI.POINT(Cursor.Position.X, Cursor.Position.Y)
-    let res = Windows.sendInputDirect pt 1 MOUSEEVENTF_HWHEEL 0u (uint32 msg)
-    Debug.WriteLine(sprintf "SendInput: %d" res)
-    res = 1u
+let private CLASS_NAME = "W10Wheel.Command"
+let private MESSAGE_NAME = "W10Wheel.Command"
 
-let sendExit () =
-    Debug.WriteLine("send W10_MESSAGE_EXIT")
-    sendMessage W10_MESSAGE_EXIT
+let private HWND_MESSAGE = nativeint -3
+let private MSGFLT_ALLOW = 1u
+let private SMTO_ABORTIFHUNG = 0x0002u
+let private SMTO_ERRORONEXIT = 0x0020u
+let private SEND_TIMEOUT_MS = 5000u
 
-let private recvExit () =
-    Debug.WriteLine("recv W10_MESSAGE_EXIT")
-    Ctx.exitAction()
+// The number of the message (RegisterWindowMessage): 0 if it could not be registered
+let private messageId = lazy (WinAPI.RegisterWindowMessage(MESSAGE_NAME))
 
 let private setBoolBit msg b =
     msg ||| if b then 0x10000000 else 0x00000000
@@ -36,6 +62,34 @@ let private getBoolBit msg =
 
 let private getFlag msg =
     msg &&& 0x0FFFFFFF
+
+// To each W10Wheel running (see the protocol above): true if one has taken it
+let private sendMessage (msg: int): bool =
+    let id = messageId.Value
+    if id = 0u then
+        Debug.WriteLine("RegisterWindowMessage: " + WinError.getLastErrorMessage())
+        false
+    else
+        let rec loop (after: nativeint) (taken: bool) =
+            let hwnd = WinAPI.FindWindowEx(HWND_MESSAGE, after, CLASS_NAME, null)
+            if hwnd = IntPtr.Zero then
+                taken
+            else
+                let mutable result = IntPtr.Zero
+                let sent =
+                    WinAPI.SendMessageTimeout(hwnd, id, nativeint msg, IntPtr.Zero,
+                                              SMTO_ABORTIFHUNG ||| SMTO_ERRORONEXIT, SEND_TIMEOUT_MS, &result) <> IntPtr.Zero
+                Debug.WriteLine(sprintf "SendMessageTimeout: %b, %d" sent result)
+                loop hwnd (taken || (sent && result = nativeint 1))
+        loop IntPtr.Zero false
+
+let sendExit () =
+    Debug.WriteLine("send W10_MESSAGE_EXIT")
+    sendMessage W10_MESSAGE_EXIT
+
+let private recvExit () =
+    Debug.WriteLine("recv W10_MESSAGE_EXIT")
+    Ctx.exitAction()
 
 let sendPassMode b =
     Debug.WriteLine("send W10_MESSAGE_PASSMODE")
@@ -62,13 +116,25 @@ let private recvInitState () =
     Debug.WriteLine("recv W10_MESSAGE_INIT_STATE")
     Ctx.initState ()
 
-// Run after the mouse hook has returned, on the UI thread (the hook runs on the input thread): a
-// hook must return quickly, or Windows removes it (W10Wheel would stop working, saying nothing).
-// A load reads the file and installs the keyboard hook again (an error shown in a message box if
-// it fails), and the exit closes the settings dialog. Posted to its message loop (InputThread.
-// postUI): not run if it has ended (W10Wheel is exiting). An exception is written to the debug
-// output, as the hook did (Dispatcher.mouseProc), not shown as unhandled.
-let private afterHook (f: unit -> unit) =
+// The command of a message (wParam, lParam), None if it is not one
+let private commandOf (wParam: nativeint) (lParam: nativeint): (unit -> unit) option =
+    let w = int64 wParam
+    if lParam <> IntPtr.Zero || w < 0L || w > 0xFFFFFFFFL then
+        None
+    else
+        let msg = int (uint32 w)
+        match getFlag msg with
+        | n when n = W10_MESSAGE_EXIT -> Some recvExit
+        | n when n = W10_MESSAGE_PASSMODE -> Some (fun () -> recvPassMode msg)
+        | n when n = W10_MESSAGE_RELOAD_PROP -> Some recvReloadProp
+        | n when n = W10_MESSAGE_INIT_STATE -> Some recvInitState
+        | _ -> None
+
+// Run after the message has been answered, on the UI thread (posted to its message loop:
+// InputThread.postUI), in the order received: the sender waits for the answer (a load shows an
+// error in a message box if it fails, and the exit ends the message loop). Not run if the loop has
+// ended (W10Wheel is exiting). An exception is written to the debug output, not shown as unhandled.
+let private later (f: unit -> unit) =
     let run () =
         try
             f ()
@@ -76,17 +142,55 @@ let private afterHook (f: unit -> unit) =
             Debug.WriteLine("command: " + e.ToString())
     InputThread.postUI run
 
-// Called by the mouse hook (Dispatcher.procCommand): true if msg is a command (its event is not
-// passed). All run after the hook, in the order they have been received (e.g. --sendPassMode
-// after --sendReloadProp sent just before).
-let procMessage msg =
-    match getFlag(msg) with
-    | n when n = W10_MESSAGE_EXIT ->
-        afterHook recvExit; true
-    | n when n = W10_MESSAGE_PASSMODE ->
-        afterHook (fun () -> recvPassMode msg); true
-    | n when n = W10_MESSAGE_RELOAD_PROP ->
-        afterHook recvReloadProp; true
-    | n when n = W10_MESSAGE_INIT_STATE ->
-        afterHook recvInitState; true
-    | _ -> false
+// On the UI thread (the window is made there). An exception must not leave it (a callback of
+// Windows): the message is refused then.
+let private wndProc (hwnd: nativeint) (msg: uint32) (wParam: nativeint) (lParam: nativeint): nativeint =
+    if msg <> 0u && msg = messageId.Value then
+        try
+            match commandOf wParam lParam with
+            | Some f ->
+                later f
+                nativeint 1
+            | None ->
+                Debug.WriteLine(sprintf "W10Message: refused: %d, %d" wParam lParam)
+                IntPtr.Zero
+        with e ->
+            Debug.WriteLine("W10Message: " + e.ToString())
+            IntPtr.Zero
+    else
+        WinAPI.DefWindowProc(hwnd, msg, wParam, lParam)
+
+// Kept for the life of the process: Windows calls it
+let private wndProcDelegate = WinAPI.WndProc(fun h m w l -> wndProc h m w l)
+
+let mutable private window = IntPtr.Zero
+
+// Makes the window of the commands (see the protocol), on the UI thread, once W10Wheel is ready
+// (Program.main). None if made, else the error (W10Wheel runs without the commands then).
+let createWindow (): string option =
+    let hInstance = WinAPI.GetModuleHandle(null)
+    let mutable wc = WinAPI.WNDCLASSEX()
+    wc.cbSize <- uint32 (Marshal.SizeOf<WinAPI.WNDCLASSEX>())
+    wc.lpfnWndProc <- wndProcDelegate
+    wc.hInstance <- hInstance
+    wc.lpszClassName <- CLASS_NAME
+    if messageId.Value = 0u then
+        Some("RegisterWindowMessage: " + WinError.getLastErrorMessage())
+    elif WinAPI.RegisterClassEx(&wc) = 0us then
+        Some("RegisterClassEx: " + WinError.getLastErrorMessage())
+    else
+        let hwnd = WinAPI.CreateWindowEx(0u, CLASS_NAME, null, 0u, 0, 0, 0, 0, HWND_MESSAGE, IntPtr.Zero, hInstance, IntPtr.Zero)
+        if hwnd = IntPtr.Zero then
+            Some("CreateWindowEx: " + WinError.getLastErrorMessage())
+        else
+            // Not fatal: only the commands from the processes of a lower integrity are dropped
+            if not (WinAPI.ChangeWindowMessageFilterEx(hwnd, messageId.Value, MSGFLT_ALLOW, IntPtr.Zero)) then
+                Debug.WriteLine("ChangeWindowMessageFilterEx: " + WinError.getLastErrorMessage())
+            window <- hwnd
+            None
+
+// First at the exit (the message loop has ended): no command is taken while W10Wheel exits
+let destroyWindow () =
+    if window <> IntPtr.Zero then
+        WinAPI.DestroyWindow(window) |> ignore
+        window <- IntPtr.Zero

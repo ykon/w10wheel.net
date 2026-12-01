@@ -776,10 +776,6 @@ let sendInput (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (extra:uint
     //WinAPI.SendInput(1u, [|input|], MINPUT_SIZE)
     enqueue (Ctx.getPassModeGeneration()) [|input|]
 
-let sendInputDirect (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (extra:uint32) =
-    let input = createInput pt data flags time (uint64 extra)
-    WinAPI.SendInput(1u, [|input|], MINPUT_SIZE)
-
 let private passInt (d: int) = d
 
 let mutable private addAccelIf = passInt
