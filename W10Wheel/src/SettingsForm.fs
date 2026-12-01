@@ -444,12 +444,14 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // under it. get: the items; set: the items as they are to be (a change by the user). adds: the
     // text of each Add button and its ask: the items to add (e.g. chosen in a file dialog), none if
     // canceled; they are selected once added. Remove (or the Delete key) removes the selected
-    // items. describe: an item as it is shown, and whether it is found (else it is gray, e.g. an
-    // uninstalled program), looked up when the items change. A long item scrolls horizontally: the
-    // list keeps its width.
+    // items. describe: an item as it is shown, and whether it is found (else it is gray after a
+    // warning icon, e.g. an uninstalled program), looked up when the items change. missingNote: a
+    // warning under the list while some are not found, their number in it ({0}). A long item
+    // scrolls horizontally: the list keeps its width.
     member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
-                      removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
-        // Drawn here: in gray the items not found
+                      removeText: string, describe: string -> string * bool, missingNote: string,
+                      ?tip: string, ?key: string) =
+        // Drawn here: the items not found in gray after a warning icon
         let lb = new ListBox(Width = 380, Height = 150, IntegralHeight = false, HorizontalScrollbar = true,
                              SelectionMode = SelectionMode.MultiExtended, Anchor = AnchorStyles.Left,
                              DrawMode = DrawMode.OwnerDrawFixed)
@@ -466,13 +468,26 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         for (_, _, add) in addButtons do buttons.Controls.Add(add)
         buttons.Controls.Add(remove)
 
+        // The warning icon of the items not found (the stock icon, as on the notes), as high as the
+        // text: the texts of all the items start after its place
+        let mutable warning: Bitmap = null
+        lb.Disposed.Add(fun _ -> if not (isNull warning) then warning.Dispose())
+        let textLeft () = lb.LogicalToDeviceUnits(2) + (if isNull warning then 0 else warning.Width) + lb.LogicalToDeviceUnits(4)
+
         // The line as high as the text, and the list as wide as the longest text (scrolled): an owner
-        // drawn list sets neither, also when the font changes (another DPI)
+        // drawn list sets neither, also when the font changes (another DPI). The icon made again.
         let fitText () =
-            lb.ItemHeight <- max 1 (TextRenderer.MeasureText("Ag", lb.Font).Height)
+            let height = max 1 (TextRenderer.MeasureText("Ag", lb.Font).Height)
+            lb.ItemHeight <- height
+            let size = max 8 (height - lb.LogicalToDeviceUnits(2))
+            if isNull warning || warning.Height <> size then
+                use icon = SystemIcons.GetStockIcon(StockIconId.Warning, size)
+                let old = warning
+                warning <- icon.ToBitmap()
+                if not (isNull old) then old.Dispose()
             let widths = described |> Array.map (fun (text, _) ->
                 TextRenderer.MeasureText(text, lb.Font, Size.Empty, TextFormatFlags.NoPrefix).Width)
-            lb.HorizontalExtent <- (if widths.Length = 0 then 0 else Array.max widths) + lb.LogicalToDeviceUnits(6)
+            lb.HorizontalExtent <- (if widths.Length = 0 then 0 else Array.max widths) + textLeft () + lb.LogicalToDeviceUnits(4)
         lb.FontChanged.Add(fun _ -> fitText ())
         // A selected item on a tint of the highlight color (as the selected page in the list of the
         // pages), lighter when the list has not the focus: its text keeps its color (gray if not
@@ -497,8 +512,11 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                     if selected && not (tinted ()) then SystemColors.HighlightText
                     elif found then lb.ForeColor
                     else SystemColors.GrayText
-                let bounds = Rectangle(e.Bounds.X + lb.LogicalToDeviceUnits(2), e.Bounds.Y,
-                                       e.Bounds.Width - lb.LogicalToDeviceUnits(2), e.Bounds.Height)
+                if not found && not (isNull warning) then
+                    e.Graphics.DrawImage(warning, e.Bounds.X + lb.LogicalToDeviceUnits(2),
+                                         e.Bounds.Y + (e.Bounds.Height - warning.Height) / 2, warning.Width, warning.Height)
+                let left = textLeft ()
+                let bounds = Rectangle(e.Bounds.X + left, e.Bounds.Y, e.Bounds.Width - left, e.Bounds.Height)
                 TextRenderer.DrawText(e.Graphics, text, e.Font, bounds, color,
                                       TextFormatFlags.Left ||| TextFormatFlags.VerticalCenter |||
                                       TextFormatFlags.SingleLine ||| TextFormatFlags.NoPrefix)
@@ -559,6 +577,11 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         tipOn [lb] tip key
         addRow [lb :> Control, 3]
         addRow [buttons :> Control, 3]
+        // After the list's binding: refreshed after its items
+        addNote (fun () ->
+            let missing = described |> Array.filter (snd >> not) |> Array.length
+            if missing = 0 then None
+            else Some(NoteKind.Warning, String.Format(conv missingNote, missing))) false
 
     // A group of its own (one panel): the other radio buttons of the page are not unchecked.
     // enabled: as AddCheck.
