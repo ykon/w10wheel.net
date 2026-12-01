@@ -482,9 +482,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // the list is shown (its page, or the dialog shown again: a program may have been uninstalled
     // meanwhile). It is called for each item on a thread of its own (STA, for the shell), not to
     // stop the dialog (e.g. File.Exists waiting for a network share that does not answer), nor the
-    // other items: each is shown once looked up, meanwhile as it was, or as it is written and found.
-    // An item still being looked up is not looked up again. A long item scrolls horizontally: the
-    // list keeps its width.
+    // other items (up to 4 at a time, the others waiting): each is shown once looked up, meanwhile
+    // as it was, or as it is written and found. An item still being looked up (or waiting) is not
+    // looked up again. A long item scrolls horizontally: the list keeps its width.
     member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
                       removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
         // Drawn here: the items not found in gray after a warning icon
@@ -586,22 +586,38 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 let texts = Array.zip shown described |> Array.map (fun (i, t) -> if i = item then text else t)
                 if texts <> described then showDescribed texts true
 
-        // The items being looked up (only read and changed on the UI thread)
+        // The items being looked up or waiting for it, those waiting, and how many threads look
+        // up (only read and changed on the UI thread): a thread for each item (one that does not
+        // return keeps its own), at most MAX_LOOKUPS at a time
+        let MAX_LOOKUPS = 4
         let lookingUp = Collections.Generic.HashSet<string>()
+        let waiting = Collections.Generic.Queue<string>()
+        let mutable running = 0
+        let rec startLookups (ui: Threading.SynchronizationContext) =
+            while running < MAX_LOOKUPS && waiting.Count > 0 do
+                let item = waiting.Dequeue()
+                // Removed meanwhile: not looked up
+                if not (Array.contains item shown) then
+                    lookingUp.Remove(item) |> ignore
+                else
+                    running <- running + 1
+                    let t = Threading.Thread((fun () ->
+                        let text = try Some(describe item) with e -> Diagnostics.Debug.WriteLine("describe: " + e.Message); None
+                        ui.Post((fun _ ->
+                            running <- running - 1
+                            lookingUp.Remove(item) |> ignore
+                            text |> Option.iter (showLookedUp item)
+                            startLookups ui), null)),
+                        IsBackground = true, Name = "Describe item")
+                    t.SetApartmentState(Threading.ApartmentState.STA)
+                    t.Start()
         let describeLater () =
             // Null in the tests (no message loop): then not looked up
             let ui = Threading.SynchronizationContext.Current
             if not (isNull ui) then
                 for item in Array.distinct shown do
-                    if lookingUp.Add(item) then
-                        let t = Threading.Thread((fun () ->
-                            let text = try Some(describe item) with e -> Diagnostics.Debug.WriteLine("describe: " + e.Message); None
-                            ui.Post((fun _ ->
-                                lookingUp.Remove(item) |> ignore
-                                text |> Option.iter (showLookedUp item)), null)),
-                            IsBackground = true, Name = "Describe item")
-                        t.SetApartmentState(Threading.ApartmentState.STA)
-                        t.Start()
+                    if lookingUp.Add(item) then waiting.Enqueue(item)
+                startLookups ui
 
         let show (items: string[]) =
             // An item already shown keeps its text until it is looked up again
