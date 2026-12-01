@@ -303,6 +303,12 @@ let private noteRow (getNote: unit -> (NoteKind * string) option) (indent: bool)
 // the properties): a number being typed is dropped. tip (of the Add methods): an English text
 // shown on the controls (setTip), converted as the other texts; key: the name of the setting in
 // the properties file, shown after it (to find it in the file and the Readme).
+// An item of the list of SettingsPage.AddList: its text as it is shown now, changed in place when
+// it is looked up (ToString: the text read by the list's accessibility, GetItemText)
+type private ListRow(text: string) =
+    member val Text = text with get, set
+    override this.ToString() = this.Text
+
 type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
                             isRefreshing: unit -> bool, changed: unit -> unit, changedLater: unit -> unit,
                             flushChanged: unit -> unit, setTip: Control -> string -> string option -> unit,
@@ -572,32 +578,33 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             e.DrawFocusRectangle())
 
         let updateRemove () = remove.Enabled <- lb.SelectedIndices.Count > 0
-        // The texts set as they are described; keep: the same items, their selection and the
-        // scroll kept, also the horizontal one (else none selected, as new items). Set again before
-        // they are drawn.
-        let showDescribed (texts: (string * bool)[]) (keep: bool) =
-            let selected = if keep then lb.SelectedIndices |> Seq.cast<int> |> Array.ofSeq else [||]
-            let top = lb.TopIndex
-            let left = if keep && lb.IsHandleCreated then WinAPI.GetScrollPos(lb.Handle, 0) else 0
+        // New items, as they are described: none selected
+        let showDescribed (texts: (string * bool)[]) =
             described <- texts
             lb.BeginUpdate()
             try
                 lb.Items.Clear()
-                lb.Items.AddRange(texts |> Array.map (fun (text, _) -> box text))
-                for i in selected do if i < lb.Items.Count then lb.SetSelected(i, true)
-                if keep && top < lb.Items.Count then lb.TopIndex <- top
+                lb.Items.AddRange(texts |> Array.map (fun (text, _) -> box (ListRow(text))))
                 fitText ()
-                if left > 0 then
-                    WinAPI.SendMessage(lb.Handle, 0x114u, nativeint ((left <<< 16) ||| 4), IntPtr.Zero) |> ignore
             finally
                 lb.EndUpdate()
             updateRemove ()
 
-        // An item looked up: shown where it is still (the items may have changed meanwhile)
+        // An item looked up: shown where it is still (the items may have changed meanwhile), its row
+        // changed in place (the list is not made again: its selection, its caret, the anchor of a
+        // Shift selection and its scroll are kept)
         let showLookedUp (item: string) (text: string * bool) =
             if not lb.IsDisposed then
                 let texts = Array.zip shown described |> Array.map (fun (i, t) -> if i = item then text else t)
-                if texts <> described then showDescribed texts true
+                if texts <> described then
+                    texts |> Array.iteri (fun i (t, _) ->
+                        if i < lb.Items.Count then
+                            match lb.Items.[i] with
+                            | :? ListRow as row -> row.Text <- t
+                            | _ -> ())
+                    described <- texts
+                    fitText ()
+                    lb.Invalidate()
 
         // The items being looked up or waiting for it, those waiting, and how many threads look
         // up (only read and changed on the UI thread): a thread for each item (one that does not
@@ -640,7 +647,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             showDescribed (items |> Array.map (fun item ->
                 match known.TryGetValue(item) with
                 | true, text -> text
-                | _ -> (item, true))) false
+                | _ -> (item, true)))
             describeLater ()
 
         lb.SelectedIndexChanged.Add(fun _ -> updateRemove ())

@@ -412,14 +412,6 @@ extern nativeint SHGetFileInfoPath(string pszPath, uint32 dwFileAttributes, SHFI
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool DestroyIcon(nativeint hIcon)
 
-// The horizontal scroll of a list box (SettingsPage.AddList): SB_HORZ (0), and WM_HSCROLL (0x114)
-// with SB_THUMBPOSITION (4) and the position in the high word
-[<DllImport("user32.dll")>]
-extern int32 GetScrollPos(nativeint hWnd, int32 nBar)
-
-[<DllImport("user32.dll")>]
-extern nativeint SendMessage(nativeint hWnd, uint32 msg, nativeint wParam, nativeint lParam)
-
 // The file of new properties (Properties.NewFile)
 let GENERIC_WRITE = 0x40000000u
 let DELETE = 0x00010000u
