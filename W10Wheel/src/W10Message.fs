@@ -39,7 +39,8 @@ open System.Threading
 //   if a window has taken it, else 1 (also if none is running: nothing is shown).
 // - EXIT: the sender waits for the processes that have taken it to end (5000 ms at most each,
 //   opened with SYNCHRONIZE before it is sent), so that W10Wheel can be started again right after
-//   (its lock released). 1000 ms if one could not be opened.
+//   (its lock released). 1000 ms if one could not be opened. The exit code stays 0 (taken) if one
+//   has not ended in time: it may still hold its lock then.
 // - The receiver allows the message from the processes of a lower integrity
 //   (ChangeWindowMessageFilterEx, MSGFLT_ALLOW): a command started as a user reaches W10Wheel
 //   running as administrator (UIPI would drop it).
