@@ -29,6 +29,7 @@ open System.Threading
 //   mouse hook, W10Wheel 2.12 and before):
 //     EXIT        0x0FC8C5BC
 //     PAUSE       0x0FC8C5BD (off), 0x1FC8C5BD (on: 0x10000000 set; any of the top 4 bits read)
+//   The others are read as they are: no bit of the top 4 set.
 //     RELOAD_PROP 0x0FC8C5BE
 //     INIT_STATE  0x0FC8C5BF
 //   lParam: 0 (reserved: a message with another lParam, or another wParam, is refused).
@@ -129,9 +130,9 @@ let sendPause b =
     let msg = setBoolBit W10_MESSAGE_PAUSE b
     sendMessage msg false
 
-let private recvPause msg =
+let private recvPause (b: bool) =
     Debug.WriteLine("recv W10_MESSAGE_PAUSE")
-    Ctx.setPaused (getBoolBit msg)
+    Ctx.setPaused b
 
 let sendReloadProp () =
     Debug.WriteLine("send W10_MESSAGE_RELOAD_PROP")
@@ -149,19 +150,31 @@ let private recvInitState () =
     Debug.WriteLine("recv W10_MESSAGE_INIT_STATE")
     Ctx.initState ()
 
-// The command of a message (wParam, lParam), None if it is not one
-let private commandOf (wParam: nativeint) (lParam: nativeint): (unit -> unit) option =
-    let w = int64 wParam
-    if lParam <> IntPtr.Zero || w < 0L || w > 0xFFFFFFFFL then
+type internal Command =
+    | Exit
+    | Pause of bool
+    | ReloadProp
+    | InitState
+
+// The command of a message (wParam, lParam, see the protocol), None if it is not one
+let private decode (wParam: nativeint) (lParam: nativeint): Command option =
+    let w = uint64 (unativeint wParam)
+    if lParam <> IntPtr.Zero || w > 0xFFFFFFFFUL then
         None
     else
         let msg = int (uint32 w)
-        match getFlag msg with
-        | n when n = W10_MESSAGE_EXIT -> Some recvExit
-        | n when n = W10_MESSAGE_PAUSE -> Some (fun () -> recvPause msg)
-        | n when n = W10_MESSAGE_RELOAD_PROP -> Some recvReloadProp
-        | n when n = W10_MESSAGE_INIT_STATE -> Some recvInitState
-        | _ -> None
+        if msg = W10_MESSAGE_EXIT then Some Exit
+        elif getFlag msg = W10_MESSAGE_PAUSE then Some (Pause (getBoolBit msg))
+        elif msg = W10_MESSAGE_RELOAD_PROP then Some ReloadProp
+        elif msg = W10_MESSAGE_INIT_STATE then Some InitState
+        else None
+
+let private run (command: Command) =
+    match command with
+    | Exit -> recvExit ()
+    | Pause b -> recvPause b
+    | ReloadProp -> recvReloadProp ()
+    | InitState -> recvInitState ()
 
 // Run after the message has been answered, on the UI thread (posted to its message loop:
 // InputThread.postUI), in the order received: the sender waits for the answer (a load shows an
@@ -180,17 +193,17 @@ let private later (f: unit -> unit) =
 let private wndProc (hwnd: nativeint) (msg: uint32) (wParam: nativeint) (lParam: nativeint): nativeint =
     if msg <> 0u && msg = messageId.Value then
         try
-            match commandOf wParam lParam with
+            match decode wParam lParam with
             // Exiting (see the protocol): the loop ends, a command posted to it would not run. EXIT
             // is taken, with nothing more to do.
-            | Some _ when Ctx.isExitRequested () ->
-                if wParam = nativeint W10_MESSAGE_EXIT then
+            | Some command when Ctx.isExitRequested () ->
+                if command = Exit then
                     nativeint 1
                 else
                     Debug.WriteLine(sprintf "W10Message: refused (exiting): %d" wParam)
                     IntPtr.Zero
-            | Some f ->
-                later f
+            | Some command ->
+                later (fun () -> run command)
                 nativeint 1
             | None ->
                 Debug.WriteLine(sprintf "W10Message: refused: %d, %d" wParam lParam)
@@ -235,3 +248,7 @@ let destroyWindow () =
     if window <> IntPtr.Zero then
         WinAPI.DestroyWindow(window) |> ignore
         window <- IntPtr.Zero
+
+// For the tests (W10Wheel.Tests)
+module internal ForTests =
+    let decode (wParam: nativeint) (lParam: nativeint): Command option = decode wParam lParam
