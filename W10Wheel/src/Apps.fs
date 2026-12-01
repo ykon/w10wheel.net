@@ -84,7 +84,8 @@ let entryIcon (entry: string): Bitmap option =
 // AppListEntry="none" in its manifest), found then, by its AUMID only.
 let private isPackageInstalled (appId: string): bool =
     let i = appId.IndexOf('!')
-    if i <= 0 then
+    // Not an AUMID (no family, or no app after "!", e.g. written by hand): not found
+    if i <= 0 || i = appId.Length - 1 then
         false
     else
         let mutable count = 0u
