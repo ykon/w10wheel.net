@@ -127,6 +127,93 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
 
     if f.ShowDialog(owner) = DialogResult.OK && box.Text <> "" then Some(box.Text) else None
 
+// The programs of open windows chosen in a dialog centered on owner (e.g. the programs to exclude):
+// their entries (Apps), none if canceled. A window by its icon, its title and its program (an app's
+// name, or the file name of the .exe; the entry in its tooltip); several can be chosen (as the file
+// dialog does). Listed again by Refresh, e.g. after the window of a program not listed is opened.
+let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
+               (listWindows: unit -> Apps.OpenWindow list): string[] =
+    use f = new Form(Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
+                     MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
+                     AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink)
+    f.SuspendLayout()
+    // Built at 96 DPI and scaled when the layout resumes, as askText
+    f.AutoScaleDimensions <- SizeF(96.0f, 96.0f)
+    f.AutoScaleMode <- AutoScaleMode.Dpi
+
+    let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                     ColumnCount = 1, Padding = Padding(12))
+    let list = new ListView(View = View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false,
+                            HeaderStyle = ColumnHeaderStyle.Nonclickable, ShowItemToolTips = true,
+                            Width = 560, Height = 300, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
+    let windowColumn = list.Columns.Add("")
+    let programColumn = list.Columns.Add("")
+    let note = new Label(AutoSize = true, ForeColor = SystemColors.GrayText, Margin = Padding(3, 6, 3, 0))
+    let refresh = new Button(AutoSize = true, Anchor = AnchorStyles.Left)
+    let ok = new Button(AutoSize = true, DialogResult = DialogResult.OK, Enabled = false)
+    let cancel = new Button(AutoSize = true, DialogResult = DialogResult.Cancel)
+    // Refresh on the left, OK and Cancel on the right
+    let bottom = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
+                                      Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding(0, 8, 0, 0))
+    bottom.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+    bottom.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+    let buttons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                      WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding(0))
+    buttons.Controls.Add(ok)
+    buttons.Controls.Add(cancel)
+    bottom.Controls.Add(refresh, 0, 0)
+    bottom.Controls.Add(buttons, 1, 0)
+    table.Controls.Add(list)
+    table.Controls.Add(note)
+    table.Controls.Add(bottom)
+    f.Controls.Add(table)
+    f.AcceptButton <- ok
+    f.CancelButton <- cancel
+    f.ResumeLayout(false)
+    // The texts after the scaling, as askText
+    windowColumn.Text <- conv "Window"
+    programColumn.Text <- conv "Program"
+    note.Text <- conv "A program not listed: open its window, then Refresh"
+    refresh.Text <- conv "Refresh"
+    ok.Text <- conv "OK"
+    cancel.Text <- conv "Cancel"
+
+    // The icons of the programs (of the size of the small icons of Windows), one for each entry
+    let images = new ImageList(ColorDepth = ColorDepth.Depth32Bit, ImageSize = SystemInformation.SmallIconSize)
+    f.Disposed.Add(fun _ -> images.Dispose())
+    list.SmallImageList <- images
+
+    let fill () =
+        list.BeginUpdate()
+        try
+            list.Items.Clear()
+            for w in listWindows () do
+                if not (images.Images.ContainsKey(w.entry)) then
+                    Apps.entryIcon w.entry |> Option.iter (fun icon -> images.Images.Add(w.entry, icon); icon.Dispose())
+                let item = ListViewItem(w.title, w.entry, Tag = w.entry, ToolTipText = w.entry)
+                item.SubItems.Add(w.program) |> ignore
+                list.Items.Add(item) |> ignore
+            // The program as wide as its texts; the window's title fills the rest of the list
+            programColumn.AutoResize(ColumnHeaderAutoResizeStyle.ColumnContent)
+            let programWidth = programColumn.Width
+            programColumn.AutoResize(ColumnHeaderAutoResizeStyle.HeaderSize)
+            programColumn.Width <- max programWidth programColumn.Width
+            let scrollBar = SystemInformation.GetVerticalScrollBarWidthForDpi(list.DeviceDpi)
+            windowColumn.Width <- max (list.ClientSize.Width - programColumn.Width - scrollBar) (list.ClientSize.Width / 2)
+        finally
+            list.EndUpdate()
+        ok.Enabled <- list.SelectedItems.Count > 0
+
+    list.SelectedIndexChanged.Add(fun _ -> ok.Enabled <- list.SelectedItems.Count > 0)
+    list.ItemActivate.Add(fun _ -> if list.SelectedItems.Count > 0 then f.DialogResult <- DialogResult.OK)
+    refresh.Click.Add(fun _ -> fill (); list.Focus() |> ignore)
+    f.Load.Add(fun _ -> fill ())
+
+    if f.ShowDialog(owner) = DialogResult.OK then
+        list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Tag :?> string) |> Seq.distinct |> Array.ofSeq
+    else
+        [||]
+
 // The kind of a note of a page (SettingsPage.AddNote, AddStatus): its icon (the stock icons of
 // Windows) and its color. Warning: a setting does not work as it is set (e.g. no trigger), in the
 // color of the texts; Info: an explanation (e.g. what a setting depends on), in gray; Plain: in
@@ -353,34 +440,66 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         tipOn [l; cb] tip key
         addRow [l :> Control, 1; cb :> Control, 2]
 
-    // A list of items (e.g. the paths of the excluded programs) with Add and Remove under it. get:
-    // the items; set: the items as they are to be (a change by the user). ask: the items to add
-    // (e.g. chosen in a file dialog), none if canceled; they are selected once added. Remove (or
-    // the Delete key) removes the selected items. A long item scrolls horizontally: the list keeps
-    // its width.
-    member _.AddList (get: unit -> string[], set: string[] -> unit, ask: unit -> string[],
-                      addText: string, removeText: string, ?tip: string, ?key: string) =
+    // A list of items (e.g. the entries of the excluded programs) with the Add buttons and Remove
+    // under it. get: the items; set: the items as they are to be (a change by the user). adds: the
+    // text of each Add button and its ask: the items to add (e.g. chosen in a file dialog), none if
+    // canceled; they are selected once added. Remove (or the Delete key) removes the selected
+    // items. describe: an item as it is shown, and whether it is found (else it is gray, e.g. an
+    // uninstalled program), looked up when the items change. A long item scrolls horizontally: the
+    // list keeps its width.
+    member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
+                      removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
+        // Drawn here: in gray the items not found
         let lb = new ListBox(Width = 380, Height = 150, IntegralHeight = false, HorizontalScrollbar = true,
-                             SelectionMode = SelectionMode.MultiExtended, Anchor = AnchorStyles.Left)
-        // The items shown (set by refresh)
+                             SelectionMode = SelectionMode.MultiExtended, Anchor = AnchorStyles.Left,
+                             DrawMode = DrawMode.OwnerDrawFixed)
+        // The items shown (set by refresh), and their texts and whether they are found
         let mutable shown: string[] = [||]
-        let add = new Button(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0, 0, 6, 0))
+        let mutable described: (string * bool)[] = [||]
+        let addButtons =
+            adds |> List.map (fun (text, ask) ->
+                text, ask, new Button(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0, 0, 6, 0)))
         let remove = new Button(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0),
                                 Enabled = false)  // Nothing selected: also when there is no item (never shown)
         let buttons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                           WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(3, 3, 3, 3))
-        buttons.Controls.Add(add)
+        for (_, _, add) in addButtons do buttons.Controls.Add(add)
         buttons.Controls.Add(remove)
+
+        // The line as high as the text, and the list as wide as the longest text (scrolled): an owner
+        // drawn list sets neither, also when the font changes (another DPI)
+        let fitText () =
+            lb.ItemHeight <- max 1 (TextRenderer.MeasureText("Ag", lb.Font).Height)
+            let widths = described |> Array.map (fun (text, _) ->
+                TextRenderer.MeasureText(text, lb.Font, Size.Empty, TextFormatFlags.NoPrefix).Width)
+            lb.HorizontalExtent <- (if widths.Length = 0 then 0 else Array.max widths) + lb.LogicalToDeviceUnits(6)
+        lb.FontChanged.Add(fun _ -> fitText ())
+        lb.DrawItem.Add(fun e ->
+            e.DrawBackground()
+            if e.Index >= 0 && e.Index < described.Length then
+                let text, found = described.[e.Index]
+                let color =
+                    if e.State.HasFlag(DrawItemState.Selected) then SystemColors.HighlightText
+                    elif found then lb.ForeColor
+                    else SystemColors.GrayText
+                let bounds = Rectangle(e.Bounds.X + lb.LogicalToDeviceUnits(2), e.Bounds.Y,
+                                       e.Bounds.Width - lb.LogicalToDeviceUnits(2), e.Bounds.Height)
+                TextRenderer.DrawText(e.Graphics, text, e.Font, bounds, color,
+                                      TextFormatFlags.Left ||| TextFormatFlags.VerticalCenter |||
+                                      TextFormatFlags.SingleLine ||| TextFormatFlags.NoPrefix)
+            e.DrawFocusRectangle())
 
         let updateRemove () = remove.Enabled <- lb.SelectedIndices.Count > 0
         let show (items: string[]) =
+            described <- items |> Array.map describe
             lb.BeginUpdate()
             try
                 lb.Items.Clear()
-                lb.Items.AddRange(items |> Array.map box)
+                lb.Items.AddRange(described |> Array.map (fun (text, _) -> box text))
             finally
                 lb.EndUpdate()
             shown <- items
+            fitText ()
             updateRemove ()
 
         lb.SelectedIndexChanged.Add(fun _ -> updateRemove ())
@@ -394,18 +513,19 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 // The item after the removed ones selected, as Explorer does: Delete again goes on
                 if lb.Items.Count > 0 then lb.SelectedIndex <- min index (lb.Items.Count - 1)
 
-        add.Click.Add(fun _ ->
-            // A number waiting to be stored first, as the buttons of the dialog do
-            flushChanged ()
-            let added = ask ()
-            if added.Length > 0 then
-                let chosen = Collections.Generic.HashSet<string>(added, StringComparer.OrdinalIgnoreCase)
-                setItems (Array.append shown added)
-                // The items chosen selected: the new ones, and those already in the list (where they
-                // were), which shows them
-                lb.ClearSelected()
-                shown |> Array.iteri (fun i item -> if chosen.Contains item then lb.SetSelected(i, true))
-                lb.Focus() |> ignore)
+        for (_, ask, add) in addButtons do
+            add.Click.Add(fun _ ->
+                // A number waiting to be stored first, as the buttons of the dialog do
+                flushChanged ()
+                let added = ask ()
+                if added.Length > 0 then
+                    let chosen = Collections.Generic.HashSet<string>(added, StringComparer.OrdinalIgnoreCase)
+                    setItems (Array.append shown added)
+                    // The items chosen selected: the new ones, and those already in the list (where
+                    // they were), which shows them
+                    lb.ClearSelected()
+                    shown |> Array.iteri (fun i item -> if chosen.Contains item then lb.SetSelected(i, true))
+                    lb.Focus() |> ignore)
         remove.Click.Add(fun _ ->
             flushChanged ()
             removeSelected ()
@@ -419,7 +539,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             // Only if they have changed: the selection is kept
             refresh = (fun () -> let items = get() in if items <> shown then show items)
             retext = (fun () ->
-                add.Text <- conv addText
+                for (text, _, add) in addButtons do add.Text <- conv text
                 remove.Text <- conv removeText) }
         tipOn [lb] tip key
         addRow [lb :> Control, 3]

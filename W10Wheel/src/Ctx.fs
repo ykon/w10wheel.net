@@ -1938,6 +1938,12 @@ let private askExcludedPrograms (owner: IWin32Window) (): string[] =
                                Multiselect = true, DereferenceLinks = true, CheckFileExists = true)
     if d.ShowDialog(owner) = DialogResult.OK then d.FileNames else [||]
 
+// The programs to exclude chosen among the open windows (Apps.openWindows), in a dialog modal to
+// owner (the settings dialog): their entries, an app (UWP, or a packaged program) by its AUMID,
+// none if canceled
+let private askExcludedWindows (owner: IWin32Window) (): string[] =
+    SettingsForm.askWindows owner convLang (convLang "Select windows to exclude") Apps.openWindows
+
 // From the settings dialog (owner). The settings of the selected properties are stored first: if
 // some could not be (e.g. a read-only file, or properties not loaded: then none), switching loses
 // them, which is asked. The properties switched to are loaded only if they can be read (also if
@@ -2186,8 +2192,11 @@ let private createSettingsDialog () =
     vhAdjuster.AddNote "Used when Horizontal Scroll is enabled"
 
     let excluded = dialog.AddPage "Excluded Programs"
-    excluded.AddList(getExcludedPrograms, setExcludedPrograms, askExcludedPrograms dialog.Owner, "Add...", "Remove",
-                     tip = "The programs (.exe) whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\n(UWP / Store apps are not supported)")
+    excluded.AddList(getExcludedPrograms, setExcludedPrograms,
+                     [ "Add from Window...", askExcludedWindows dialog.Owner
+                       "Browse...", askExcludedPrograms dialog.Owner ],
+                     "Remove", Apps.describeEntry,
+                     tip = "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nGray: not found (e.g. uninstalled, or updated to another folder)")
     excluded.AddNote "Scrolling is disabled in these programs"
 
     refreshSettingsDialog <- dialog.RefreshAllLater

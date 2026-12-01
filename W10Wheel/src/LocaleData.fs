@@ -196,10 +196,17 @@ let private JapaneseMessage =
         "Switching threshold", "切り替え閾値";
         
         "Excluded Programs", "除外するプログラム";
-        "Add...", "追加...";
+        "Add from Window...", "ウィンドウから追加...";
+        "Browse...", "参照...";
         "Remove", "削除";
-        "The programs (.exe) whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\n(UWP / Store apps are not supported)",
-            "スクロール機能を無効にするプログラム (.exe) を登録します\nトリガー操作時にカーソル下にあるウィンドウで判定されます\n(UWP/ストアアプリは非対応)";
+        "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nGray: not found (e.g. uninstalled, or updated to another folder)",
+            "スクロール機能を無効にするプログラムを登録します\nトリガー操作時にカーソル下にあるウィンドウで判定されます\nウィンドウから追加: 開いているウィンドウのプログラムやアプリ (UWP アプリも可)\n参照: プログラム (.exe) のファイル\n灰色: 見つからないもの (アンインストール済み、更新で別のフォルダーに移ったものなど)";
+        "Select windows to exclude", "除外するウィンドウの選択";
+        "Window", "ウィンドウ";
+        "Program", "プログラム";
+        "A program not listed: open its window, then Refresh",
+            "一覧にないプログラムは、そのウィンドウを開いてから「更新」を押してください";
+        "Refresh", "更新";
         "Scrolling is disabled in these programs",
             "登録したプログラムではスクロール機能が無効になります";
         "Select programs to exclude", "除外するプログラムの選択";
