@@ -2195,7 +2195,7 @@ let private createSettingsDialog () =
     excluded.AddList(getExcludedPrograms, setExcludedPrograms,
                      [ "Add from Window...", askExcludedWindows dialog.Owner
                        "Browse...", askExcludedPrograms dialog.Owner ],
-                     "Remove", Apps.describeEntry, "{0} not found (e.g. uninstalled, or updated to another folder)",
+                     "Remove", Apps.describeEntry,
                      tip = "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)")
     excluded.AddNote "Scrolling is disabled in these programs"
 

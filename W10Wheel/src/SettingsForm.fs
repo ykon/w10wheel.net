@@ -447,11 +447,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // items. describe: an item as it is shown, and whether it is found (else it is gray after a
     // warning icon, e.g. an uninstalled program), looked up when the items change, and again when
     // the list is shown (its page, or the dialog shown again: a program may have been uninstalled
-    // meanwhile). missingNote: a warning under the list while some are not found, their number in
-    // it ({0}). A long item scrolls horizontally: the list keeps its width.
+    // meanwhile). A long item scrolls horizontally: the list keeps its width.
     member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
-                      removeText: string, describe: string -> string * bool, missingNote: string,
-                      ?tip: string, ?key: string) =
+                      removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
         // Drawn here: the items not found in gray after a warning icon
         let lb = new ListBox(Width = 380, Height = 150, IntegralHeight = false, HorizontalScrollbar = true,
                              SelectionMode = SelectionMode.MultiExtended, Anchor = AnchorStyles.Left,
@@ -582,13 +580,6 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         tipOn [lb] tip key
         addRow [lb :> Control, 3]
         addRow [buttons :> Control, 3]
-        // After the list's binding: refreshed after its items
-        let missingRow, missingStatus = noteRow (fun () ->
-            let missing = described |> Array.filter (snd >> not) |> Array.length
-            if missing = 0 then None
-            else Some(NoteKind.Warning, String.Format(conv missingNote, missing))) false
-        register missingStatus
-        addRow [missingRow, 3]
 
         // The items looked up again when the list is shown, the selection kept
         let describeAgain () =
@@ -596,7 +587,6 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 let selected = lb.SelectedIndices |> Seq.cast<int> |> Array.ofSeq
                 show shown
                 for i in selected do if i < lb.Items.Count then lb.SetSelected(i, true)
-                missingStatus.refresh ()
         lb.VisibleChanged.Add(fun _ -> if lb.Visible then describeAgain ())
         // The dialog shown again (hidden, its pages raise no VisibleChanged): once, the handle may be
         // created again

@@ -202,8 +202,6 @@ let private JapaneseMessage =
         "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)",
             "スクロール機能を無効にするプログラムを登録します\nトリガー操作時にカーソル下にあるウィンドウで判定されます\nウィンドウから追加: 開いているウィンドウのプログラムやアプリ (UWP アプリも可)\n参照: プログラム (.exe) のファイル\n警告アイコン付きの項目: 見つからないもの (アンインストール済み、更新で別のフォルダーに移ったものなど)";
         "Select windows to exclude", "除外するウィンドウの選択";
-        "{0} not found (e.g. uninstalled, or updated to another folder)",
-            "見つからない項目が {0} 件あります (アンインストール済み、更新で別のフォルダーに移ったものなど)";
         "Window", "ウィンドウ";
         "Program", "プログラム";
         "A program not listed: open its window, then Refresh",
