@@ -84,7 +84,7 @@ let private packagesOfFamily (family: string): string list =
     let mutable count = 0u
     let mutable length = 0u
     // ERROR_INSUFFICIENT_BUFFER (122) with the sizes, as no buffer is given
-    if WinAPI.GetPackagesByPackageFamily(family, &count, IntPtr.Zero, &length, IntPtr.Zero) <> 122 || count = 0u then
+    if WinAPI.GetPackagesByPackageFamily(family, &count, IntPtr.Zero, &length, IntPtr.Zero) <> 122 || count = 0u || length = 0u then
         []
     else
         // Unmanaged: the names point into the buffer
@@ -100,20 +100,23 @@ let private packagesOfFamily (family: string): string list =
 // The IDs of the apps of a package (its manifest: the Id of each Application)
 let private appsOfPackage (fullName: string): string list =
     let mutable length = 0u
-    WinAPI.GetPackagePathByFullName(fullName, &length, null) |> ignore
-    let path = Text.StringBuilder(int length + 1)
-    length <- uint32 path.Capacity
-    if WinAPI.GetPackagePathByFullName(fullName, &length, path) <> 0 then
+    // ERROR_INSUFFICIENT_BUFFER (122) with the length, as no buffer is given: else no path
+    if WinAPI.GetPackagePathByFullName(fullName, &length, null) <> 122 || length = 0u then
         []
     else
-        try
-            Xml.Linq.XDocument.Load(Path.Combine(path.ToString(), "AppxManifest.xml")).Descendants()
-            |> Seq.filter (fun e -> e.Name.LocalName = "Application")
-            |> Seq.choose (fun e -> e.Attribute(Xml.Linq.XName.Get "Id") |> Option.ofObj |> Option.map (fun a -> a.Value))
-            |> List.ofSeq
-        with e ->
-            Diagnostics.Debug.WriteLine("appsOfPackage: " + e.Message)
+        let path = Text.StringBuilder(int length + 1)
+        length <- uint32 path.Capacity
+        if WinAPI.GetPackagePathByFullName(fullName, &length, path) <> 0 then
             []
+        else
+            try
+                Xml.Linq.XDocument.Load(Path.Combine(path.ToString(), "AppxManifest.xml")).Descendants()
+                |> Seq.filter (fun e -> e.Name.LocalName = "Application")
+                |> Seq.choose (fun e -> e.Attribute(Xml.Linq.XName.Get "Id") |> Option.ofObj |> Option.map (fun a -> a.Value))
+                |> List.ofSeq
+            with e ->
+                Diagnostics.Debug.WriteLine("appsOfPackage: " + e.Message)
+                []
 
 // An app installed (for this user): a package of its family (the AUMID before "!") has it (the ID
 // after "!", as the AUMID is matched whole). For an app not in shell:AppsFolder (an app hidden
