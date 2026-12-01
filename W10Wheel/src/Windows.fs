@@ -1187,19 +1187,36 @@ let initScroll () =
 let setInitScroll () =
     Ctx.setInitScroll initScroll
 
+// The program of a process excluded: by its path, or by its app (a packaged program, or the
+// CoreWindow of a UWP app), each looked up only if one of its kind is excluded
 let private isExcludedProcess (processId: uint32): bool =
-    match Host.fullPathOfProcess processId with
-    | Some path -> Ctx.isExcludedProgram path
+    let byPath () =
+        Ctx.hasExcludedPaths() &&
+        match Host.fullPathOfProcess processId with
+        | Some path -> Ctx.isExcludedProgram path
+        | None -> false
+    let byApp () =
+        Ctx.hasExcludedApps() &&
+        match Host.appIdOfProcess processId with
+        | Some id -> Ctx.isExcludedApp id
+        | None -> false
+    byPath () || byApp ()
+
+// A frame of a UWP app (of ApplicationFrameHost.exe) whose app is excluded
+let private isExcludedFrame (hWnd: nativeint): bool =
+    Ctx.hasExcludedApps() &&
+    match Host.appIdOfFrame hWnd with
+    | Some id -> Ctx.isExcludedApp id
     | None -> false
 
 // Whether the window at pt (of the hook: physical coordinates, as WindowFromPoint takes them,
-// W10Wheel being per-monitor DPI aware) is of an excluded program (Ctx.isExcludedProgram), the one
-// the input goes to. The program of its top-level window too, if it is another: a child window can
-// be of another process, e.g. the content of WebView2 (msedgewebview2.exe) in the window of an app.
-// Not the UWP (Store) apps: the window found is often of ApplicationFrameHost.exe, not of the app
-// (said as not supported; their .exe cannot be chosen in the file dialog either, nor kept: its
-// path changes at each update). It runs in the hook, at a down of a trigger only: with no program
-// excluded (the default), nothing is looked up.
+// W10Wheel being per-monitor DPI aware) is of an excluded program (Ctx.isExcludedProgram, or
+// Ctx.isExcludedApp), the one the input goes to. The program of its top-level window too, if it
+// is another: a child window can be of another process, e.g. the content of WebView2
+// (msedgewebview2.exe) in the window of an app. A UWP app: the window found is often of
+// ApplicationFrameHost.exe (its frame, the top-level window), not of the app: the app of the frame
+// (Host.appIdOfFrame) is looked up then. It runs in the hook, at a down of a trigger only: with no
+// program excluded (the default), nothing is looked up; with no app excluded, only the paths.
 let isExcludedWindowAt (pt: WinAPI.POINT): bool =
     if not (Ctx.hasExcludedPrograms()) then
         false
@@ -1213,8 +1230,9 @@ let isExcludedWindowAt (pt: WinAPI.POINT): bool =
                 true
             else
                 let root = Host.rootWindow hWnd
-                let rootPid = if root = IntPtr.Zero || root = hWnd then pid else Host.processIdOfWindow root
-                rootPid <> pid && rootPid <> 0u && isExcludedProcess rootPid
+                let root = if root = IntPtr.Zero then hWnd else root
+                let rootPid = if root = hWnd then pid else Host.processIdOfWindow root
+                (rootPid <> pid && rootPid <> 0u && isExcludedProcess rootPid) || isExcludedFrame root
 
 // For the keyboard trigger: the window under the cursor, where it scrolls
 let isExcludedWindowAtCursor (): bool =

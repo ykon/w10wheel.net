@@ -27,6 +27,7 @@
     <Compile Include="src\PreventMultiInstance.fs" />
     <Compile Include="src\WinAPI.fs" />
     <Compile Include="src\Host.fs" />
+    <Compile Include="src\Apps.fs" />
     <Compile Include="src\WinError.fs" />
     <Compile Include="src\InputThread.fs" />
     <Compile Include="src\WinCursor.fs" />

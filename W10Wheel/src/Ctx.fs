@@ -178,13 +178,17 @@ type private Pass() =
         Pass.Mode <- not mode
 
 // The programs in whose windows the triggers do nothing (in a file of their own, see
-// loadExclusions): the full paths of their
-// .exe in the order they were added (as the settings dialog shows them), and the same paths looked
-// up without case (as the file system compares them). Both replaced as a whole, never changed: the
-// hooks read the lookup as it is when they read it.
+// loadExclusions): their entries (Apps: the full paths of their .exe, and the apps by their
+// AUMID) in the order they were added (as the settings dialog shows them), and the paths and the
+// AUMIDs looked up without case (as the file system and Windows compare them). All replaced as a
+// whole, never changed: the hooks read the lookups as they are when they read them.
+type private ExclusionLookup = { paths: HashSet<string>; apps: HashSet<string> }
+
 type private Exclusion() =
     [<VolatileField>] static let mutable programs: string[] = [||]
-    [<VolatileField>] static let mutable lookup = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    [<VolatileField>] static let mutable lookup: ExclusionLookup =
+                          { paths = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                            apps = HashSet<string>(StringComparer.OrdinalIgnoreCase) }
 
     static member Programs = programs
     static member Lookup = lookup
@@ -193,27 +197,43 @@ type private Exclusion() =
     // spaces at its ends): a relative one (e.g. written in the file by hand) is kept as it is, it
     // would be taken from the current folder. The empty ones and those already in are dropped. The
     // quotes around a path are dropped (e.g. pasted from Copy as path of Explorer): no path can
-    // have one.
-    static member SetPrograms (paths: string[]) =
-        let normalize (path: string) =
-            let p = path.Trim().Trim('"').Trim()
-            if Path.IsPathFullyQualified(p) then (try Path.GetFullPath(p) with _ -> p) else p
+    // have one. An app's entry is kept as Apps writes it.
+    static member SetPrograms (entries: string[]) =
+        let normalize (entry: string) =
+            let p = entry.Trim().Trim('"').Trim()
+            match Apps.normalizeAppEntry p with
+            | Some(app) -> app
+            | None -> if Path.IsPathFullyQualified(p) then (try Path.GetFullPath(p) with _ -> p) else p
         let set = HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        let ps = paths |> Array.map normalize |> Array.filter (fun p -> p <> "" && set.Add p)
-        programs <- ps
-        lookup <- set
+        let es = entries |> Array.map normalize |> Array.filter (fun e -> e <> "" && set.Add e)
+        let paths = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        let apps = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        for e in es do
+            match Apps.appIdOfEntry e with
+            | Some(id) -> apps.Add(id) |> ignore
+            | None -> paths.Add(e) |> ignore
+        programs <- es
+        lookup <- { paths = paths; apps = apps }
 
 let getExcludedPrograms () = Exclusion.Programs
 
 // On the input thread, which looks them up (InputThread)
-let setExcludedPrograms (paths: string[]) =
-    Debug.WriteLine(sprintf "setExcludedPrograms: %A" paths)
-    InputThread.invoke (fun () -> Exclusion.SetPrograms paths)
+let setExcludedPrograms (entries: string[]) =
+    Debug.WriteLine(sprintf "setExcludedPrograms: %A" entries)
+    InputThread.invoke (fun () -> Exclusion.SetPrograms entries)
 
 // No program excluded (the default): nothing is looked up, the triggers work as before
-let hasExcludedPrograms () = Exclusion.Lookup.Count > 0
+let hasExcludedPrograms () = let l = Exclusion.Lookup in l.paths.Count > 0 || l.apps.Count > 0
 
-let isExcludedProgram (path: string) = Exclusion.Lookup.Contains path
+// No path excluded (only apps): the paths of the windows are not looked up
+let hasExcludedPaths () = Exclusion.Lookup.paths.Count > 0
+
+let isExcludedProgram (path: string) = Exclusion.Lookup.paths.Contains path
+
+// No app excluded: the AUMIDs of the windows are not looked up (only the paths)
+let hasExcludedApps () = Exclusion.Lookup.apps.Count > 0
+
+let isExcludedApp (appId: string) = Exclusion.Lookup.apps.Contains appId
 
 // MouseWorks by Kensington (DefaultAccelThreshold, M5, M6, M7, M8, M9)
 // http://www.nanayojapan.co.jp/support/help/tmh00017.htm
@@ -1921,6 +1941,12 @@ let private askExcludedPrograms (owner: IWin32Window) (): string[] =
                                Multiselect = true, DereferenceLinks = true, CheckFileExists = true)
     if d.ShowDialog(owner) = DialogResult.OK then d.FileNames else [||]
 
+// The programs to exclude chosen among the open windows (Apps.openWindows), in a dialog modal to
+// owner (the settings dialog): their entries, an app (UWP, or a packaged program) by its AUMID,
+// none if canceled
+let private askExcludedWindows (owner: IWin32Window) (): string[] =
+    SettingsForm.askWindows owner convLang (convLang "Select windows to exclude") Apps.openWindows
+
 // From the settings dialog (owner). The settings of the selected properties are stored first: if
 // some could not be (e.g. a read-only file, or properties not loaded: then none), switching loses
 // them, which is asked. The properties switched to are loaded only if they can be read (also if
@@ -2169,8 +2195,11 @@ let private createSettingsDialog () =
     vhAdjuster.AddNote "Used when Horizontal Scroll is enabled"
 
     let excluded = dialog.AddPage "Excluded Programs"
-    excluded.AddList(getExcludedPrograms, setExcludedPrograms, askExcludedPrograms dialog.Owner, "Add...", "Remove",
-                     tip = "The programs (.exe) whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\n(UWP / Store apps are not supported)")
+    excluded.AddList(getExcludedPrograms, setExcludedPrograms,
+                     [ "Add from Window...", askExcludedWindows dialog.Owner
+                       "Browse...", askExcludedPrograms dialog.Owner ],
+                     "Remove", Apps.describeEntry,
+                     tip = "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)")
     excluded.AddNote "Scrolling is disabled in these programs"
 
     refreshSettingsDialog <- dialog.RefreshAllLater

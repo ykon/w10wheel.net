@@ -81,6 +81,77 @@ let mutable fullPathOfProcess: uint32 -> string option =
             WinAPI.CloseHandle(hProcess) |> ignore
             if success then Some(buffer.ToString()) else None
 
+// The AUMID of a process (GetApplicationUserModelId): None if it is not of a packaged app (UWP, or a
+// packaged program such as the Notepad of Windows 11) or cannot be read
+let mutable appIdOfProcess: uint32 -> string option =
+    fun processId ->
+        let hProcess = WinAPI.OpenProcess(0x1000u, false, processId)
+        if hProcess = IntPtr.Zero then
+            None
+        else
+            let buffer = System.Text.StringBuilder(WinAPI.APPLICATION_USER_MODEL_ID_MAX_LENGTH + 1)
+            let mutable length = uint32 buffer.Capacity
+            let result = WinAPI.GetApplicationUserModelId(hProcess, &length, buffer)
+            WinAPI.CloseHandle(hProcess) |> ignore
+            if result = 0 && buffer.Length > 0 then Some(buffer.ToString()) else None
+
+// The frame of a UWP app: a top-level window of ApplicationFrameHost.exe, whose process is the same
+// for all the UWP apps (e.g. Calculator, Settings), the app in a child window (CoreWindow) of its own
+let isAppFrame (hWnd: nativeint): bool =
+    let name = System.Text.StringBuilder(64)
+    WinAPI.GetClassName(hWnd, name, name.Capacity) > 0 && name.ToString() = "ApplicationFrameWindow"
+
+type private PropertyStoreGetValue = delegate of this: nativeint * key: nativeint * value: nativeint -> int32
+
+// The AUMID set on a window (PKEY_AppUserModel_ID of SHGetPropertyStoreForWindow): ApplicationFrameHost
+// sets the one of its app on a frame. IPropertyStore called through its table (GetValue: 5th after
+// the 3 of IUnknown and GetCount, GetAt), as no COM object of .NET is made then: none left to its
+// finalizer (on another thread), it is released at once.
+let private appIdOfWindowProperty (hWnd: nativeint): string option =
+    let mutable iid = Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99") // IID_IPropertyStore
+    let mutable store = IntPtr.Zero
+    if WinAPI.SHGetPropertyStoreForWindow(hWnd, &iid, &store) <> 0 || store = IntPtr.Zero then
+        None
+    else
+        // The PROPERTYKEY (20 bytes) at 0, the PROPVARIANT (16 or 24 bytes) at 32
+        let buffer = Marshal.AllocHGlobal(64)
+        try
+            for i in 0 .. 63 do Marshal.WriteByte(buffer, i, 0uy)
+            // PKEY_AppUserModel_ID: {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5
+            Marshal.Copy(Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3").ToByteArray(), 0, buffer, 16)
+            Marshal.WriteInt32(buffer, 16, 5)
+            let table = Marshal.ReadIntPtr(store)
+            let getValue = Marshal.GetDelegateForFunctionPointer<PropertyStoreGetValue>(Marshal.ReadIntPtr(table, 5 * IntPtr.Size))
+            let result = getValue.Invoke(store, buffer, buffer + 32n)
+            // VT_LPWSTR (31): a string after the type and 3 reserved words (8 bytes)
+            if result = 0 && Marshal.ReadInt16(buffer + 32n) = 31s then
+                let s = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer + 32n, 8))
+                if String.IsNullOrEmpty(s) then None else Some(s)
+            else
+                None
+        finally
+            // Cleared also if reading it failed (zeroed first: VT_EMPTY if GetValue was not reached)
+            WinAPI.PropVariantClear(buffer + 32n) |> ignore
+            Marshal.FreeHGlobal(buffer)
+            Marshal.Release(store) |> ignore
+
+// The AUMID of the app in a frame (isAppFrame): set on the frame, else of the process of its
+// CoreWindow. None if it is not a frame, or the app is not found.
+let mutable appIdOfFrame: nativeint -> string option =
+    fun hWnd ->
+        if not (isAppFrame hWnd) then
+            None
+        else
+            match appIdOfWindowProperty hWnd with
+            | Some(id) -> Some(id)
+            | None ->
+                let core = WinAPI.FindWindowEx(hWnd, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null)
+                if core = IntPtr.Zero then None
+                else
+                    let mutable processId = 0u
+                    WinAPI.GetWindowThreadProcessId(core, &processId) |> ignore
+                    if processId = 0u then None else appIdOfProcess processId
+
 // The timer of the LR trigger's wait (EventWaiter): started for a time (ms) with what to call when it
 // ticks (once), and stopped. A WinForms timer (SetTimer): it ticks on the thread that starts it, the
 // input thread where the hooks run (InputThread), so the wait needs no thread of its own. A tick of

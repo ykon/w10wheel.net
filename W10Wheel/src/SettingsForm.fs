@@ -23,20 +23,23 @@ let private isModernStyles () =
     Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
     Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
 
-// A ComboBox (DropDownList) does not size itself: wide enough for its longest item
+// The texts of c measured (f: with a measure of a text): with the device context of its dialog once
+// it exists (not c's: the controls of the pages not shown yet have none): on a display of another
+// DPI than the main one, the screen's would measure at the DPI of the main display
+let private measuring (c: Control) (flags: TextFormatFlags) (f: (string -> Size) -> 'a): 'a =
+    let form = c.FindForm()
+    if not (isNull form) && form.IsHandleCreated then
+        use g = form.CreateGraphics()
+        f (fun text -> TextRenderer.MeasureText(g, text, c.Font, Size.Empty, flags))
+    else
+        f (fun text -> TextRenderer.MeasureText(text, c.Font, Size.Empty, flags))
+
+// A ComboBox (DropDownList) does not size itself: wide enough for its longest item. Measured again
+// at Load.
 let private fitComboBox (cb: ComboBox) =
     let textWidth =
-        let widths (measure: string -> Size) =
-            cb.Items |> Seq.cast<obj> |> Seq.map (fun item -> (measure (string item)).Width) |> Seq.fold max 0
-        // With the device context of the dialog once it exists (not the box's: the boxes of the
-        // pages not shown yet have none): on a display of another DPI than the main one, the
-        // screen's would measure at the DPI of the main display. Measured again at Load.
-        let form = cb.FindForm()
-        if not (isNull form) && form.IsHandleCreated then
-            use g = form.CreateGraphics()
-            widths (fun text -> TextRenderer.MeasureText(g, text, cb.Font))
-        else
-            widths (fun text -> TextRenderer.MeasureText(text, cb.Font))
+        measuring cb TextFormatFlags.Default (fun measure ->
+            cb.Items |> Seq.cast<obj> |> Seq.map (fun item -> (measure (string item)).Width) |> Seq.fold max 0)
     let button = SystemInformation.GetVerticalScrollBarWidthForDpi(cb.DeviceDpi)
     let padding = if isModernStyles() then 40 else 10
     cb.Width <- textWidth + button + cb.LogicalToDeviceUnits(padding)
@@ -127,6 +130,131 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
 
     if f.ShowDialog(owner) = DialogResult.OK && box.Text <> "" then Some(box.Text) else None
 
+// The programs of open windows chosen in a dialog centered on owner (e.g. the programs to exclude):
+// their entries (Apps), none if canceled. A window by its icon, its title and its program (an app's
+// name, or the file name of the .exe; the entry in its tooltip); several can be chosen (as the file
+// dialog does). Listed again by Refresh, e.g. after the window of a program not listed is opened.
+// The windows and the icons are looked up on a thread of their own (STA, for the shell), not to
+// stop the dialog: listed once found (Refresh disabled meanwhile).
+let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
+               (listWindows: unit -> Apps.OpenWindow list): string[] =
+    use f = new Form(Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
+                     MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
+                     AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink)
+    f.SuspendLayout()
+    // Built at 96 DPI and scaled when the layout resumes, as askText
+    f.AutoScaleDimensions <- SizeF(96.0f, 96.0f)
+    f.AutoScaleMode <- AutoScaleMode.Dpi
+
+    let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                     ColumnCount = 1, Padding = Padding(12))
+    let list = new ListView(View = View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false,
+                            HeaderStyle = ColumnHeaderStyle.Nonclickable, ShowItemToolTips = true,
+                            Width = 560, Height = 300, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
+    let windowColumn = list.Columns.Add("")
+    let programColumn = list.Columns.Add("")
+    let note = new Label(AutoSize = true, ForeColor = SystemColors.GrayText, Margin = Padding(3, 6, 3, 0))
+    let refresh = new Button(AutoSize = true, Anchor = AnchorStyles.Left)
+    let ok = new Button(AutoSize = true, DialogResult = DialogResult.OK, Enabled = false)
+    let cancel = new Button(AutoSize = true, DialogResult = DialogResult.Cancel)
+    // Refresh on the left, OK and Cancel on the right
+    let bottom = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
+                                      Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding(0, 8, 0, 0))
+    bottom.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+    bottom.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+    let buttons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                      WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding(0))
+    buttons.Controls.Add(ok)
+    buttons.Controls.Add(cancel)
+    bottom.Controls.Add(refresh, 0, 0)
+    bottom.Controls.Add(buttons, 1, 0)
+    table.Controls.Add(list)
+    table.Controls.Add(note)
+    table.Controls.Add(bottom)
+    f.Controls.Add(table)
+    f.AcceptButton <- ok
+    f.CancelButton <- cancel
+    f.ResumeLayout(false)
+    // The texts after the scaling, as askText
+    windowColumn.Text <- conv "Window"
+    programColumn.Text <- conv "Program"
+    note.Text <- conv "A program not listed: open its window, then Refresh"
+    refresh.Text <- conv "Refresh"
+    ok.Text <- conv "OK"
+    cancel.Text <- conv "Cancel"
+
+    // The icons of the programs, one for each entry: as small icons at the DPI of the dialog (made at
+    // Load, on its display; SmallIconSize is of the main display)
+    let images = new ImageList(ColorDepth = ColorDepth.Depth32Bit)
+    f.Disposed.Add(fun _ -> images.Dispose())
+
+    // The windows found, and the icons of the entries that had none
+    let fill (windows: Apps.OpenWindow list) (icons: (string * Bitmap) list) =
+        for (entry, icon) in icons do
+            if not (images.Images.ContainsKey(entry)) then images.Images.Add(entry, icon)
+            icon.Dispose()
+        list.BeginUpdate()
+        try
+            list.Items.Clear()
+            for w in windows do
+                let item = ListViewItem(w.title, w.entry, Tag = w.entry, ToolTipText = w.entry)
+                item.SubItems.Add(w.program) |> ignore
+                list.Items.Add(item) |> ignore
+            // The program as wide as its texts and its header (measured: HeaderSize on the last
+            // column would give it the rest of the list)
+            programColumn.AutoResize(ColumnHeaderAutoResizeStyle.ColumnContent)
+            let header = measuring list TextFormatFlags.Default (fun measure -> (measure programColumn.Text).Width)
+                         + list.LogicalToDeviceUnits(16)
+            programColumn.Width <- max programColumn.Width header
+        finally
+            list.EndUpdate()
+        // The window's title fills the rest: once the vertical scroll bar is shown or hidden for the
+        // windows listed (until EndUpdate, the width is that of the windows listed before)
+        windowColumn.Width <- max (list.ClientSize.Width - programColumn.Width) (list.ClientSize.Width / 2)
+        ok.Enabled <- list.SelectedItems.Count > 0
+
+    // The last listing started: an earlier one is dropped
+    let mutable listing = 0
+    let load () =
+        listing <- listing + 1
+        let id = listing
+        refresh.Enabled <- false
+        let known = Collections.Generic.HashSet<string>(images.Images.Keys |> Seq.cast<string>)
+        let find () =
+            let windows = try listWindows () with e -> Diagnostics.Debug.WriteLine("listWindows: " + e.Message); []
+            let icons =
+                windows |> List.map (fun w -> w.entry) |> List.distinct |> List.filter (known.Contains >> not)
+                |> List.choose (fun entry -> (try Apps.entryIcon entry with _ -> None) |> Option.map (fun icon -> entry, icon))
+            windows, icons
+        let found (windows, icons: (string * Bitmap) list) =
+            if id = listing && not f.IsDisposed then
+                fill windows icons
+                refresh.Enabled <- true
+            else
+                for (_, icon) in icons do icon.Dispose()
+        let ui = Threading.SynchronizationContext.Current
+        if isNull ui then
+            found (find ())
+        else
+            let t = Threading.Thread((fun () ->
+                let result = find ()
+                ui.Post((fun _ -> found result), null)), IsBackground = true, Name = "List windows")
+            t.SetApartmentState(Threading.ApartmentState.STA)
+            t.Start()
+
+    list.SelectedIndexChanged.Add(fun _ -> ok.Enabled <- list.SelectedItems.Count > 0)
+    list.ItemActivate.Add(fun _ -> if list.SelectedItems.Count > 0 then f.DialogResult <- DialogResult.OK)
+    refresh.Click.Add(fun _ -> load (); list.Focus() |> ignore)
+    f.Load.Add(fun _ ->
+        images.ImageSize <- list.LogicalToDeviceUnits(Size(16, 16))
+        list.SmallImageList <- images
+        load ())
+
+    if f.ShowDialog(owner) = DialogResult.OK then
+        list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Tag :?> string) |> Seq.distinct |> Array.ofSeq
+    else
+        [||]
+
 // The kind of a note of a page (SettingsPage.AddNote, AddStatus): its icon (the stock icons of
 // Windows) and its color. Warning: a setting does not work as it is set (e.g. no trigger), in the
 // color of the texts; Info: an explanation (e.g. what a setting depends on), in gray; Plain: in
@@ -176,6 +304,12 @@ let private noteRow (getNote: unit -> (NoteKind * string) option) (indent: bool)
 // the properties): a number being typed is dropped. tip (of the Add methods): an English text
 // shown on the controls (setTip), converted as the other texts; key: the name of the setting in
 // the properties file, shown after it (to find it in the file and the Readme).
+// An item of the list of SettingsPage.AddList: its text as it is shown now, changed in place when
+// it is looked up (ToString: the text read by the list's accessibility, GetItemText)
+type private ListRow(text: string) =
+    member val Text = text with get, set
+    override this.ToString() = this.Text
+
 type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
                             isRefreshing: unit -> bool, changed: unit -> unit, changedLater: unit -> unit,
                             flushChanged: unit -> unit, setTip: Control -> string -> string option -> unit,
@@ -353,35 +487,170 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         tipOn [l; cb] tip key
         addRow [l :> Control, 1; cb :> Control, 2]
 
-    // A list of items (e.g. the paths of the excluded programs) with Add and Remove under it. get:
-    // the items; set: the items as they are to be (a change by the user). ask: the items to add
-    // (e.g. chosen in a file dialog), none if canceled; they are selected once added. Remove (or
-    // the Delete key) removes the selected items. A long item scrolls horizontally: the list keeps
-    // its width.
-    member _.AddList (get: unit -> string[], set: string[] -> unit, ask: unit -> string[],
-                      addText: string, removeText: string, ?tip: string, ?key: string) =
+    // A list of items (e.g. the entries of the excluded programs) with the Add buttons and Remove
+    // under it. get: the items; set: the items as they are to be (a change by the user). adds: the
+    // text of each Add button and its ask: the items to add (e.g. chosen in a file dialog), none if
+    // canceled; they are selected once added. Remove (or the Delete key) removes the selected
+    // items. describe: an item as it is shown, and whether it is found (else it is gray after a
+    // warning icon, e.g. an uninstalled program), looked up when the items change, and again when
+    // the list is shown (its page, or the dialog shown again: a program may have been uninstalled
+    // meanwhile). It is called for each item on a thread of its own (STA, for the shell), not to
+    // stop the dialog (e.g. File.Exists waiting for a network share that does not answer), nor the
+    // other items (up to 4 at a time, the others waiting): each is shown once looked up, meanwhile
+    // as it was, or as it is written and found. An item still being looked up (or waiting) is not
+    // looked up again. A long item scrolls horizontally: the list keeps its width.
+    member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
+                      removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
+        // Drawn here: the items not found in gray after a warning icon
         let lb = new ListBox(Width = 380, Height = 150, IntegralHeight = false, HorizontalScrollbar = true,
-                             SelectionMode = SelectionMode.MultiExtended, Anchor = AnchorStyles.Left)
-        // The items shown (set by refresh)
+                             SelectionMode = SelectionMode.MultiExtended, Anchor = AnchorStyles.Left,
+                             DrawMode = DrawMode.OwnerDrawFixed)
+        // The items shown (set by refresh), and their texts and whether they are found
         let mutable shown: string[] = [||]
-        let add = new Button(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0, 0, 6, 0))
+        let mutable described: (string * bool)[] = [||]
+        let addButtons =
+            adds |> List.map (fun (text, ask) ->
+                text, ask, new Button(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0, 0, 6, 0)))
         let remove = new Button(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0),
                                 Enabled = false)  // Nothing selected: also when there is no item (never shown)
         let buttons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                           WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(3, 3, 3, 3))
-        buttons.Controls.Add(add)
+        for (_, _, add) in addButtons do buttons.Controls.Add(add)
         buttons.Controls.Add(remove)
 
+        // The warning icon of the items not found (the stock icon, as on the notes), as high as the
+        // text: while some are not found, the texts of all the items start after its place (else at
+        // the left of the list)
+        let mutable warning: Bitmap = null
+        lb.Disposed.Add(fun _ -> if not (isNull warning) then warning.Dispose())
+        let textLeft () =
+            let pad = lb.LogicalToDeviceUnits(2)
+            if isNull warning || described |> Array.forall snd then pad
+            else pad + warning.Width + lb.LogicalToDeviceUnits(4)
+
+        // The line as high as the text, and the list as wide as the longest text (scrolled): an owner
+        // drawn list sets neither, also when the font changes (another DPI). The icon made again.
+        // Measured as fitComboBox: with the device context of the dialog. Again at retext (the dialog
+        // shown, on its display).
+        let fitText () =
+            let height = max 1 (measuring lb TextFormatFlags.Default (fun measure -> (measure "Ag").Height))
+            lb.ItemHeight <- height
+            let size = max 8 (height - lb.LogicalToDeviceUnits(2))
+            if isNull warning || warning.Height <> size then
+                use icon = SystemIcons.GetStockIcon(StockIconId.Warning, size)
+                let old = warning
+                warning <- icon.ToBitmap()
+                if not (isNull old) then old.Dispose()
+            let widths = measuring lb TextFormatFlags.NoPrefix (fun measure ->
+                described |> Array.map (fun (text, _) -> (measure text).Width))
+            lb.HorizontalExtent <- (if widths.Length = 0 then 0 else Array.max widths) + textLeft () + lb.LogicalToDeviceUnits(4)
+        lb.FontChanged.Add(fun _ -> fitText ())
+        // A selected item on a tint of the highlight color (as the selected page in the list of the
+        // pages), lighter when the list has not the focus: its text keeps its color (gray if not
+        // found), which the highlight color with its text would hide. In high contrast, as Windows
+        // draws it.
+        let tinted () = not SystemInformation.HighContrast
+        lb.GotFocus.Add(fun _ -> lb.Invalidate())
+        lb.LostFocus.Add(fun _ -> lb.Invalidate())
+        lb.DrawItem.Add(fun e ->
+            let selected = e.State.HasFlag(DrawItemState.Selected)
+            if selected && tinted () then
+                use brush = new SolidBrush(highlightTint (if lb.Focused then 0.25 else 0.12))
+                e.Graphics.FillRectangle(brush, e.Bounds)
+            elif selected then
+                e.DrawBackground()
+            else
+                use brush = new SolidBrush(lb.BackColor)
+                e.Graphics.FillRectangle(brush, e.Bounds)
+            if e.Index >= 0 && e.Index < described.Length then
+                let text, found = described.[e.Index]
+                let color =
+                    if selected && not (tinted ()) then SystemColors.HighlightText
+                    elif found then lb.ForeColor
+                    else SystemColors.GrayText
+                if not found && not (isNull warning) then
+                    e.Graphics.DrawImage(warning, e.Bounds.X + lb.LogicalToDeviceUnits(2),
+                                         e.Bounds.Y + (e.Bounds.Height - warning.Height) / 2, warning.Width, warning.Height)
+                let left = textLeft ()
+                let bounds = Rectangle(e.Bounds.X + left, e.Bounds.Y, e.Bounds.Width - left, e.Bounds.Height)
+                TextRenderer.DrawText(e.Graphics, text, e.Font, bounds, color,
+                                      TextFormatFlags.Left ||| TextFormatFlags.VerticalCenter |||
+                                      TextFormatFlags.SingleLine ||| TextFormatFlags.NoPrefix)
+            e.DrawFocusRectangle())
+
         let updateRemove () = remove.Enabled <- lb.SelectedIndices.Count > 0
-        let show (items: string[]) =
+        // New items, as they are described: none selected
+        let showDescribed (texts: (string * bool)[]) =
+            described <- texts
             lb.BeginUpdate()
             try
                 lb.Items.Clear()
-                lb.Items.AddRange(items |> Array.map box)
+                lb.Items.AddRange(texts |> Array.map (fun (text, _) -> box (ListRow(text))))
+                fitText ()
             finally
                 lb.EndUpdate()
-            shown <- items
             updateRemove ()
+
+        // An item looked up: shown where it is still (the items may have changed meanwhile), its row
+        // changed in place (the list is not made again: its selection, its caret, the anchor of a
+        // Shift selection and its scroll are kept)
+        let showLookedUp (item: string) (text: string * bool) =
+            if not lb.IsDisposed then
+                let texts = Array.zip shown described |> Array.map (fun (i, t) -> if i = item then text else t)
+                if texts <> described then
+                    texts |> Array.iteri (fun i (t, _) ->
+                        if i < lb.Items.Count then
+                            match lb.Items.[i] with
+                            | :? ListRow as row -> row.Text <- t
+                            | _ -> ())
+                    described <- texts
+                    fitText ()
+                    lb.Invalidate()
+
+        // The items being looked up or waiting for it, those waiting, and how many threads look
+        // up (only read and changed on the UI thread): a thread for each item (one that does not
+        // return keeps its own), at most MAX_LOOKUPS at a time
+        let MAX_LOOKUPS = 4
+        let lookingUp = Collections.Generic.HashSet<string>()
+        let waiting = Collections.Generic.Queue<string>()
+        let mutable running = 0
+        let rec startLookups (ui: Threading.SynchronizationContext) =
+            // None once the list is disposed (with the dialog)
+            while running < MAX_LOOKUPS && waiting.Count > 0 && not lb.IsDisposed do
+                let item = waiting.Dequeue()
+                // Removed meanwhile: not looked up
+                if not (Array.contains item shown) then
+                    lookingUp.Remove(item) |> ignore
+                else
+                    running <- running + 1
+                    let t = Threading.Thread((fun () ->
+                        let text = try Some(describe item) with e -> Diagnostics.Debug.WriteLine("describe: " + e.Message); None
+                        ui.Post((fun _ ->
+                            running <- running - 1
+                            lookingUp.Remove(item) |> ignore
+                            text |> Option.iter (showLookedUp item)
+                            startLookups ui), null)),
+                        IsBackground = true, Name = "Describe item")
+                    t.SetApartmentState(Threading.ApartmentState.STA)
+                    t.Start()
+        let describeLater () =
+            // Null in the tests (no message loop): then not looked up
+            let ui = Threading.SynchronizationContext.Current
+            if not (isNull ui) then
+                for item in Array.distinct shown do
+                    if lookingUp.Add(item) then waiting.Enqueue(item)
+                startLookups ui
+
+        let show (items: string[]) =
+            // An item already shown keeps its text until it is looked up again
+            let known = Collections.Generic.Dictionary<string, string * bool>()
+            Array.zip shown described |> Array.iter (fun (item, text) -> known.[item] <- text)
+            shown <- items
+            showDescribed (items |> Array.map (fun item ->
+                match known.TryGetValue(item) with
+                | true, text -> text
+                | _ -> (item, true)))
+            describeLater ()
 
         lb.SelectedIndexChanged.Add(fun _ -> updateRemove ())
         // The change shows the items again (changed refreshes the dialog)
@@ -394,18 +663,19 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 // The item after the removed ones selected, as Explorer does: Delete again goes on
                 if lb.Items.Count > 0 then lb.SelectedIndex <- min index (lb.Items.Count - 1)
 
-        add.Click.Add(fun _ ->
-            // A number waiting to be stored first, as the buttons of the dialog do
-            flushChanged ()
-            let added = ask ()
-            if added.Length > 0 then
-                let chosen = Collections.Generic.HashSet<string>(added, StringComparer.OrdinalIgnoreCase)
-                setItems (Array.append shown added)
-                // The items chosen selected: the new ones, and those already in the list (where they
-                // were), which shows them
-                lb.ClearSelected()
-                shown |> Array.iteri (fun i item -> if chosen.Contains item then lb.SetSelected(i, true))
-                lb.Focus() |> ignore)
+        for (_, ask, add) in addButtons do
+            add.Click.Add(fun _ ->
+                // A number waiting to be stored first, as the buttons of the dialog do
+                flushChanged ()
+                let added = ask ()
+                if added.Length > 0 then
+                    let chosen = Collections.Generic.HashSet<string>(added, StringComparer.OrdinalIgnoreCase)
+                    setItems (Array.append shown added)
+                    // The items chosen selected: the new ones, and those already in the list (where
+                    // they were), which shows them
+                    lb.ClearSelected()
+                    shown |> Array.iteri (fun i item -> if chosen.Contains item then lb.SetSelected(i, true))
+                    lb.Focus() |> ignore)
         remove.Click.Add(fun _ ->
             flushChanged ()
             removeSelected ()
@@ -419,11 +689,82 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             // Only if they have changed: the selection is kept
             refresh = (fun () -> let items = get() in if items <> shown then show items)
             retext = (fun () ->
-                add.Text <- conv addText
-                remove.Text <- conv removeText) }
+                for (text, _, add) in addButtons do add.Text <- conv text
+                remove.Text <- conv removeText
+                fitText ()) }
         tipOn [lb] tip key
         addRow [lb :> Control, 3]
         addRow [buttons :> Control, 3]
+
+        // A key typed selects the next item whose shown text starts with the keys typed (within a
+        // second: a prefix, or the last key alone if none starts with it; the same key again: the
+        // next one), as the list box does, but with the
+        // texts shown now: it would search those its items had when added (e.g. the AUMID of an app,
+        // not its name looked up later)
+        let mutable typed = ""
+        let mutable typedAt = DateTime.MinValue
+        // The search ends when the caret is moved otherwise (the arrow keys, Home..., a click) or
+        // the list loses the focus: e.g. Space then selects the caret's item, not a search with a space
+        let endSearch () = typed <- ""
+        lb.KeyDown.Add(fun e ->
+            match e.KeyCode with
+            | Keys.Up | Keys.Down | Keys.Left | Keys.Right | Keys.PageUp | Keys.PageDown | Keys.Home | Keys.End
+            | Keys.Delete -> endSearch ()
+            | _ -> ())
+        lb.MouseDown.Add(fun _ -> endSearch ())
+        lb.LostFocus.Add(fun _ -> endSearch ())
+        lb.KeyPress.Add(fun e ->
+            let now = DateTime.UtcNow
+            let searching = typed <> "" && (now - typedAt).TotalMilliseconds <= 1000.0
+            // Space selects (the caret's item, e.g. after Ctrl+arrow keys), as the list box does,
+            // unless in a search (a name with a space)
+            if not (Char.IsControl(e.KeyChar)) && not (Control.ModifierKeys.HasFlag(Keys.Control))
+               && (e.KeyChar <> ' ' || searching) then
+                e.Handled <- true
+                let key = string e.KeyChar
+                typed <- if searching then typed + key else key
+                typedAt <- now
+                // The same key repeated (in any case, as searched): its next item, as with a single key
+                let isKey (c: char) = String.Equals(string c, key, StringComparison.CurrentCultureIgnoreCase)
+                let repeated = typed.Length > 1 && typed |> Seq.forall isKey
+                let prefix = if repeated then key else typed
+                let count = described.Length
+                if count > 0 then
+                    // The caret (LB_GETCARETINDEX, 0x19F): the item with the focus rectangle
+                    let caret = if lb.IsHandleCreated then int (WinAPI.SendMessage(lb.Handle, 0x19Fu, IntPtr.Zero, IntPtr.Zero)) else 0
+                    let current = if caret >= 0 && caret < count then caret else 0
+                    // From the next item for a new search of one key if the caret's is selected, else
+                    // from the caret's (e.g. the list just focused with none selected)
+                    let search (prefix: string) =
+                        let start = if prefix.Length = 1 && lb.GetSelected(current) then current + 1 else current
+                        Seq.init count (fun k -> (start + k) % count)
+                        |> Seq.tryFind (fun i -> (fst described.[i]).StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
+                    let found =
+                        match search prefix with
+                        | None when prefix.Length > 1 ->
+                            // No item starts with the keys typed: a new search from the last key
+                            typed <- key
+                            search key
+                        | found -> found
+                    found |> Option.iter (fun i ->
+                        lb.ClearSelected()
+                        lb.SetSelected(i, true)
+                        if lb.IsHandleCreated then
+                            WinAPI.SendMessage(lb.Handle, 0x19Cu, nativeint i, IntPtr.Zero) |> ignore
+                            WinAPI.SendMessage(lb.Handle, 0x19Eu, nativeint i, IntPtr.Zero) |> ignore))
+
+        // The items looked up again when the list is shown
+        let describeAgain () = describeLater ()
+        lb.VisibleChanged.Add(fun _ -> if lb.Visible then describeAgain ())
+        // The dialog shown again (hidden, its pages raise no VisibleChanged): once, the handle may be
+        // created again
+        let mutable formHooked = false
+        lb.HandleCreated.Add(fun _ ->
+            let form = lb.FindForm()
+            if not formHooked && not (isNull form) then
+                formHooked <- true
+                // Only if the list is shown (its page): else when its page is shown (VisibleChanged above)
+                form.VisibleChanged.Add(fun _ -> if form.Visible && lb.Visible then describeAgain ()))
 
     // A group of its own (one panel): the other radio buttons of the page are not unchecked.
     // enabled: as AddCheck.

@@ -327,6 +327,105 @@ extern nativeint GetAncestor(nativeint hWnd, uint32 gaFlags)
 [<DllImport("user32.dll", SetLastError = true)>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool GetCursorPos(POINT& lpPoint);
 
+// The apps (UWP and the packaged programs) known by their AUMID (Application User Model ID):
+// Host.appIdOfProcess, Host.appIdOfFrame, Apps
+
+// ERROR_SUCCESS (0), or e.g. APPMODEL_ERROR_NO_APPLICATION (15703: not a packaged process). The
+// length counts the null at the end. PROCESS_QUERY_LIMITED_INFORMATION is enough.
+[<DllImport("kernel32.dll", CharSet = CharSet.Unicode)>]
+extern int32 GetApplicationUserModelId(nativeint hProcess, uint32& applicationUserModelIdLength, [<Out>]System.Text.StringBuilder applicationUserModelId)
+
+let APPLICATION_USER_MODEL_ID_MAX_LENGTH = 130
+
+// The packages of a family: with no buffers, ERROR_INSUFFICIENT_BUFFER (122) with their count and
+// the length of the buffer of their full names (in chars)
+[<DllImport("kernel32.dll", CharSet = CharSet.Unicode)>]
+extern int32 GetPackagesByPackageFamily(string packageFamilyName, uint32& count, nativeint packageFullNames, uint32& bufferLength, nativeint buffer)
+
+// The folder of a package (its length in chars, with the null)
+[<DllImport("kernel32.dll", CharSet = CharSet.Unicode)>]
+extern int32 GetPackagePathByFullName(string packageFullName, uint32& pathLength, [<Out>]System.Text.StringBuilder path)
+
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern int32 GetClassName(nativeint hWnd, [<Out>]System.Text.StringBuilder lpClassName, int32 nMaxCount)
+
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern nativeint FindWindowEx(nativeint hWndParent, nativeint hWndChildAfter, string lpszClass, string lpszWindow)
+
+// An IPropertyStore (its pointer, released by Marshal.Release)
+[<DllImport("shell32.dll")>]
+extern int32 SHGetPropertyStoreForWindow(nativeint hwnd, Guid& riid, nativeint& ppv)
+
+[<DllImport("ole32.dll")>]
+extern int32 PropVariantClear(nativeint pvar)
+
+type EnumWindowsProc = delegate of hWnd: nativeint * lParam: nativeint -> bool
+
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool EnumWindows(EnumWindowsProc lpEnumFunc, nativeint lParam)
+
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool IsWindowVisible(nativeint hWnd)
+
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern int32 GetWindowTextLength(nativeint hWnd)
+
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern int32 GetWindowText(nativeint hWnd, [<Out>]System.Text.StringBuilder lpString, int32 nMaxCount)
+
+// GW_OWNER (4)
+[<DllImport("user32.dll")>]
+extern nativeint GetWindow(nativeint hWnd, uint32 uCmd)
+
+// The desktop window of the shell (Program Manager)
+[<DllImport("user32.dll")>]
+extern nativeint GetShellWindow()
+
+// GWL_EXSTYLE (-20)
+[<DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")>]
+extern nativeint GetWindowLongPtr(nativeint hWnd, int32 nIndex)
+
+let WS_EX_TOOLWINDOW = 0x80L
+let WS_EX_APPWINDOW = 0x40000L
+
+// DWMWA_CLOAKED (14): not 0 if the window is cloaked (e.g. a suspended UWP app, or on another
+// virtual desktop)
+[<DllImport("dwmapi.dll")>]
+extern int32 DwmGetWindowAttribute(nativeint hwnd, uint32 dwAttribute, uint32& pvAttribute, uint32 cbAttribute)
+
+// The item of a parsing name (e.g. shell:AppsFolder\<AUMID>): a PIDL freed by Marshal.FreeCoTaskMem
+[<DllImport("shell32.dll", CharSet = CharSet.Unicode)>]
+extern int32 SHParseDisplayName(string pszName, nativeint pbc, nativeint& ppidl, uint32 sfgaoIn, nativeint psfgaoOut)
+
+[<Struct; StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)>]
+type SHFILEINFO =
+    val mutable hIcon: nativeint
+    val mutable iIcon: int32
+    val mutable dwAttributes: uint32
+    [<MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)>] val mutable szDisplayName: string
+    [<MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)>] val mutable szTypeName: string
+
+let SHGFI_ICON = 0x100u
+let SHGFI_DISPLAYNAME = 0x200u
+let SHGFI_SMALLICON = 0x1u
+let SHGFI_PIDL = 0x8u
+
+// Of a PIDL (SHGFI_PIDL) or a path: 0 if it fails. An icon got (SHGFI_ICON) is destroyed by
+// DestroyIcon.
+[<DllImport("shell32.dll", EntryPoint = "SHGetFileInfoW", CharSet = CharSet.Unicode)>]
+extern nativeint SHGetFileInfoPidl(nativeint pidl, uint32 dwFileAttributes, SHFILEINFO& psfi, uint32 cbFileInfo, uint32 uFlags)
+
+[<DllImport("shell32.dll", EntryPoint = "SHGetFileInfoW", CharSet = CharSet.Unicode)>]
+extern nativeint SHGetFileInfoPath(string pszPath, uint32 dwFileAttributes, SHFILEINFO& psfi, uint32 cbFileInfo, uint32 uFlags)
+
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool DestroyIcon(nativeint hIcon)
+
+// The caret and the anchor (of a Shift selection) of a list box (SettingsPage.AddList):
+// LB_GETCARETINDEX (0x19F), LB_SETCARETINDEX (0x19E), LB_SETANCHORINDEX (0x19C)
+[<DllImport("user32.dll")>]
+extern nativeint SendMessage(nativeint hWnd, uint32 msg, nativeint wParam, nativeint lParam)
+
 // The file of new properties (Properties.NewFile)
 let GENERIC_WRITE = 0x40000000u
 let DELETE = 0x00010000u
