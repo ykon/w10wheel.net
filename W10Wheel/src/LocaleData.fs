@@ -195,7 +195,7 @@ let private JapaneseMessage =
         "First direction threshold", "初回判定閾値";
         "Switching threshold", "切り替え閾値";
         
-        "Excluded Programs", "除外するプログラム";
+        "Excluded Programs", "除外リスト";
         "Add from Window...", "ウィンドウから追加...";
         "Browse...", "参照...";
         "Remove", "削除";
