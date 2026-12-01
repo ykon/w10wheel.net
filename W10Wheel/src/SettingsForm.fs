@@ -23,20 +23,23 @@ let private isModernStyles () =
     Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
     Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
 
-// A ComboBox (DropDownList) does not size itself: wide enough for its longest item
+// The texts of c measured (f: with a measure of a text): with the device context of its dialog once
+// it exists (not c's: the controls of the pages not shown yet have none): on a display of another
+// DPI than the main one, the screen's would measure at the DPI of the main display
+let private measuring (c: Control) (flags: TextFormatFlags) (f: (string -> Size) -> 'a): 'a =
+    let form = c.FindForm()
+    if not (isNull form) && form.IsHandleCreated then
+        use g = form.CreateGraphics()
+        f (fun text -> TextRenderer.MeasureText(g, text, c.Font, Size.Empty, flags))
+    else
+        f (fun text -> TextRenderer.MeasureText(text, c.Font, Size.Empty, flags))
+
+// A ComboBox (DropDownList) does not size itself: wide enough for its longest item. Measured again
+// at Load.
 let private fitComboBox (cb: ComboBox) =
     let textWidth =
-        let widths (measure: string -> Size) =
-            cb.Items |> Seq.cast<obj> |> Seq.map (fun item -> (measure (string item)).Width) |> Seq.fold max 0
-        // With the device context of the dialog once it exists (not the box's: the boxes of the
-        // pages not shown yet have none): on a display of another DPI than the main one, the
-        // screen's would measure at the DPI of the main display. Measured again at Load.
-        let form = cb.FindForm()
-        if not (isNull form) && form.IsHandleCreated then
-            use g = form.CreateGraphics()
-            widths (fun text -> TextRenderer.MeasureText(g, text, cb.Font))
-        else
-            widths (fun text -> TextRenderer.MeasureText(text, cb.Font))
+        measuring cb TextFormatFlags.Default (fun measure ->
+            cb.Items |> Seq.cast<obj> |> Seq.map (fun item -> (measure (string item)).Width) |> Seq.fold max 0)
     let button = SystemInformation.GetVerticalScrollBarWidthForDpi(cb.DeviceDpi)
     let padding = if isModernStyles() then 40 else 10
     cb.Width <- textWidth + button + cb.LogicalToDeviceUnits(padding)
@@ -180,10 +183,10 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     ok.Text <- conv "OK"
     cancel.Text <- conv "Cancel"
 
-    // The icons of the programs (of the size of the small icons of Windows), one for each entry
-    let images = new ImageList(ColorDepth = ColorDepth.Depth32Bit, ImageSize = SystemInformation.SmallIconSize)
+    // The icons of the programs, one for each entry: as small icons at the DPI of the dialog (made at
+    // Load, on its display; SmallIconSize is of the main display)
+    let images = new ImageList(ColorDepth = ColorDepth.Depth32Bit)
     f.Disposed.Add(fun _ -> images.Dispose())
-    list.SmallImageList <- images
 
     // The windows found, and the icons of the entries that had none
     let fill (windows: Apps.OpenWindow list) (icons: (string * Bitmap) list) =
@@ -200,7 +203,8 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
             // The program as wide as its texts and its header (measured: HeaderSize on the last
             // column would give it the rest of the list); the window's title fills the rest
             programColumn.AutoResize(ColumnHeaderAutoResizeStyle.ColumnContent)
-            let header = TextRenderer.MeasureText(programColumn.Text, list.Font).Width + list.LogicalToDeviceUnits(16)
+            let header = measuring list TextFormatFlags.Default (fun measure -> (measure programColumn.Text).Width)
+                         + list.LogicalToDeviceUnits(16)
             programColumn.Width <- max programColumn.Width header
             let scrollBar = SystemInformation.GetVerticalScrollBarWidthForDpi(list.DeviceDpi)
             windowColumn.Width <- max (list.ClientSize.Width - programColumn.Width - scrollBar) (list.ClientSize.Width / 2)
@@ -240,7 +244,10 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     list.SelectedIndexChanged.Add(fun _ -> ok.Enabled <- list.SelectedItems.Count > 0)
     list.ItemActivate.Add(fun _ -> if list.SelectedItems.Count > 0 then f.DialogResult <- DialogResult.OK)
     refresh.Click.Add(fun _ -> load (); list.Focus() |> ignore)
-    f.Load.Add(fun _ -> load ())
+    f.Load.Add(fun _ ->
+        images.ImageSize <- list.LogicalToDeviceUnits(Size(16, 16))
+        list.SmallImageList <- images
+        load ())
 
     if f.ShowDialog(owner) = DialogResult.OK then
         list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Tag :?> string) |> Seq.distinct |> Array.ofSeq
@@ -516,8 +523,10 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
         // The line as high as the text, and the list as wide as the longest text (scrolled): an owner
         // drawn list sets neither, also when the font changes (another DPI). The icon made again.
+        // Measured as fitComboBox: with the device context of the dialog. Again at retext (the dialog
+        // shown, on its display).
         let fitText () =
-            let height = max 1 (TextRenderer.MeasureText("Ag", lb.Font).Height)
+            let height = max 1 (measuring lb TextFormatFlags.Default (fun measure -> (measure "Ag").Height))
             lb.ItemHeight <- height
             let size = max 8 (height - lb.LogicalToDeviceUnits(2))
             if isNull warning || warning.Height <> size then
@@ -525,8 +534,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 let old = warning
                 warning <- icon.ToBitmap()
                 if not (isNull old) then old.Dispose()
-            let widths = described |> Array.map (fun (text, _) ->
-                TextRenderer.MeasureText(text, lb.Font, Size.Empty, TextFormatFlags.NoPrefix).Width)
+            let widths = measuring lb TextFormatFlags.NoPrefix (fun measure ->
+                described |> Array.map (fun (text, _) -> (measure text).Width))
             lb.HorizontalExtent <- (if widths.Length = 0 then 0 else Array.max widths) + textLeft () + lb.LogicalToDeviceUnits(4)
         lb.FontChanged.Add(fun _ -> fitText ())
         // A selected item on a tint of the highlight color (as the selected page in the list of the
@@ -672,7 +681,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             refresh = (fun () -> let items = get() in if items <> shown then show items)
             retext = (fun () ->
                 for (text, _, add) in addButtons do add.Text <- conv text
-                remove.Text <- conv removeText) }
+                remove.Text <- conv removeText
+                fitText ()) }
         tipOn [lb] tip key
         addRow [lb :> Control, 3]
         addRow [buttons :> Control, 3]
