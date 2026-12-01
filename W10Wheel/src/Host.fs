@@ -120,20 +120,18 @@ let private appIdOfWindowProperty (hWnd: nativeint): string option =
             // PKEY_AppUserModel_ID: {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5
             Marshal.Copy(Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3").ToByteArray(), 0, buffer, 16)
             Marshal.WriteInt32(buffer, 16, 5)
-            let value = buffer + 32n
             let table = Marshal.ReadIntPtr(store)
             let getValue = Marshal.GetDelegateForFunctionPointer<PropertyStoreGetValue>(Marshal.ReadIntPtr(table, 5 * IntPtr.Size))
-            let result = getValue.Invoke(store, buffer, value)
+            let result = getValue.Invoke(store, buffer, buffer + 32n)
             // VT_LPWSTR (31): a string after the type and 3 reserved words (8 bytes)
-            let id =
-                if result = 0 && Marshal.ReadInt16(value) = 31s then
-                    let s = Marshal.PtrToStringUni(Marshal.ReadIntPtr(value, 8))
-                    if String.IsNullOrEmpty(s) then None else Some(s)
-                else
-                    None
-            WinAPI.PropVariantClear(value) |> ignore
-            id
+            if result = 0 && Marshal.ReadInt16(buffer + 32n) = 31s then
+                let s = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer + 32n, 8))
+                if String.IsNullOrEmpty(s) then None else Some(s)
+            else
+                None
         finally
+            // Cleared also if reading it failed (zeroed first: VT_EMPTY if GetValue was not reached)
+            WinAPI.PropVariantClear(buffer + 32n) |> ignore
             Marshal.FreeHGlobal(buffer)
             Marshal.Release(store) |> ignore
 
