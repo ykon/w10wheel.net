@@ -13,7 +13,9 @@ open System.Runtime.InteropServices
 // Protocol (version 1):
 // - The window: a message-only window (its parent HWND_MESSAGE) of the class "W10Wheel.Command",
 //   the same in all three. Made by the running instance once it is ready (its hooks and tray icon
-//   made, before its message loop), and destroyed first at its exit (when its message loop ends).
+//   made, before its message loop), not if it is exiting already, and destroyed at its exit.
+//   From the exit asked (Exit, a command, the Restart Manager...) until it is destroyed, the
+//   commands are refused (they would not run), but EXIT (taken: it is exiting).
 // - The sender finds every such window with FindWindowEx(HWND_MESSAGE, after, "W10Wheel.Command",
 //   NULL), after = the window found before (NULL first): FindWindow does not find message-only
 //   windows. Only those of its own session (desktop). It finds them all first, then sends the
@@ -152,6 +154,14 @@ let private wndProc (hwnd: nativeint) (msg: uint32) (wParam: nativeint) (lParam:
     if msg <> 0u && msg = messageId.Value then
         try
             match commandOf wParam lParam with
+            // Exiting (see the protocol): the loop ends, a command posted to it would not run. EXIT
+            // is taken, with nothing more to do.
+            | Some _ when Ctx.isExitRequested () ->
+                if wParam = nativeint W10_MESSAGE_EXIT then
+                    nativeint 1
+                else
+                    Debug.WriteLine(sprintf "W10Message: refused (exiting): %d" wParam)
+                    IntPtr.Zero
             | Some f ->
                 later f
                 nativeint 1

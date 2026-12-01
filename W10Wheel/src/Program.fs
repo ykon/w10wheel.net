@@ -225,12 +225,13 @@ let main argv =
     | None -> ()
     // The hooks are installed again after a resume or an unlock (see Ctx.reinstallHooks)
     SessionEvents.start ()
-    // The commands (--sendExit...) taken once all is ready: they run from the message loop
-    W10Message.createWindow () |> Option.iter (fun err -> Debug.WriteLine("W10Message.createWindow: " + err))
 
     // Not if Exit was asked already (e.g. by the Restart Manager, handled while starting): it ended
     // no loop, this one would run on. Nor the dialogs: they would only be shown for the exit.
     if not (Ctx.isExitRequested ()) then
+        // The commands (--sendExit...) taken once all is ready: they run from the message loop
+        W10Message.createWindow () |> Option.iter (fun err -> Debug.WriteLine("W10Message.createWindow: " + err))
+
         // Shown when the message loop runs (after the hooks and the tray icon)
         if openSettings then Ctx.showSettingsDialog ()
         if openRemapSettings then Ctx.showRemapDialog ()
