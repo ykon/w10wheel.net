@@ -79,20 +79,54 @@ let entryIcon (entry: string): Bitmap option =
         if WinAPI.SHGetFileInfoPath(entry, 0u, &info, fileInfoSize, iconFlags) = IntPtr.Zero then None
         else bitmapOfIcon info.hIcon
 
-// The package of an app installed (for this user): its family (the AUMID before "!") has a
-// package. For an app not in shell:AppsFolder (an app hidden from the Start menu, e.g.
-// AppListEntry="none" in its manifest), found then, by its AUMID only.
-let private isPackageInstalled (appId: string): bool =
+// The full names of the packages of a family installed (for this user)
+let private packagesOfFamily (family: string): string list =
+    let mutable count = 0u
+    let mutable length = 0u
+    // ERROR_INSUFFICIENT_BUFFER (122) with the sizes, as no buffer is given
+    if WinAPI.GetPackagesByPackageFamily(family, &count, IntPtr.Zero, &length, IntPtr.Zero) <> 122 || count = 0u then
+        []
+    else
+        // Unmanaged: the names point into the buffer
+        let names = Marshal.AllocHGlobal(int count * IntPtr.Size)
+        let buffer = Marshal.AllocHGlobal(int length * 2)
+        try
+            if WinAPI.GetPackagesByPackageFamily(family, &count, names, &length, buffer) <> 0 then []
+            else [ for i in 0 .. int count - 1 -> Marshal.PtrToStringUni(Marshal.ReadIntPtr(names, i * IntPtr.Size)) ]
+        finally
+            Marshal.FreeHGlobal(names)
+            Marshal.FreeHGlobal(buffer)
+
+// The IDs of the apps of a package (its manifest: the Id of each Application)
+let private appsOfPackage (fullName: string): string list =
+    let mutable length = 0u
+    WinAPI.GetPackagePathByFullName(fullName, &length, null) |> ignore
+    let path = Text.StringBuilder(int length + 1)
+    length <- uint32 path.Capacity
+    if WinAPI.GetPackagePathByFullName(fullName, &length, path) <> 0 then
+        []
+    else
+        try
+            Xml.Linq.XDocument.Load(Path.Combine(path.ToString(), "AppxManifest.xml")).Descendants()
+            |> Seq.filter (fun e -> e.Name.LocalName = "Application")
+            |> Seq.choose (fun e -> e.Attribute(Xml.Linq.XName.Get "Id") |> Option.ofObj |> Option.map (fun a -> a.Value))
+            |> List.ofSeq
+        with e ->
+            Diagnostics.Debug.WriteLine("appsOfPackage: " + e.Message)
+            []
+
+// An app installed (for this user): a package of its family (the AUMID before "!") has it (the ID
+// after "!", as the AUMID is matched whole). For an app not in shell:AppsFolder (an app hidden
+// from the Start menu, e.g. AppListEntry="none" in its manifest), found then, by its AUMID only.
+let private isAppInstalled (appId: string): bool =
     let i = appId.IndexOf('!')
     // Not an AUMID (no family, or no app after "!", e.g. written by hand): not found
     if i <= 0 || i = appId.Length - 1 then
         false
     else
-        let mutable count = 0u
-        let mutable length = 0u
-        // ERROR_INSUFFICIENT_BUFFER (122) with the number of packages, as no buffer is given
-        let result = WinAPI.GetPackagesByPackageFamily(appId.Substring(0, i), &count, IntPtr.Zero, &length, IntPtr.Zero)
-        (result = 0 || result = 122) && count > 0u
+        let app = appId.Substring(i + 1)
+        packagesOfFamily (appId.Substring(0, i))
+        |> List.exists (fun p -> appsOfPackage p |> List.exists (fun a -> String.Equals(a, app, StringComparison.OrdinalIgnoreCase)))
 
 // An entry as the settings dialog shows it: an app by its name and AUMID, a program by its path;
 // and whether it is found (an app installed, a program's file there: else e.g. uninstalled, or
@@ -103,7 +137,7 @@ let describeEntry (entry: string): string * bool =
     | Some(id) ->
         match appName id with
         | Some(name) -> sprintf "%s (%s)" name id, true
-        | None -> id, isPackageInstalled id
+        | None -> id, isAppInstalled id
     | None ->
         let found = try Path.IsPathFullyQualified(entry) && File.Exists(entry) with _ -> false
         entry, found
