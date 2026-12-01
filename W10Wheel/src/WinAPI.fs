@@ -368,6 +368,10 @@ extern int32 GetWindowText(nativeint hWnd, [<Out>]System.Text.StringBuilder lpSt
 [<DllImport("user32.dll")>]
 extern nativeint GetWindow(nativeint hWnd, uint32 uCmd)
 
+// The desktop window of the shell (Program Manager)
+[<DllImport("user32.dll")>]
+extern nativeint GetShellWindow()
+
 // GWL_EXSTYLE (-20)
 [<DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")>]
 extern nativeint GetWindowLongPtr(nativeint hWnd, int32 nIndex)

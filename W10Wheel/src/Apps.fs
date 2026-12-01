@@ -124,17 +124,20 @@ let private windowTitle (hWnd: nativeint) =
         WinAPI.GetWindowText(hWnd, buffer, buffer.Capacity) |> ignore
         buffer.ToString()
 
-// As the windows of Alt+Tab: visible, not cloaked (e.g. a suspended UWP app, or on another
-// virtual desktop), with no owner (not a dialog) and not a tool window (unless shown in the
-// taskbar), with a title
+// As the windows of the taskbar and Alt+Tab: visible, not cloaked (e.g. a suspended UWP app, or on
+// another virtual desktop), shown in the taskbar (WS_EX_APPWINDOW, also with an owner: e.g. the
+// main window of an app owned by a hidden window), or with no owner (not a dialog) and not a tool
+// window. Not the desktop (the shell window, Program Manager of explorer.exe: excluding it would
+// exclude Explorer), with a title.
 let private isListedWindow (hWnd: nativeint) =
     let isCloaked () =
         let mutable cloaked = 0u
         WinAPI.DwmGetWindowAttribute(hWnd, 14u, &cloaked, 4u) = 0 && cloaked <> 0u
     let exStyle = int64 (WinAPI.GetWindowLongPtr(hWnd, -20))
     WinAPI.IsWindowVisible(hWnd)
-    && WinAPI.GetWindow(hWnd, 4u) = IntPtr.Zero
-    && (exStyle &&& WinAPI.WS_EX_TOOLWINDOW = 0L || exStyle &&& WinAPI.WS_EX_APPWINDOW <> 0L)
+    && hWnd <> WinAPI.GetShellWindow()
+    && (exStyle &&& WinAPI.WS_EX_APPWINDOW <> 0L
+        || (WinAPI.GetWindow(hWnd, 4u) = IntPtr.Zero && exStyle &&& WinAPI.WS_EX_TOOLWINDOW = 0L))
     && not (isCloaked ())
 
 // The open windows (as Alt+Tab lists them, from the front), not those of W10Wheel; only those
