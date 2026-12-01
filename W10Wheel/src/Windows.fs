@@ -145,7 +145,8 @@ let private recordSentDown (input: WinAPI.MINPUT) =
 // Not checked under a lock: SendInput waits for the low-level hooks (on the input thread, where
 // Pass Mode is switched), so the check and the send cannot be made one step with the switch. The resent
 // downs and ups are checked by the hook instead, which sees them in the order the application gets
-// them (see dropResent).
+// them (see dropResent). In Pass Mode the hook is removed: the downs sent alone are not sent then
+// (sendBatch), their ups are only if they were.
 let private sendUnlessPassMode (generation: int) (input: WinAPI.MINPUT): bool =
     if Ctx.isPassMode() || Ctx.getPassModeGeneration() <> generation then
         Debug.WriteLine("sendBatch: dropped (Pass Mode)")
@@ -240,6 +241,10 @@ let private sendBatch (generation: int) (msgs: WinAPI.MINPUT[]) = lock sendLock 
             // sent after it, releasing it. Its up is then dropped by sendBatch / dropResent.
             if not (isNull unsent.Value) then
                 Debug.WriteLine("sendBatch: dropped a down (unsent ups)")
+            // Paused (as at the exit, see closing): the mouse hook is removed, it would not drop it
+            // (dropResent) if its physical up has passed already, and nothing would release it
+            elif Ctx.isPassMode() then
+                Debug.WriteLine("sendBatch: dropped a down (Pass Mode)")
             elif sendOne msgs.[0] then
                 recordSentDown msgs.[0]
             else

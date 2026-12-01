@@ -24,6 +24,9 @@ let private buttonOf (msg: int) (info: HookInfo): (int * bool) option =
     else None
 
 let private procMouseEvent (wParam: nativeint) (info: HookInfo) (callNextHook: unit -> nativeint): nativeint =
+    // The mouse hook is removed in Pass Mode (Ctx.Pass): an event comes here only while it is being
+    // turned on (between Pass Mode set and the hook removed, two calls of the UI thread to the input
+    // thread), and passes
     if Ctx.isPassMode() then
         callNextHook()
     else

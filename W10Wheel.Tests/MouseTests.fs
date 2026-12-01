@@ -385,6 +385,22 @@ let ``Pass Mode turned on ends the LR wait, the key's up is suppressed alone`` (
     Ctx.exitScrollMode ()
 
 [<Fact>]
+let ``a resent down still queued when Pass Mode is turned on is not sent`` () =
+    // The mouse hook is removed while paused: it would not drop the down if its physical up has
+    // passed already (dropResent), and nothing would release it. The sender is held by the click
+    // of a first press (it sends a click whole), the down of the second queued behind it.
+    reset DataID.LR DataID.None
+    holdSender ()
+    down Left 10 10 100 |> ignore
+    up Left 10 10 150 |> ignore
+    down Left 10 10 300 |> ignore
+    Assert.True(waitTimesOut ())
+    setPassMode true
+    releaseSender ()
+    Assert.Equal<(Button * bool) list>([ (Left, true); (Left, false) ], sentButtons 2)
+    Assert.True(noneSent 50)
+
+[<Fact>]
 let ``a single or drag trigger whose scroll cannot start passes its down and up`` () =
     // RawInput refused: the button works as if it were not the trigger, its click not lost
     for trigger, b in [ (DataID.Middle, Middle); (DataID.RightDrag, Right) ] do
