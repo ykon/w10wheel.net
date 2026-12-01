@@ -193,11 +193,11 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
                 let item = ListViewItem(w.title, w.entry, Tag = w.entry, ToolTipText = w.entry)
                 item.SubItems.Add(w.program) |> ignore
                 list.Items.Add(item) |> ignore
-            // The program as wide as its texts; the window's title fills the rest of the list
+            // The program as wide as its texts and its header (measured: HeaderSize on the last
+            // column would give it the rest of the list); the window's title fills the rest
             programColumn.AutoResize(ColumnHeaderAutoResizeStyle.ColumnContent)
-            let programWidth = programColumn.Width
-            programColumn.AutoResize(ColumnHeaderAutoResizeStyle.HeaderSize)
-            programColumn.Width <- max programWidth programColumn.Width
+            let header = TextRenderer.MeasureText(programColumn.Text, list.Font).Width + list.LogicalToDeviceUnits(16)
+            programColumn.Width <- max programColumn.Width header
             let scrollBar = SystemInformation.GetVerticalScrollBarWidthForDpi(list.DeviceDpi)
             windowColumn.Width <- max (list.ClientSize.Width - programColumn.Width - scrollBar) (list.ClientSize.Width / 2)
         finally
