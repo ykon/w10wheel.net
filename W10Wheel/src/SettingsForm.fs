@@ -474,12 +474,27 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 TextRenderer.MeasureText(text, lb.Font, Size.Empty, TextFormatFlags.NoPrefix).Width)
             lb.HorizontalExtent <- (if widths.Length = 0 then 0 else Array.max widths) + lb.LogicalToDeviceUnits(6)
         lb.FontChanged.Add(fun _ -> fitText ())
+        // A selected item on a tint of the highlight color (as the selected page in the list of the
+        // pages), lighter when the list has not the focus: its text keeps its color (gray if not
+        // found), which the highlight color with its text would hide. In high contrast, as Windows
+        // draws it.
+        let tinted () = not SystemInformation.HighContrast
+        lb.GotFocus.Add(fun _ -> lb.Invalidate())
+        lb.LostFocus.Add(fun _ -> lb.Invalidate())
         lb.DrawItem.Add(fun e ->
-            e.DrawBackground()
+            let selected = e.State.HasFlag(DrawItemState.Selected)
+            if selected && tinted () then
+                use brush = new SolidBrush(highlightTint (if lb.Focused then 0.25 else 0.12))
+                e.Graphics.FillRectangle(brush, e.Bounds)
+            elif selected then
+                e.DrawBackground()
+            else
+                use brush = new SolidBrush(lb.BackColor)
+                e.Graphics.FillRectangle(brush, e.Bounds)
             if e.Index >= 0 && e.Index < described.Length then
                 let text, found = described.[e.Index]
                 let color =
-                    if e.State.HasFlag(DrawItemState.Selected) then SystemColors.HighlightText
+                    if selected && not (tinted ()) then SystemColors.HighlightText
                     elif found then lb.ForeColor
                     else SystemColors.GrayText
                 let bounds = Rectangle(e.Bounds.X + lb.LogicalToDeviceUnits(2), e.Bounds.Y,
