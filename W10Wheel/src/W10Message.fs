@@ -16,8 +16,9 @@ open System.Runtime.InteropServices
 //   made, before its message loop), and destroyed first at its exit (when its message loop ends).
 // - The sender finds every such window with FindWindowEx(HWND_MESSAGE, after, "W10Wheel.Command",
 //   NULL), after = the window found before (NULL first): FindWindow does not find message-only
-//   windows. Only those of its own session (desktop). It sends the command to each (e.g. two
-//   implementations running at once).
+//   windows. Only those of its own session (desktop). It finds them all first, then sends the
+//   command to each (e.g. two implementations running at once): a window destroyed by the command
+//   (EXIT) would end the search from it.
 // - The message: RegisterWindowMessage("W10Wheel.Command"), the same number in all the processes
 //   of the session. Not a WM_APP number (those are each program's own), and a window of another
 //   program with the same class name does not take it for a command (it returns 0).
@@ -70,18 +71,21 @@ let private sendMessage (msg: int): bool =
         Debug.WriteLine("RegisterWindowMessage: " + WinError.getLastErrorMessage())
         false
     else
-        let rec loop (after: nativeint) (taken: bool) =
-            let hwnd = WinAPI.FindWindowEx(HWND_MESSAGE, after, CLASS_NAME, null)
-            if hwnd = IntPtr.Zero then
-                taken
-            else
-                let mutable result = IntPtr.Zero
-                let sent =
-                    WinAPI.SendMessageTimeout(hwnd, id, nativeint msg, IntPtr.Zero,
-                                              SMTO_ABORTIFHUNG ||| SMTO_ERRORONEXIT, SEND_TIMEOUT_MS, &result) <> IntPtr.Zero
-                Debug.WriteLine(sprintf "SendMessageTimeout: %b, %d" sent result)
-                loop hwnd (taken || (sent && result = nativeint 1))
-        loop IntPtr.Zero false
+        // All found before any is sent to: a window destroyed by the command (--sendExit) would end
+        // the search from it (FindWindowEx finds nothing after a window that does not exist)
+        let rec find (after: nativeint) (found: nativeint list) =
+            match WinAPI.FindWindowEx(HWND_MESSAGE, after, CLASS_NAME, null) with
+            | hwnd when hwnd = IntPtr.Zero -> List.rev found
+            | hwnd -> find hwnd (hwnd :: found)
+        let send (hwnd: nativeint) =
+            let mutable result = IntPtr.Zero
+            let sent =
+                WinAPI.SendMessageTimeout(hwnd, id, nativeint msg, IntPtr.Zero,
+                                          SMTO_ABORTIFHUNG ||| SMTO_ERRORONEXIT, SEND_TIMEOUT_MS, &result) <> IntPtr.Zero
+            Debug.WriteLine(sprintf "SendMessageTimeout: %b, %d" sent result)
+            sent && result = nativeint 1
+        // Sent to each, also after one has taken it
+        find IntPtr.Zero [] |> List.map send |> List.contains true
 
 let sendExit () =
     Debug.WriteLine("send W10_MESSAGE_EXIT")
