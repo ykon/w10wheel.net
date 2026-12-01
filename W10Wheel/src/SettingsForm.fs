@@ -470,10 +470,14 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         buttons.Controls.Add(remove)
 
         // The warning icon of the items not found (the stock icon, as on the notes), as high as the
-        // text: the texts of all the items start after its place
+        // text: while some are not found, the texts of all the items start after its place (else at
+        // the left of the list)
         let mutable warning: Bitmap = null
         lb.Disposed.Add(fun _ -> if not (isNull warning) then warning.Dispose())
-        let textLeft () = lb.LogicalToDeviceUnits(2) + (if isNull warning then 0 else warning.Width) + lb.LogicalToDeviceUnits(4)
+        let textLeft () =
+            let pad = lb.LogicalToDeviceUnits(2)
+            if isNull warning || described |> Array.forall snd then pad
+            else pad + warning.Width + lb.LogicalToDeviceUnits(4)
 
         // The line as high as the text, and the list as wide as the longest text (scrolled): an owner
         // drawn list sets neither, also when the font changes (another DPI). The icon made again.
