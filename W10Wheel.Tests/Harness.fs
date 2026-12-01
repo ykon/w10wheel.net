@@ -54,6 +54,20 @@ let private OTHER_PROGRAM = @"C:\Apps\app.exe"
 let private EXCLUDED_WINDOW = nativeint 2
 let private OTHER_WINDOW = nativeint 1
 
+// The apps (Apps): a UWP app, its frame (of ApplicationFrameHost.exe, the top-level window) with
+// its CoreWindow in it (of the app's process), and a packaged program (its path in WindowsApps,
+// changed at its updates). A window's process is its handle.
+let UWP_APP = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+let PACKAGED_APP = "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"
+let private FRAME_HOST = @"C:\Windows\System32\ApplicationFrameHost.exe"
+let private APP_FRAME = nativeint 3
+let private PACKAGED_WINDOW = nativeint 4
+let private APP_CORE = nativeint 5
+let private pointWindows = Dictionary<int * int, nativeint>()
+
+// The AUMIDs looked up (of a process or a frame) since the last reset
+let mutable appIdLookups = 0
+
 // The timer of the LR trigger's wait running (what its tick calls): ticked by waitTimesOut
 let mutable private waitTimer: (unit -> unit) option = None
 
@@ -79,10 +93,26 @@ let private installHost () =
         PASSED)
     Host.callNextKeyboardHook <- (fun _ _ _ _ -> PASSED)
     Host.getCursorPos <- (fun () -> Some(cursor))
-    Host.windowFromPoint <- (fun pt -> if excludedPoints.Contains((pt.x, pt.y)) then EXCLUDED_WINDOW else OTHER_WINDOW)
-    Host.rootWindow <- id
+    Host.windowFromPoint <- (fun pt ->
+        match pointWindows.TryGetValue((pt.x, pt.y)) with
+        | true, hWnd -> hWnd
+        | _ -> if excludedPoints.Contains((pt.x, pt.y)) then EXCLUDED_WINDOW else OTHER_WINDOW)
+    Host.rootWindow <- (fun hWnd -> if hWnd = APP_CORE then APP_FRAME else hWnd)
     Host.processIdOfWindow <- (fun hWnd -> uint32 hWnd)
-    Host.fullPathOfProcess <- (fun pid -> Some(if nativeint pid = EXCLUDED_WINDOW then EXCLUDED_PROGRAM else OTHER_PROGRAM))
+    Host.fullPathOfProcess <- (fun pid ->
+        let hWnd = nativeint pid
+        Some(if hWnd = EXCLUDED_WINDOW then EXCLUDED_PROGRAM
+             elif hWnd = APP_FRAME then FRAME_HOST
+             elif hWnd = PACKAGED_WINDOW then @"C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe"
+             elif hWnd = APP_CORE then @"C:\Program Files\WindowsApps\Microsoft.WindowsCalculator_11.2607.0.0_x64__8wekyb3d8bbwe\CalculatorApp.exe"
+             else OTHER_PROGRAM))
+    Host.appIdOfProcess <- (fun pid ->
+        appIdLookups <- appIdLookups + 1
+        let hWnd = nativeint pid
+        if hWnd = APP_CORE then Some(UWP_APP) elif hWnd = PACKAGED_WINDOW then Some(PACKAGED_APP) else None)
+    Host.appIdOfFrame <- (fun hWnd ->
+        appIdLookups <- appIdLookups + 1
+        if hWnd = APP_FRAME then Some(UWP_APP) else None)
     Host.isAdmin <- (fun () -> true)
 
 let private deleteFolder (dir: string) =
@@ -118,6 +148,12 @@ let setCursor (x: int) (y: int) = cursor <- WinAPI.POINT(x, y)
 // A point in the window of an excluded program (EXCLUDED_PROGRAM, excluded by exclude)
 let addExcludedPoint (x: int) (y: int) = excludedPoints.Add((x, y)) |> ignore
 let exclude () = Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+
+// A point on the frame of the UWP app (e.g. its title bar), in its CoreWindow, and in the window of
+// the packaged program
+let addAppFramePoint (x: int) (y: int) = pointWindows.[(x, y)] <- APP_FRAME
+let addAppCorePoint (x: int) (y: int) = pointWindows.[(x, y)] <- APP_CORE
+let addPackagedPoint (x: int) (y: int) = pointWindows.[(x, y)] <- PACKAGED_WINDOW
 
 // The inputs sent since the last call, waiting up to timeoutMs for count of them (the sender
 // thread sends them)
@@ -169,6 +205,8 @@ let reset (trigger: string) (targetVK: string) =
     appLog.Clear()
     lock keysDown (fun () -> keysDown.Clear())
     excludedPoints.Clear()
+    pointWindows.Clear()
+    appIdLookups <- 0
     cursor <- WinAPI.POINT(500, 400)
     rawInputFails <- false
     Ctx.setExcludedPrograms [||]
