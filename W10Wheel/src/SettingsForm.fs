@@ -564,10 +564,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
         let updateRemove () = remove.Enabled <- lb.SelectedIndices.Count > 0
         // The texts set as they are described; keep: the same items, their selection and the
-        // scroll kept (else none selected, as new items)
+        // scroll kept, also the horizontal one (else none selected, as new items). Set again before
+        // they are drawn.
         let showDescribed (texts: (string * bool)[]) (keep: bool) =
             let selected = if keep then lb.SelectedIndices |> Seq.cast<int> |> Array.ofSeq else [||]
             let top = lb.TopIndex
+            let left = if keep && lb.IsHandleCreated then WinAPI.GetScrollPos(lb.Handle, 0) else 0
             described <- texts
             lb.BeginUpdate()
             try
@@ -575,9 +577,11 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 lb.Items.AddRange(texts |> Array.map (fun (text, _) -> box text))
                 for i in selected do if i < lb.Items.Count then lb.SetSelected(i, true)
                 if keep && top < lb.Items.Count then lb.TopIndex <- top
+                fitText ()
+                if left > 0 then
+                    WinAPI.SendMessage(lb.Handle, 0x114u, nativeint ((left <<< 16) ||| 4), IntPtr.Zero) |> ignore
             finally
                 lb.EndUpdate()
-            fitText ()
             updateRemove ()
 
         // An item looked up: shown where it is still (the items may have changed meanwhile)
