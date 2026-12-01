@@ -447,7 +447,10 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // items. describe: an item as it is shown, and whether it is found (else it is gray after a
     // warning icon, e.g. an uninstalled program), looked up when the items change, and again when
     // the list is shown (its page, or the dialog shown again: a program may have been uninstalled
-    // meanwhile). A long item scrolls horizontally: the list keeps its width.
+    // meanwhile). It is called on a thread of its own (STA, for the shell), not to stop the dialog
+    // (e.g. File.Exists waiting for a network share that does not answer): meanwhile an item is
+    // shown as it was, or as it is written and found. A long item scrolls horizontally: the list
+    // keeps its width.
     member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
                       removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
         // Drawn here: the items not found in gray after a warning icon
@@ -526,17 +529,51 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             e.DrawFocusRectangle())
 
         let updateRemove () = remove.Enabled <- lb.SelectedIndices.Count > 0
-        let show (items: string[]) =
-            described <- items |> Array.map describe
+        // The texts set as they are described; keep: the same items, their selection and the
+        // scroll kept (else none selected, as new items)
+        let showDescribed (texts: (string * bool)[]) (keep: bool) =
+            let selected = if keep then lb.SelectedIndices |> Seq.cast<int> |> Array.ofSeq else [||]
+            let top = lb.TopIndex
+            described <- texts
             lb.BeginUpdate()
             try
                 lb.Items.Clear()
-                lb.Items.AddRange(described |> Array.map (fun (text, _) -> box text))
+                lb.Items.AddRange(texts |> Array.map (fun (text, _) -> box text))
+                for i in selected do if i < lb.Items.Count then lb.SetSelected(i, true)
+                if keep && top < lb.Items.Count then lb.TopIndex <- top
             finally
                 lb.EndUpdate()
-            shown <- items
             fitText ()
             updateRemove ()
+
+        // The last lookup started: the result of an earlier one (or of other items) is dropped
+        let mutable lookup = 0
+        let describeLater () =
+            lookup <- lookup + 1
+            let id = lookup
+            let items = shown
+            // Null in the tests (no message loop): then not looked up
+            let ui = Threading.SynchronizationContext.Current
+            if not (isNull ui) && items.Length > 0 then
+                let t = Threading.Thread((fun () ->
+                    let texts = try Some(items |> Array.map describe) with e -> Diagnostics.Debug.WriteLine("describe: " + e.Message); None
+                    texts |> Option.iter (fun texts ->
+                        ui.Post((fun _ ->
+                            if id = lookup && not lb.IsDisposed && texts <> described then showDescribed texts true), null))),
+                    IsBackground = true, Name = "Describe items")
+                t.SetApartmentState(Threading.ApartmentState.STA)
+                t.Start()
+
+        let show (items: string[]) =
+            // An item already shown keeps its text until it is looked up again
+            let known = Collections.Generic.Dictionary<string, string * bool>()
+            Array.zip shown described |> Array.iter (fun (item, text) -> known.[item] <- text)
+            shown <- items
+            showDescribed (items |> Array.map (fun item ->
+                match known.TryGetValue(item) with
+                | true, text -> text
+                | _ -> (item, true))) false
+            describeLater ()
 
         lb.SelectedIndexChanged.Add(fun _ -> updateRemove ())
         // The change shows the items again (changed refreshes the dialog)
@@ -581,12 +618,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addRow [lb :> Control, 3]
         addRow [buttons :> Control, 3]
 
-        // The items looked up again when the list is shown, the selection kept
-        let describeAgain () =
-            if shown.Length > 0 && (shown |> Array.map describe) <> described then
-                let selected = lb.SelectedIndices |> Seq.cast<int> |> Array.ofSeq
-                show shown
-                for i in selected do if i < lb.Items.Count then lb.SetSelected(i, true)
+        // The items looked up again when the list is shown
+        let describeAgain () = describeLater ()
         lb.VisibleChanged.Add(fun _ -> if lb.Visible then describeAgain ())
         // The dialog shown again (hidden, its pages raise no VisibleChanged): once, the handle may be
         // created again
