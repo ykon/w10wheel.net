@@ -62,8 +62,13 @@ let private SYNCHRONIZE = 0x00100000u
 let private EXIT_WAIT_MS = 5000u
 let private EXIT_WAIT_UNOPENED_MS = 1000
 
-// The number of the message (RegisterWindowMessage): 0 if it could not be registered
-let private messageId = lazy (WinAPI.RegisterWindowMessage(MESSAGE_NAME))
+// The number of the message (RegisterWindowMessage), registered once: 0 if it could not be. Its
+// error read at once, with it (the last error of a later call would be another's).
+let private registered =
+    lazy (
+        let id = WinAPI.RegisterWindowMessage(MESSAGE_NAME)
+        id, (if id = 0u then "RegisterWindowMessage: " + WinError.getLastErrorMessage() else ""))
+let private messageId () = fst registered.Value
 
 let private setBoolBit msg b =
     msg ||| if b then 0x10000000 else 0x00000000
@@ -85,9 +90,9 @@ let private openProcessOf (hwnd: nativeint): nativeint =
 // To each W10Wheel running (see the protocol above): true if one has taken it. waitExit (EXIT):
 // then waits for the processes that have taken it to end.
 let private sendMessage (msg: int) (waitExit: bool): bool =
-    let id = messageId.Value
+    let id = messageId ()
     if id = 0u then
-        Debug.WriteLine("RegisterWindowMessage: " + WinError.getLastErrorMessage())
+        Debug.WriteLine(snd registered.Value)
         false
     else
         // All found before any is sent to: a window destroyed by the command (--sendExit) would end
@@ -191,7 +196,7 @@ let private later (f: unit -> unit) =
 // On the UI thread (the window is made there). An exception must not leave it (a callback of
 // Windows): the message is refused then.
 let private wndProc (hwnd: nativeint) (msg: uint32) (wParam: nativeint) (lParam: nativeint): nativeint =
-    if msg <> 0u && msg = messageId.Value then
+    if msg <> 0u && msg = messageId () then
         try
             match decode wParam lParam with
             // Exiting (see the protocol): the loop ends, a command posted to it would not run. EXIT
@@ -228,8 +233,8 @@ let createWindow (): string option =
     wc.lpfnWndProc <- wndProcDelegate
     wc.hInstance <- hInstance
     wc.lpszClassName <- CLASS_NAME
-    if messageId.Value = 0u then
-        Some("RegisterWindowMessage: " + WinError.getLastErrorMessage())
+    if messageId () = 0u then
+        Some(snd registered.Value)
     elif WinAPI.RegisterClassEx(&wc) = 0us then
         Some("RegisterClassEx: " + WinError.getLastErrorMessage())
     else
@@ -238,7 +243,7 @@ let createWindow (): string option =
             Some("CreateWindowEx: " + WinError.getLastErrorMessage())
         else
             // Not fatal: only the commands from the processes of a lower integrity are dropped
-            if not (WinAPI.ChangeWindowMessageFilterEx(hwnd, messageId.Value, MSGFLT_ALLOW, IntPtr.Zero)) then
+            if not (WinAPI.ChangeWindowMessageFilterEx(hwnd, messageId (), MSGFLT_ALLOW, IntPtr.Zero)) then
                 Debug.WriteLine("ChangeWindowMessageFilterEx: " + WinError.getLastErrorMessage())
             window <- hwnd
             None
