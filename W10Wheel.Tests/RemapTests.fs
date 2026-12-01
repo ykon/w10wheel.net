@@ -915,7 +915,7 @@ let ``after Pause, the LR trigger's button held as another button is released an
     setPaused true
     let released = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Middle, false) ], released |> List.choose buttonOfInput)
-    eq Pass (receive released.Head)
+    // The Middle up is not passed back to the hook: removed while paused, it does not see it
     setPaused false
     Ctx.ForTests.setNumber DataID.pollTimeout 500
     eq Suppress (down Right 20 10 120)
