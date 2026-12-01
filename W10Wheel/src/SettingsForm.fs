@@ -697,7 +697,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addRow [buttons :> Control, 3]
 
         // A key typed selects the next item whose shown text starts with the keys typed (within a
-        // second: a prefix; the same key again: the next one), as the list box does, but with the
+        // second: a prefix, or the last key alone if none starts with it; the same key again: the
+        // next one), as the list box does, but with the
         // texts shown now: it would search those its items had when added (e.g. the AUMID of an app,
         // not its name looked up later)
         let mutable typed = ""
@@ -718,10 +719,17 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                     let caret = if lb.IsHandleCreated then int (WinAPI.SendMessage(lb.Handle, 0x19Fu, IntPtr.Zero, IntPtr.Zero)) else 0
                     let current = if caret >= 0 && caret < count then caret else 0
                     // From the next item for a new search of one key, else from the current one
-                    let start = if prefix.Length = 1 then current + 1 else current
-                    let found =
+                    let search (prefix: string) =
+                        let start = if prefix.Length = 1 then current + 1 else current
                         Seq.init count (fun k -> (start + k) % count)
                         |> Seq.tryFind (fun i -> (fst described.[i]).StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
+                    let found =
+                        match search prefix with
+                        | None when prefix.Length > 1 ->
+                            // No item starts with the keys typed: a new search from the last key
+                            typed <- key
+                            search key
+                        | found -> found
                     found |> Option.iter (fun i ->
                         lb.ClearSelected()
                         lb.SetSelected(i, true)
