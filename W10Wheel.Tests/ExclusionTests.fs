@@ -54,6 +54,15 @@ let ``with no app excluded, no AUMID is looked up`` () =
     Assert.Equal(0, appIdLookups)
 
 [<Fact>]
+let ``with only apps excluded, no path is looked up`` () =
+    reset DataID.Middle DataID.None
+    addAppCorePoint 100 100
+    Ctx.setExcludedPrograms [| Apps.entryOfApp UWP_APP |]
+    Assert.True(isExcludedAt 100 100)
+    Assert.False(isExcludedAt 300 300)
+    Assert.Equal(0, pathLookups)
+
+[<Fact>]
 let ``the entries of the apps are kept as written, once, beside the paths`` () =
     reset DataID.Middle DataID.None
     let app = Apps.entryOfApp UWP_APP

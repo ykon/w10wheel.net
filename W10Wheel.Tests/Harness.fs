@@ -65,8 +65,10 @@ let private PACKAGED_WINDOW = nativeint 4
 let private APP_CORE = nativeint 5
 let private pointWindows = Dictionary<int * int, nativeint>()
 
-// The AUMIDs looked up (of a process or a frame) since the last reset
+// The AUMIDs looked up (of a process or a frame), and the paths of the processes, since the last
+// reset
 let mutable appIdLookups = 0
+let mutable pathLookups = 0
 
 // The timer of the LR trigger's wait running (what its tick calls): ticked by waitTimesOut
 let mutable private waitTimer: (unit -> unit) option = None
@@ -100,6 +102,7 @@ let private installHost () =
     Host.rootWindow <- (fun hWnd -> if hWnd = APP_CORE then APP_FRAME else hWnd)
     Host.processIdOfWindow <- (fun hWnd -> uint32 hWnd)
     Host.fullPathOfProcess <- (fun pid ->
+        pathLookups <- pathLookups + 1
         let hWnd = nativeint pid
         Some(if hWnd = EXCLUDED_WINDOW then EXCLUDED_PROGRAM
              elif hWnd = APP_FRAME then FRAME_HOST
@@ -207,6 +210,7 @@ let reset (trigger: string) (targetVK: string) =
     excludedPoints.Clear()
     pointWindows.Clear()
     appIdLookups <- 0
+    pathLookups <- 0
     cursor <- WinAPI.POINT(500, 400)
     rawInputFails <- false
     Ctx.setExcludedPrograms [||]

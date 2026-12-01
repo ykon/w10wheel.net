@@ -225,6 +225,9 @@ let setExcludedPrograms (entries: string[]) =
 // No program excluded (the default): nothing is looked up, the triggers work as before
 let hasExcludedPrograms () = let l = Exclusion.Lookup in l.paths.Count > 0 || l.apps.Count > 0
 
+// No path excluded (only apps): the paths of the windows are not looked up
+let hasExcludedPaths () = Exclusion.Lookup.paths.Count > 0
+
 let isExcludedProgram (path: string) = Exclusion.Lookup.paths.Contains path
 
 // No app excluded: the AUMIDs of the windows are not looked up (only the paths)

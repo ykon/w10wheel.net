@@ -1188,9 +1188,10 @@ let setInitScroll () =
     Ctx.setInitScroll initScroll
 
 // The program of a process excluded: by its path, or by its app (a packaged program, or the
-// CoreWindow of a UWP app), looked up only if an app is excluded
+// CoreWindow of a UWP app), each looked up only if one of its kind is excluded
 let private isExcludedProcess (processId: uint32): bool =
     let byPath () =
+        Ctx.hasExcludedPaths() &&
         match Host.fullPathOfProcess processId with
         | Some path -> Ctx.isExcludedProgram path
         | None -> false
