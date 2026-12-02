@@ -20,7 +20,7 @@ type HookInfo = WinAPI.MSLLHOOKSTRUCT
 type KHookInfo = WinAPI.KBDLLHOOKSTRUCT
 
 let private MINPUT_SIZE = Marshal.SizeOf(typeof<WinAPI.MINPUT>)
-// (Pass Mode generation when queued, inputs): see sendUnlessPassMode
+// (Pause generation when queued, inputs): see sendUnlessPaused
 let private inputQueue = new BlockingCollection<int * WinAPI.MINPUT[]>()
 
 // Interval between the inputs of one batch (the down and up of a resent click).
@@ -140,15 +140,16 @@ let private recordSentDown (input: WinAPI.MINPUT) =
             ids.RemoveAt(0)
     | _ -> ()
 
-// Wheel events are not sent in Pass Mode, nor if Pass Mode has been turned on (or the state
+// Wheel events are not sent while paused, nor if Pause has been turned on (or the state
 // initialized) since they were queued (generation changed): W10Wheel does not scroll then.
 // Not checked under a lock: SendInput waits for the low-level hooks (on the input thread, where
-// Pass Mode is switched), so the check and the send cannot be made one step with the switch. The resent
+// Pause is switched), so the check and the send cannot be made one step with the switch. The resent
 // downs and ups are checked by the hook instead, which sees them in the order the application gets
-// them (see dropResent).
-let private sendUnlessPassMode (generation: int) (input: WinAPI.MINPUT): bool =
-    if Ctx.isPassMode() || Ctx.getPassModeGeneration() <> generation then
-        Debug.WriteLine("sendBatch: dropped (Pass Mode)")
+// them (see dropResent). While paused the hook is removed: the downs sent alone are not sent then
+// (sendBatch), their ups are only if they were.
+let private sendUnlessPaused (generation: int) (input: WinAPI.MINPUT): bool =
+    if Ctx.isPaused() || Ctx.getPauseGeneration() <> generation then
+        Debug.WriteLine("sendBatch: dropped (Pause)")
         false
     else
         sendOne input
@@ -240,17 +241,21 @@ let private sendBatch (generation: int) (msgs: WinAPI.MINPUT[]) = lock sendLock 
             // sent after it, releasing it. Its up is then dropped by sendBatch / dropResent.
             if not (isNull unsent.Value) then
                 Debug.WriteLine("sendBatch: dropped a down (unsent ups)")
+            // Paused (as at the exit, see closing): the mouse hook is removed, it would not drop it
+            // (dropResent) if its physical up has passed already, and nothing would release it
+            elif Ctx.isPaused() then
+                Debug.WriteLine("sendBatch: dropped a down (Pause)")
             elif sendOne msgs.[0] then
                 recordSentDown msgs.[0]
             else
                 Debug.WriteLine("sendBatch: SendInput failed (down)")
-        | 1 -> sendUnlessPassMode generation msgs.[0] |> ignore
+        | 1 -> sendUnlessPaused generation msgs.[0] |> ignore
         | _ when not (isNull unsent.Value) ->
             // Ups are still not sent: do not press another button, it could not be released
             // either, and the old ups would be sent after the new click
             Debug.WriteLine("sendBatch: dropped a click (unsent ups)")
         | _ ->
-            // A click (or a down and up pair) is sent even if Pass Mode has been turned on (or
+            // A click (or a down and up pair) is sent even if Pause has been turned on (or
             // the state initialized) since it was queued: it cannot leave the button pressed,
             // and the user clicked before
             if sendOne msgs.[0] then
@@ -375,7 +380,7 @@ type private Press =
     { // The ID of the last physical down (see handlingButton); the waits and resends for it carry
       // it (pressIdOf)
       mutable id: int
-      // The physical up of that press has passed W10Wheel (e.g. in Pass Mode, or after initState
+      // The physical up of that press has passed W10Wheel (e.g. while paused, or after initState
       // reset the flags)
       mutable upPassed: bool
       // The press whose down (physical, resent alone, or remapped) has reached the application, with
@@ -445,7 +450,7 @@ let private createInput (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (
     let mi = WinAPI.MOUSEINPUT(pt.x, pt.y, (uint32 data), uint32 flags, time, UIntPtr(extra))
     WinAPI.MINPUT(mi)
 
-// generation: the Pass Mode generation to check an input against (see sendUnlessPassMode)
+// generation: the Pause generation to check an input against (see sendUnlessPaused)
 let private enqueue (generation: int) (msgs: WinAPI.MINPUT[]) =
     inputQueue.Add((generation, msgs))
 
@@ -461,17 +466,17 @@ let private createButtonInput (pt: WinAPI.POINT) (button: int) (isDown: bool) (e
     createInput pt data flags 0u extra
 
 let private sendRemapDown (srcButton: int) (pressId: int) (targetButton: int) (pt: WinAPI.POINT) =
-    enqueue (Ctx.getPassModeGeneration()) [| createButtonInput pt targetButton true (remapExtra ResendKind.Down srcButton pressId) |]
+    enqueue (Ctx.getPauseGeneration()) [| createButtonInput pt targetButton true (remapExtra ResendKind.Down srcButton pressId) |]
 
 let private sendRemapUp (srcButton: int) (pressId: int) (targetButton: int) (pt: WinAPI.POINT) =
-    enqueue (Ctx.getPassModeGeneration()) [| createButtonInput pt targetButton false (remapExtra ResendKind.Release srcButton pressId) |]
+    enqueue (Ctx.getPauseGeneration()) [| createButtonInput pt targetButton false (remapExtra ResendKind.Release srcButton pressId) |]
 
 // The up of a down resent by the LR trigger (resendDown), as the button it was sent as
 let private sendResentUp (srcButton: int) (pressId: int) (targetButton: int) (pt: WinAPI.POINT) =
-    enqueue (Ctx.getPassModeGeneration()) [| createButtonInput pt targetButton false (resendExtra ResendKind.Release srcButton pressId) |]
+    enqueue (Ctx.getPauseGeneration()) [| createButtonInput pt targetButton false (resendExtra ResendKind.Release srcButton pressId) |]
 
-// Called by the mouse hook for a button down or up before it is handled, also in
-// Pass Mode: true to drop it.
+// Called by the mouse hook for a button down or up before it is handled, also while Pause is
+// being turned on (Dispatcher): true to drop it.
 // - A down resent/remapped for a press whose physical up has passed (or for an earlier press)
 //   would leave the button pressed. Not if its up has been queued (releasesQueued): it comes
 //   after, and the press would be lost.
@@ -588,7 +593,7 @@ let private hasNoDownPassed (button: int) (info: HookInfo): bool =
     not (isInjected info) && p.downSuppressed && not downPassed
 
 // Called by the mouse hook when a button up is about to be passed on (by the handlers,
-// or in Pass Mode): true to suppress it instead. If the physical down of its press was
+// or while Pause is being turned on): true to suppress it instead. If the physical down of its press was
 // suppressed and no down resent for it is left for the up to release (hasNoDownPassed), the
 // application has the button released (or got a whole click instead): the up alone would be an up
 // without a down (e.g. a right up opens a context menu). The press is ended then: a down resent
@@ -670,7 +675,7 @@ let releaseRemappedDowns () =
                 toRelease.Add((i, recordedId, dst, false))
         | _ -> ()
 
-    let gen = Ctx.getPassModeGeneration()
+    let gen = Ctx.getPauseGeneration()
     for (srcBtn, id, targetBtn, isRemapTag) in toRelease do
         if isRemapTag then
             sendRemapUp srcBtn id targetBtn pt
@@ -748,7 +753,7 @@ let applyDirectRemap (button: int) (isDown: bool) (info: HookInfo) (passOriginal
                 queueRelease p id true
                 clearResentTargetIf button id
                 p.upPassed <- true
-                enqueue (Ctx.getPassModeGeneration()) [| createButtonInput info.pt targetBtn false (resendExtra ResendKind.Release button id) |]
+                enqueue (Ctx.getPauseGeneration()) [| createButtonInput info.pt targetBtn false (resendExtra ResendKind.Release button id) |]
                 IntPtr(1)
             elif dropLoneUp button info then
                 IntPtr(1)
@@ -756,7 +761,7 @@ let applyDirectRemap (button: int) (isDown: bool) (info: HookInfo) (passOriginal
                 passOriginal ()
     else
         // (A remapped down whose up was missed has been released by handlingButton)
-        if Ctx.isPassMode () || not (Remap.isActive ()) then
+        if Ctx.isPaused () || not (Remap.isActive ()) then
             passOriginal ()
         else
             match Remap.getTarget button with
@@ -774,11 +779,7 @@ let sendInput (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (extra:uint
     // It has scrolled: the press of the drag trigger is a drag (see EventHandler.dragStart)
     Ctx.setScrolled()
     //WinAPI.SendInput(1u, [|input|], MINPUT_SIZE)
-    enqueue (Ctx.getPassModeGeneration()) [|input|]
-
-let sendInputDirect (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (extra:uint32) =
-    let input = createInput pt data flags time (uint64 extra)
-    WinAPI.SendInput(1u, [|input|], MINPUT_SIZE)
+    enqueue (Ctx.getPauseGeneration()) [|input|]
 
 let private passInt (d: int) = d
 
@@ -1034,10 +1035,10 @@ let private createClickFor (pt: WinAPI.POINT) (button: int) (extra: uint64): Win
 
 // Send MiddleClick is never remapped.
 let sendMiddleClick (info: HookInfo) =
-    enqueue (Ctx.getPassModeGeneration()) (createClickFor info.pt 2 (uint64 resendClickTag))
+    enqueue (Ctx.getPauseGeneration()) (createClickFor info.pt 2 (uint64 resendClickTag))
 
 let private resolveResendButton (physButton: int): int option =
-    if Ctx.isPassMode () || not (Remap.isActive ()) then
+    if Ctx.isPaused () || not (Remap.isActive ()) then
         Some physButton
     else
         match Remap.getTarget physButton with
@@ -1046,10 +1047,10 @@ let private resolveResendButton (physButton: int): int option =
         | Remap.Target.Disabled -> None
 
 // The resent downs and ups are checked by the hook (dropResent), the generation is checked for wheel
-// events only (sendUnlessPassMode)
+// events only (sendUnlessPaused)
 let resendClick (mc: MouseClick) =
     match resolveResendButton (buttonOfClick mc) with
-    | Some dst -> enqueue (Ctx.getPassModeGeneration()) (createClickFor mc.Info.pt dst (uint64 resendClickTag))
+    | Some dst -> enqueue (Ctx.getPauseGeneration()) (createClickFor mc.Info.pt dst (uint64 resendClickTag))
     | None -> ()
 
 let resendClickDU (down:MouseEvent) (up:MouseEvent) =
@@ -1060,14 +1061,14 @@ let resendClickDU (down:MouseEvent) (up:MouseEvent) =
 
 // pressId: the press of the physical down (pressIdOf, recorded when the wait started)
 let resendDown (pressId: int) (me: MouseEvent) =
-    let generation = Ctx.getPassModeGeneration()
+    let generation = Ctx.getPauseGeneration()
     let srcButton =
         match me with
         | LeftDown(_) -> 0
         | RightDown(_) -> 1
         | _ -> raise (ArgumentException())
     let target =
-        if Ctx.isPassMode () || not (Remap.isActive ()) then
+        if Ctx.isPaused () || not (Remap.isActive ()) then
             Remap.Target.NoChange
         else
             Remap.getTarget srcButton
@@ -1103,12 +1104,12 @@ let resendUp (me: MouseEvent) =
     | None -> ()
     | Some dst ->
         queueRelease presses.[srcButton] id (dst <> srcButton)
-        enqueue (Ctx.getPassModeGeneration()) [| createButtonInput me.Info.pt dst false (resendExtra ResendKind.Release srcButton id) |]
+        enqueue (Ctx.getPauseGeneration()) [| createButtonInput me.Info.pt dst false (resendExtra ResendKind.Release srcButton id) |]
 
 // Resends a down and an up (at different points). The same button's down and up are sent
 // as one batch, like resendClick: 10 ms apart, the up with retries and waited for at exit.
 let resendDownUp (pressId: int) (down: MouseEvent) (up: MouseEvent) =
-    let generation = Ctx.getPassModeGeneration()
+    let generation = Ctx.getPauseGeneration()
     let srcButton =
         match down, up with
         | LeftDown(_), LeftUp(_) -> 0

@@ -13,6 +13,7 @@
     <Compile Include="ExclusionTests.fs" />
     <Compile Include="StoreTests.fs" />
     <Compile Include="RemapTests.fs" />
+    <Compile Include="CommandTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

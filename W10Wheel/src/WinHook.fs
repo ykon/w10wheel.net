@@ -59,6 +59,9 @@ let private getHookError (hhk: nativeint): string option =
 let private closed: bool ref = ref false
 let isClosed () = Volatile.Read(&closed.contents)
 
+// Whether the mouse hook is installed (not while paused: removed then, see Ctx.Pause)
+let isMouseHooked () = Volatile.Read(&mouseHhk.contents) <> IntPtr.Zero
+
 // None if installed, else the error message. Not after the exit (None then, W10Wheel is exiting).
 let setMouseHook (): string option =
     InputThread.assertInputThread "WinHook.setMouseHook"

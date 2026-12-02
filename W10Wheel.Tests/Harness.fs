@@ -190,7 +190,7 @@ let waitTimesOut (): bool =
 let isScrolling () = Ctx.isScrollMode ()
 
 let setAdmin (b: bool) = Host.isAdmin <- (fun () -> b)
-let setPassMode (b: bool) = Ctx.ForTests.setPassMode b
+let setPaused (b: bool) = Ctx.ForTests.setPaused b
 let setFailSendInput (f: WinAPI.MINPUT -> bool) = failSendInput <- f
 
 // The settings and the state as at a start (the given mouse trigger, keyboard trigger and
@@ -200,7 +200,7 @@ let reset (trigger: string) (targetVK: string) =
     initialized.Force()
     releaseSender ()
     failSendInput <- (fun _ -> false)
-    Ctx.ForTests.setPassMode false
+    Ctx.ForTests.setPaused false
     Host.isAdmin <- (fun () -> true)
     Remap.ForTests.reset ()
     Ctx.inputLost ()

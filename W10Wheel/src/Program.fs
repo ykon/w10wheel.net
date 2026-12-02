@@ -130,11 +130,12 @@ let private unknownCommand name =
 let private procArgv (argv: string[]) =
     Debug.WriteLine("procArgv")
 
-    // Some(false) if the command could not be sent (SendInput failed)
+    // Some(false) if no W10Wheel running has taken the command (none running: nothing is shown,
+    // the exit code tells it). Sent as a window message (see W10Message), answered once taken.
     let sent =
         match argv |> Array.toList with
         | "--sendExit" :: _ -> Some(W10Message.sendExit ())
-        | "--sendPassMode" :: rest -> Some(W10Message.sendPassMode (getBool(rest)))
+        | "--sendPause" :: rest -> Some(W10Message.sendPause (getBool(rest)))
         | "--sendReloadProp" :: _ -> Some(W10Message.sendReloadProp ())
         | "--sendInitState" :: _ -> Some(W10Message.sendInitState ())
         // Not a command for the users: the old instance is exiting (see checkDoubleLaunch)
@@ -155,12 +156,7 @@ let private procArgv (argv: string[]) =
         | name :: _ -> setSelectedProperties name; None
         | _ -> None
 
-    sent |> Option.iter (fun ok ->
-        if ok then
-            Thread.Sleep(1000)
-            Environment.Exit(0)
-        else
-            Environment.Exit(1))
+    sent |> Option.iter (fun ok -> Environment.Exit(if ok then 0 else 1))
 
 
 // (Internal: the tests set them as the program does.)
@@ -233,6 +229,9 @@ let main argv =
     // Not if Exit was asked already (e.g. by the Restart Manager, handled while starting): it ended
     // no loop, this one would run on. Nor the dialogs: they would only be shown for the exit.
     if not (Ctx.isExitRequested ()) then
+        // The commands (--sendExit...) taken once all is ready: they run from the message loop
+        W10Message.createWindow () |> Option.iter (fun err -> Debug.WriteLine("W10Message.createWindow: " + err))
+
         // Shown when the message loop runs (after the hooks and the tray icon)
         if openSettings then Ctx.showSettingsDialog ()
         if openRemapSettings then Ctx.showRemapDialog ()
@@ -241,6 +240,8 @@ let main argv =
         if not (Ctx.isExitRequested ()) then
             Application.Run()
     Debug.WriteLine("Exit message loop")
+    // First: no command is taken while exiting (one taken now would not run: the loop has ended)
+    W10Message.destroyWindow ()
     SessionEvents.stop ()
     procExit()
     0

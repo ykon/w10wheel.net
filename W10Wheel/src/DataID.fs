@@ -49,7 +49,7 @@
     [<Literal>]
     let firstPreferVertical = "firstPreferVertical"
     [<Literal>]
-    let passMode = "passMode"
+    let pause = "pause"
     [<Literal>]
     let adminCheck = "adminCheck"
     
