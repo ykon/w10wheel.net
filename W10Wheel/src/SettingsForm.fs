@@ -146,19 +146,38 @@ let windowMatches (filter: string) (w: Apps.OpenWindow) =
     filter = "" ||
     [w.title; w.program; w.entry] |> List.exists (fun text -> text.Contains(filter, StringComparison.OrdinalIgnoreCase))
 
-// The programs of open windows chosen in a dialog centered on owner (e.g. the programs to exclude):
-// their entries (Apps), none if canceled. A window by its icon, its title and its program (an app's
-// name, or the file name of the .exe; the entry in its tooltip); several can be chosen (as the file
-// dialog does). The windows are filtered by a text typed above the list (windowMatches): a window
-// is found without the keys of the list. The entry of the window chosen is shown under the list:
-// two windows of the same title and program can be told apart. Listed again by Refresh, e.g. after the window of a
-// program not listed is opened. The windows and the icons are looked up on a thread of their own
-// (STA, for the shell), not to stop the dialog: listed once found (Refresh disabled meanwhile).
-let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
-               (listWindows: unit -> Apps.OpenWindow list): string[] =
-    use f = new Form(Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
-                     MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
-                     AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink)
+// The form of the open windows (windowsDialog), shown in the tests with nothing seen on the desktop
+// (fully transparent, clicked through) and never activated, as RemapForm.showHiddenForTests
+type private WindowsForm(hidden: bool) =
+    inherit Form()
+
+    override _.ShowWithoutActivation = hidden
+
+    override _.CreateParams =
+        let cp = base.CreateParams
+        // WS_EX_TRANSPARENT: the clicks go to the windows under it
+        if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20
+        cp
+
+// The dialog of askWindows built (not shown), its controls for the tests, and the entries of the
+// windows selected
+type internal WindowsDialog =
+    { form: Form; filter: TextBox; list: ListView; entry: Label; chosen: unit -> string[] }
+
+// The dialog of the programs of open windows (askWindows). A window by its icon, its title and its
+// program (an app's name, or the file name of the .exe; the entry in its tooltip); several can be
+// chosen (as the file dialog does). The windows are filtered by a text typed above the list
+// (windowMatches): a window is found without the keys of the list. The entry of the window chosen
+// is shown under the list: two windows of the same title and program can be told apart. Listed
+// again by Refresh, e.g. after the window of a program not listed is opened. The windows and the
+// icons are looked up on a thread of their own (STA, for the shell), not to stop the dialog: listed
+// once found (Refresh disabled meanwhile). hidden: shown in the tests (WindowsForm).
+let internal windowsDialog (conv: string -> string) (title: string) (listWindows: unit -> Apps.OpenWindow list)
+                           (hidden: bool): WindowsDialog =
+    let f = new WindowsForm(hidden, Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
+                            MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
+                            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink)
+    if hidden then f.Opacity <- 0.0
     f.SuspendLayout()
     // Built at 96 DPI and scaled when the layout resumes, as askText
     f.AutoScaleDimensions <- SizeF(96.0f, 96.0f)
@@ -327,10 +346,17 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
         fitColumns ()
         load ())
 
-    if f.ShowDialog(owner) = DialogResult.OK then
-        list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> (windowOf i).entry) |> Seq.distinct |> Array.ofSeq
-    else
-        [||]
+    { form = f; filter = filterBox; list = list; entry = entry
+      chosen = (fun () ->
+          list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> (windowOf i).entry) |> Seq.distinct |> Array.ofSeq) }
+
+// The programs of open windows chosen in a dialog centered on owner (e.g. the programs to exclude):
+// their entries (Apps), none if canceled (windowsDialog)
+let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
+               (listWindows: unit -> Apps.OpenWindow list): string[] =
+    let dialog = windowsDialog conv title listWindows false
+    use f = dialog.form
+    if f.ShowDialog(owner) = DialogResult.OK then dialog.chosen () else [||]
 
 // The kind of a note of a page (SettingsPage.AddNote, AddStatus): its icon (the stock icons of
 // Windows) and its color. Warning: a setting does not work as it is set (e.g. no trigger), in the
