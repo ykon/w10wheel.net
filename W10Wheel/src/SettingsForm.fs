@@ -383,7 +383,7 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
     // an arrow key) with no event. Once for the changes of a key or a click.
     let mutable choiceLater = false
     let updateChoiceLater () =
-        if not choiceLater && f.IsHandleCreated then
+        if not choiceLater && f.IsHandleCreated && not f.IsDisposed && not f.Disposing then
             choiceLater <- true
             f.BeginInvoke(Action(fun () ->
                 choiceLater <- false
