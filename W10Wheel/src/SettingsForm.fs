@@ -272,13 +272,24 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
         programColumn.Width <- programWidth
         windowColumn.Width <- max (list.ClientSize.Width - programColumn.Width) (list.ClientSize.Width / 2)
 
+    // The selection mark of the list (LVM_GETSELECTIONMARK, LVM_SETSELECTIONMARK): the item a Shift
+    // selection starts from
+    let getMark () =
+        if list.IsHandleCreated then int (WinAPI.SendMessage(list.Handle, 0x1042u, 0n, 0n)) else -1
+    let setMark (index: int) =
+        if list.IsHandleCreated then WinAPI.SendMessage(list.Handle, 0x1043u, 0n, nativeint index) |> ignore
+
     // The windows kept by the filter shown. keep: those selected still selected if kept (the filter
-    // changed), and the focus on the same window; else none (other windows found).
+    // changed), the focus on the same window, and a Shift selection still from the same window (the
+    // list made again has no mark: it went on from the focus); else none (other windows found).
     let show (keep: bool) =
         let selected =
             if keep then Collections.Generic.HashSet<int>(list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Tag :?> int))
             else Collections.Generic.HashSet<int>()
         let focused = if keep && not (isNull list.FocusedItem) then Some(list.FocusedItem.Tag :?> int) else None
+        let marked =
+            let mark = getMark ()
+            if keep && mark >= 0 && mark < list.Items.Count then Some(list.Items.[mark].Tag :?> int) else None
         list.BeginUpdate()
         try
             list.Items.Clear()
@@ -289,6 +300,10 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
                     list.Items.Add(item) |> ignore
                     if selected.Contains i then item.Selected <- true
                     if focused = Some i then item.Focused <- true)
+            // Set last: the items selected and focused above may set it
+            marked |> Option.iter (fun i ->
+                list.Items |> Seq.cast<ListViewItem> |> Seq.tryFind (fun item -> item.Tag :?> int = i)
+                |> Option.iter (fun item -> setMark item.Index))
         finally
             list.EndUpdate()
         // Once the vertical scroll bar is shown or hidden for the windows shown (until EndUpdate,
