@@ -281,6 +281,11 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
     let setMark (index: int) =
         if list.IsHandleCreated then WinAPI.SendMessage(list.Handle, 0x1043u, 0n, nativeint index) |> ignore
 
+    // While the list is made again (show): the changes of its selection are not followed one by one
+    // (the entry shown for a list half made, an update posted for each window selected), the list
+    // is followed once made
+    let mutable showing = false
+
     // The windows kept by the filter shown. keep: those selected still selected if kept (the filter
     // changed), the focus on the same window, and a Shift selection still from the same window (the
     // list made again has no mark: it went on from the focus); else none (other windows found).
@@ -298,6 +303,7 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
             if keep && mark >= 0 && mark < list.Items.Count then Some(list.Items.[mark].Tag :?> int) else None
         let mutable focusedItem = None
         let mutable markedItem = None
+        showing <- true
         list.BeginUpdate()
         try
             list.Items.Clear()
@@ -320,6 +326,7 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
             mark |> Option.iter (fun item -> setMark item.Index)
         finally
             list.EndUpdate()
+            showing <- false
         // Once the vertical scroll bar is shown or hidden for the windows shown (until EndUpdate,
         // the width is that of the windows shown before)
         fitColumns ()
@@ -380,8 +387,9 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
                 choiceLater <- false
                 if not f.IsDisposed then updateChoice ())) |> ignore
     list.SelectedIndexChanged.Add(fun _ ->
-        updateChoice ()
-        updateChoiceLater ())
+        if not showing then
+            updateChoice ()
+            updateChoiceLater ())
     list.KeyDown.Add(fun _ -> updateChoiceLater ())
     list.MouseUp.Add(fun _ -> updateChoiceLater ())
     list.ItemActivate.Add(fun _ -> if list.SelectedItems.Count > 0 then f.DialogResult <- DialogResult.OK)
