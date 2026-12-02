@@ -262,11 +262,11 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
     // The program as wide as the programs of all the windows found and its header (measured:
     // HeaderSize on the last column would give it the rest of the list), the window's title the
     // rest. Measured once they are found, not as the filter changes: the column does not move as
-    // the filter is typed.
+    // the filter is typed. NoPrefix: an & of a program is shown (not a mnemonic: measured narrower).
     let mutable programWidth = 0
     let measurePrograms () =
         programWidth <-
-            measuring list TextFormatFlags.Default (fun measure ->
+            measuring list TextFormatFlags.NoPrefix (fun measure ->
                 windows |> Seq.map (fun w -> w.program) |> Seq.append [programColumn.Text]
                 |> Seq.map (fun text -> (measure text).Width) |> Seq.fold max 0)
             + list.LogicalToDeviceUnits(16)
