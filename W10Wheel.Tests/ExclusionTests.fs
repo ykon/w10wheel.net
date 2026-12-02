@@ -95,3 +95,17 @@ let ``the filter of the open windows keeps a window by its title, program or ent
     Assert.Equal<string list>([w.title], kept @"program files\mozilla")
     Assert.Equal<string list>([app.title], kept "8wekyb3d8bbwe")
     Assert.Equal<string list>([], kept "notepad")
+
+[<Fact>]
+let ``the filter of the open windows compares the texts lowercased, as the Rust version`` () =
+    // İ (U+0130) is not I in any case (OrdinalIgnoreCase), but lowercased it has an i
+    let w: Apps.OpenWindow = { title = "İSTANBUL"; entry = @"C:\Test\a.exe"; program = "a.exe" }
+    Assert.True(SettingsForm.windowMatches "i" w)
+    Assert.True(SettingsForm.windowMatches "STANBUL" w)
+    Assert.False(SettingsForm.windowMatches "q" w)
+    // Σ at the end of a word is ς: found as typed in lowercase or in uppercase
+    let greek: Apps.OpenWindow = { title = "ΟΔΟΣ ΣΟΦΙΑΣ"; entry = @"C:\Test\b.exe"; program = "b.exe" }
+    Assert.True(SettingsForm.windowMatches "οδος" greek)
+    Assert.True(SettingsForm.windowMatches "ΟΔΟΣ" greek)
+    Assert.True(SettingsForm.windowMatches "σοφιας" greek)
+    Assert.False(SettingsForm.windowMatches "οδοσ" greek)

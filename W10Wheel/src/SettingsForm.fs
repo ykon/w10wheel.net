@@ -140,11 +140,37 @@ type private PathLabel() =
                               TextFormatFlags.NoPrefix ||| TextFormatFlags.PathEllipsis)
 
 // Whether a window is kept by the filter of askWindows (a text typed, trimmed): its title, its
-// program or its entry has it, in any case (as the Rust version). An empty filter keeps them all.
+// program or its entry has it, in any case. An empty filter keeps them all. Both lowercased (not
+// OrdinalIgnoreCase, which compares them uppercased), as the Rust version: e.g. İ has an i.
 let windowMatches (filter: string) (w: Apps.OpenWindow) =
-    let filter = filter.Trim()
+    // As str::to_lowercase of Rust (the full mapping of Unicode), where it differs from
+    // ToLowerInvariant (the simple one): İ (U+0130) is i with a dot above, and Σ at the end of a
+    // word (after a letter with a case, before none: the marks between skipped) is ς
+    let lowercase (text: string) =
+        let isCased (c: char) =
+            match Char.GetUnicodeCategory(c) with
+            | Globalization.UnicodeCategory.UppercaseLetter | Globalization.UnicodeCategory.LowercaseLetter
+            | Globalization.UnicodeCategory.TitlecaseLetter -> true
+            | _ -> false
+        let isIgnorable (c: char) =
+            match Char.GetUnicodeCategory(c) with
+            | Globalization.UnicodeCategory.NonSpacingMark | Globalization.UnicodeCategory.EnclosingMark
+            | Globalization.UnicodeCategory.Format | Globalization.UnicodeCategory.ModifierLetter
+            | Globalization.UnicodeCategory.ModifierSymbol -> true
+            | _ -> false
+        let rec casedFrom (i: int) (step: int) =
+            i >= 0 && i < text.Length && (isCased text.[i] || (isIgnorable text.[i] && casedFrom (i + step) step))
+        let sb = Text.StringBuilder(text.Length)
+        text |> String.iteri (fun i c ->
+            match c with
+            | 'İ' -> sb.Append("i̇") |> ignore
+            | 'Σ' -> sb.Append(if casedFrom (i - 1) -1 && not (casedFrom (i + 1) 1) then 'ς' else 'σ') |> ignore
+            | _ -> sb.Append(c) |> ignore)
+        // The other letters, surrogate pairs too
+        sb.ToString().ToLowerInvariant()
+    let filter = lowercase (filter.Trim())
     filter = "" ||
-    [w.title; w.program; w.entry] |> List.exists (fun text -> text.Contains(filter, StringComparison.OrdinalIgnoreCase))
+    [w.title; w.program; w.entry] |> List.exists (fun text -> (lowercase text).Contains(filter, StringComparison.Ordinal))
 
 // The form of the open windows (windowsDialog), shown in the tests with nothing seen on the desktop
 // (fully transparent, clicked through) and never activated, as RemapForm.showHiddenForTests
