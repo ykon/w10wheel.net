@@ -350,13 +350,16 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
                 refresh.Enabled <- true
             else
                 for (_, icon) in icons do icon.Dispose()
-        let ui = Threading.SynchronizationContext.Current
-        if isNull ui then
+        // Found on the dialog's thread: posted to the dialog itself, not to the current context,
+        // which may not be that of its thread (e.g. the default one after DoEvents in the tests).
+        // The dialog closed meanwhile: its icons dropped.
+        if not f.IsHandleCreated then
             found (find ())
         else
             let t = Threading.Thread((fun () ->
-                let result = find ()
-                ui.Post((fun _ -> found result), null)), IsBackground = true, Name = "List windows")
+                let windows, icons = find ()
+                try f.BeginInvoke(Action(fun () -> found (windows, icons))) |> ignore
+                with _ -> for (_, icon) in icons do icon.Dispose()), IsBackground = true, Name = "List windows")
             t.SetApartmentState(Threading.ApartmentState.STA)
             t.Start()
 

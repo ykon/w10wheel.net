@@ -41,20 +41,35 @@ let private pump () =
         Application.DoEvents()
         Thread.Sleep(10)
 
-// The dialog with the windows listed, shown hidden
-let private withDialog (windows: Apps.OpenWindow list) (test: SettingsForm.WindowsDialog -> unit) =
+// Until the list has count items (listed on a thread of its own)
+let private waitListed (d: SettingsForm.WindowsDialog) (count: int) =
+    let until = DateTime.UtcNow.AddSeconds(10.0)
+    while d.list.Items.Count <> count && DateTime.UtcNow < until do
+        pump ()
+    Assert.Equal(count, d.list.Items.Count)
+
+// The dialog shown hidden, its windows given by listWindows (first: count). An exception of an
+// event of the dialog fails the test (not shown in the dialog of WinForms).
+let private withListing (listWindows: unit -> Apps.OpenWindow list) (count: int) (test: SettingsForm.WindowsDialog -> unit) =
     runOnSta (fun () ->
-        let d = SettingsForm.windowsDialog id "Test" (fun () -> windows) true
+        let mutable error: exn option = None
+        let onError = ThreadExceptionEventHandler(fun _ e -> if error.IsNone then error <- Some e.Exception)
+        Application.add_ThreadException onError
+        let d = SettingsForm.windowsDialog id "Test" listWindows true
         try
             d.form.Show()
-            // Listed on a thread of its own
-            let until = DateTime.UtcNow.AddSeconds(10.0)
-            while d.list.Items.Count < windows.Length && DateTime.UtcNow < until do
-                pump ()
-            Assert.Equal(windows.Length, d.list.Items.Count)
-            test d
+            // The exception of the dialog first: a check failing after it is its consequence
+            let failed = try waitListed d count; test d; None with e -> Some e
+            match error, failed with
+            | Some e, _ | None, Some e -> ExceptionDispatchInfo.Capture(e).Throw()
+            | None, None -> ()
         finally
-            d.form.Dispose())
+            d.form.Dispose()
+            Application.remove_ThreadException onError)
+
+// The dialog with the windows listed, shown hidden
+let private withDialog (windows: Apps.OpenWindow list) (test: SettingsForm.WindowsDialog -> unit) =
+    withListing (fun () -> windows) windows.Length test
 
 // A key pressed in the list, with Shift and Ctrl as given (released after)
 let private press (d: SettingsForm.WindowsDialog) (key: Keys) (shift: bool) (ctrl: bool) =
@@ -146,3 +161,25 @@ let ``the entry shown is of the window the focus has moved to`` () =
         press d Keys.End false true
         Assert.Equal<string list>([ "first"; "second" ], selectedTitles d)
         Assert.Equal(windows.[0].entry, d.entry.Text))
+
+[<Fact>]
+let ``Refresh with fewer windows than those selected before`` () =
+    let first = [ for i in 1 .. 5 -> window (sprintf "first %d" i) ]
+    let second = [ window "second 1"; window "second 2" ]
+    let mutable listings = 0
+    let listWindows () =
+        listings <- listings + 1
+        if listings = 1 then first else second
+    withListing listWindows first.Length (fun d ->
+        press d Keys.End false false
+        press d Keys.Up true false
+        Assert.Equal<string list>([ "first 4"; "first 5" ], selectedTitles d)
+
+        let rec find (c: Control) =
+            Seq.append [ c ] (c.Controls |> Seq.cast<Control> |> Seq.collect find)
+        let refresh = find d.form |> Seq.pick (fun c -> match c with :? Button as b when b.Text = "Refresh" -> Some b | _ -> None)
+        refresh.PerformClick()
+        waitListed d second.Length
+        pump ()
+        Assert.Equal<string list>([], selectedTitles d)
+        Assert.Equal("", d.entry.Text))
