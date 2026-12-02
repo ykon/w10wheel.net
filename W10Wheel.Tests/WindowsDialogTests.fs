@@ -107,6 +107,25 @@ let ``the window with the focus stays in view after the filter changes`` () =
         Assert.True(inView d.list.FocusedItem))
 
 [<Fact>]
+let ``the focus goes to the window selected when its own window is filtered out`` () =
+    let windows = [ for i in 1 .. 95 -> window (sprintf "%s %02d" (if i % 2 = 1 then "keep" else "drop") i) ]
+    withDialog windows (fun d ->
+        press d Keys.End false false
+        // The focus alone moved to a window the filter drops
+        press d Keys.Up false true
+        Assert.Equal("drop 94", d.list.FocusedItem.Text)
+        Assert.Equal<string list>([ "keep 95" ], selectedTitles d)
+
+        d.filter.Text <- "keep"
+        pump ()
+        Assert.Equal("keep 95", d.list.FocusedItem.Text)
+        Assert.True(d.list.ClientRectangle.IntersectsWith(d.list.FocusedItem.Bounds))
+
+        // Shift goes on from the window selected (the last): nothing more selected
+        press d Keys.Down true false
+        Assert.Equal<string list>([ "keep 95" ], selectedTitles d))
+
+[<Fact>]
 let ``the entry shown is of the window the focus has moved to`` () =
     let windows = [ window "first"; window "second"; window "third" ]
     withDialog windows (fun d ->

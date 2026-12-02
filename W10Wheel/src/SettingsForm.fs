@@ -311,11 +311,15 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
         // Once the vertical scroll bar is shown or hidden for the windows shown (until EndUpdate,
         // the width is that of the windows shown before)
         fitColumns ()
-        // The list made again is scrolled to its top: the window with the focus (else the first
-        // selected) scrolled back into view, as it would be hidden when Tab goes back to the list
+        // The list made again is scrolled to its top: the window with the focus scrolled back into
+        // view, as it would be hidden when Tab goes back to the list. Its window filtered out, the
+        // focus goes to the first selected (else the list gives it to its first item, out of view,
+        // and Shift with an arrow key selects all the windows from there).
         let shown = if isNull list.FocusedItem then list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.tryHead
                     else Some list.FocusedItem
-        shown |> Option.iter (fun item -> item.EnsureVisible())
+        shown |> Option.iter (fun item ->
+            item.Focused <- true
+            item.EnsureVisible())
         updateChoice ()
 
     // The windows found, and the icons of the entries that had none
