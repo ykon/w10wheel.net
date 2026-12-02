@@ -130,6 +130,15 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
 
     if f.ShowDialog(owner) = DialogResult.OK && box.Text <> "" then Some(box.Text) else None
 
+// A label of a path on a line, cut in its middle when it is too long (as Explorer does: the file
+// name kept). Its Text is read whole by a screen reader.
+type private PathLabel() =
+    inherit Label()
+    override this.OnPaint(e) =
+        TextRenderer.DrawText(e.Graphics, this.Text, this.Font, this.ClientRectangle, this.ForeColor,
+                              TextFormatFlags.Left ||| TextFormatFlags.VerticalCenter ||| TextFormatFlags.SingleLine |||
+                              TextFormatFlags.NoPrefix ||| TextFormatFlags.PathEllipsis)
+
 // Whether a window is kept by the filter of askWindows (a text typed, trimmed): its title, its
 // program or its entry has it, in any case (as the Rust version). An empty filter keeps them all.
 let windowMatches (filter: string) (w: Apps.OpenWindow) =
@@ -141,7 +150,8 @@ let windowMatches (filter: string) (w: Apps.OpenWindow) =
 // their entries (Apps), none if canceled. A window by its icon, its title and its program (an app's
 // name, or the file name of the .exe; the entry in its tooltip); several can be chosen (as the file
 // dialog does). The windows are filtered by a text typed above the list (windowMatches): a window
-// is found without the keys of the list. Listed again by Refresh, e.g. after the window of a
+// is found without the keys of the list. The entry of the window chosen is shown under the list:
+// two windows of the same title and program can be told apart. Listed again by Refresh, e.g. after the window of a
 // program not listed is opened. The windows and the icons are looked up on a thread of their own
 // (STA, for the shell), not to stop the dialog: listed once found (Refresh disabled meanwhile).
 let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
@@ -170,6 +180,9 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
                             Width = 560, Height = 300, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
     let windowColumn = list.Columns.Add("")
     let programColumn = list.Columns.Add("")
+    // The entry of the window chosen: as wide as the list, a line high (set after the scaling)
+    let entry = new PathLabel(AutoSize = false, UseMnemonic = false, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
+                              Margin = Padding(3, 6, 3, 0))
     let note = new Label(AutoSize = true, ForeColor = SystemColors.GrayText, Margin = Padding(3, 6, 3, 0))
     let refresh = new Button(AutoSize = true, Anchor = AnchorStyles.Left)
     let ok = new Button(AutoSize = true, DialogResult = DialogResult.OK, Enabled = false)
@@ -187,6 +200,7 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     bottom.Controls.Add(buttons, 1, 0)
     table.Controls.Add(top)
     table.Controls.Add(list)
+    table.Controls.Add(entry)
     table.Controls.Add(note)
     table.Controls.Add(bottom)
     f.Controls.Add(table)
@@ -199,6 +213,7 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     filterLabel.Text <- conv "Filter:"
     windowColumn.Text <- conv "Window"
     programColumn.Text <- conv "Program"
+    entry.Height <- entry.Font.Height
     note.Text <- conv "A program not listed: open its window, then Refresh"
     refresh.Text <- conv "Refresh"
     ok.Text <- conv "OK"
@@ -213,8 +228,15 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     let mutable windows: Apps.OpenWindow[] = [||]
     let windowOf (item: ListViewItem) = windows.[item.Tag :?> int]
 
+    // OK enabled with a window selected, and the entry it adds shown: of the window with the focus
+    // (the last clicked) if it is selected, else of the first selected
     let updateChoice () =
         ok.Enabled <- list.SelectedItems.Count > 0
+        let focused = list.FocusedItem
+        let chosen =
+            if not (isNull focused) && focused.Selected then Some focused
+            else list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.tryHead
+        entry.Text <- chosen |> Option.map (fun i -> (windowOf i).entry) |> Option.defaultValue ""
 
     // The program as wide as the programs of all the windows found and its header (measured:
     // HeaderSize on the last column would give it the rest of the list), the window's title the
