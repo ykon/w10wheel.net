@@ -139,38 +139,54 @@ type private PathLabel() =
                               TextFormatFlags.Left ||| TextFormatFlags.VerticalCenter ||| TextFormatFlags.SingleLine |||
                               TextFormatFlags.NoPrefix ||| TextFormatFlags.PathEllipsis)
 
+// As str::to_lowercase of Rust (the full mapping of Unicode), where it differs from
+// ToLowerInvariant (the simple one): İ (U+0130) is i with a dot above, and Σ at the end of a
+// word is ς: after a cased character and before none, the case-ignorable characters between
+// skipped (as Rust: skipped first, then a cased one looked for). By characters (Rune): the
+// surrogate pairs as one.
+let internal lowercaseAsRust (text: string) =
+    let runes = text.EnumerateRunes() |> Array.ofSeq
+    // Case_Ignorable of Unicode: the marks, the format characters, the modifiers, and those
+    // within a word (Word_Break MidLetter, MidNumLet, Single_Quote: e.g. ' . : ·)
+    let isIgnorable (r: Text.Rune) =
+        match Text.Rune.GetUnicodeCategory(r) with
+        | Globalization.UnicodeCategory.NonSpacingMark | Globalization.UnicodeCategory.EnclosingMark
+        | Globalization.UnicodeCategory.Format | Globalization.UnicodeCategory.ModifierLetter
+        | Globalization.UnicodeCategory.ModifierSymbol -> true
+        | _ ->
+            match r.Value with
+            | 0x27 | 0x2E | 0x3A | 0xB7 | 0x387 | 0x55F | 0x5F4 | 0x2018 | 0x2019 | 0x2024 | 0x2027
+            | 0xFE13 | 0xFE52 | 0xFE55 | 0xFF07 | 0xFF0E | 0xFF1A -> true
+            | _ -> false
+    // Cased of Unicode: the letters with a case, the others with a case mapping (e.g. Ⅰ, Ⓐ), ª,
+    // º and the squared Latin letters (Other_Lowercase, Other_Uppercase without a mapping)
+    let isCased (r: Text.Rune) =
+        match Text.Rune.GetUnicodeCategory(r) with
+        | Globalization.UnicodeCategory.UppercaseLetter | Globalization.UnicodeCategory.LowercaseLetter
+        | Globalization.UnicodeCategory.TitlecaseLetter -> true
+        | _ ->
+            let v = r.Value
+            Text.Rune.ToLowerInvariant(r) <> r || Text.Rune.ToUpperInvariant(r) <> r
+            || v = 0xAA || v = 0xBA
+            || (v >= 0x1F130 && v <= 0x1F149) || (v >= 0x1F150 && v <= 0x1F169) || (v >= 0x1F170 && v <= 0x1F189)
+    let rec casedFrom (i: int) (step: int) =
+        i >= 0 && i < runes.Length && (if isIgnorable runes.[i] then casedFrom (i + step) step else isCased runes.[i])
+    let sb = Text.StringBuilder(text.Length)
+    runes |> Array.iteri (fun i r ->
+        match r.Value with
+        | 0x130 -> sb.Append("i\u0307") |> ignore
+        | 0x3A3 -> sb.Append(if casedFrom (i - 1) -1 && not (casedFrom (i + 1) 1) then '\u03C2' else '\u03C3') |> ignore
+        | _ -> sb.Append(r.ToString()) |> ignore)
+    // The other characters
+    sb.ToString().ToLowerInvariant()
+
 // Whether a window is kept by the filter of askWindows (a text typed, trimmed): its title, its
 // program or its entry has it, in any case. An empty filter keeps them all. Both lowercased (not
 // OrdinalIgnoreCase, which compares them uppercased), as the Rust version: e.g. İ has an i.
 let windowMatches (filter: string) (w: Apps.OpenWindow) =
-    // As str::to_lowercase of Rust (the full mapping of Unicode), where it differs from
-    // ToLowerInvariant (the simple one): İ (U+0130) is i with a dot above, and Σ at the end of a
-    // word (after a letter with a case, before none: the marks between skipped) is ς
-    let lowercase (text: string) =
-        let isCased (c: char) =
-            match Char.GetUnicodeCategory(c) with
-            | Globalization.UnicodeCategory.UppercaseLetter | Globalization.UnicodeCategory.LowercaseLetter
-            | Globalization.UnicodeCategory.TitlecaseLetter -> true
-            | _ -> false
-        let isIgnorable (c: char) =
-            match Char.GetUnicodeCategory(c) with
-            | Globalization.UnicodeCategory.NonSpacingMark | Globalization.UnicodeCategory.EnclosingMark
-            | Globalization.UnicodeCategory.Format | Globalization.UnicodeCategory.ModifierLetter
-            | Globalization.UnicodeCategory.ModifierSymbol -> true
-            | _ -> false
-        let rec casedFrom (i: int) (step: int) =
-            i >= 0 && i < text.Length && (isCased text.[i] || (isIgnorable text.[i] && casedFrom (i + step) step))
-        let sb = Text.StringBuilder(text.Length)
-        text |> String.iteri (fun i c ->
-            match c with
-            | 'İ' -> sb.Append("i̇") |> ignore
-            | 'Σ' -> sb.Append(if casedFrom (i - 1) -1 && not (casedFrom (i + 1) 1) then 'ς' else 'σ') |> ignore
-            | _ -> sb.Append(c) |> ignore)
-        // The other letters, surrogate pairs too
-        sb.ToString().ToLowerInvariant()
-    let filter = lowercase (filter.Trim())
+    let filter = lowercaseAsRust (filter.Trim())
     filter = "" ||
-    [w.title; w.program; w.entry] |> List.exists (fun text -> (lowercase text).Contains(filter, StringComparison.Ordinal))
+    [w.title; w.program; w.entry] |> List.exists (fun text -> (lowercaseAsRust text).Contains(filter, StringComparison.Ordinal))
 
 // The form of the open windows (windowsDialog), shown in the tests with nothing seen on the desktop
 // (fully transparent, clicked through) and never activated, as RemapForm.showHiddenForTests
