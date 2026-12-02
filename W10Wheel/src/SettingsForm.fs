@@ -303,12 +303,14 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
             if keep && mark >= 0 && mark < list.Items.Count then Some(list.Items.[mark].Tag :?> int) else None
         let mutable focusedItem = None
         let mutable markedItem = None
+        // Read once (a message to the box each time)
+        let filter = filterBox.Text
         showing <- true
         list.BeginUpdate()
         try
             list.Items.Clear()
             windows |> Array.iteri (fun i w ->
-                if windowMatches filterBox.Text w then
+                if windowMatches filter w then
                     let item = ListViewItem(w.title, w.entry, Tag = i, ToolTipText = w.entry)
                     item.SubItems.Add(w.program) |> ignore
                     list.Items.Add(item) |> ignore
