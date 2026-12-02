@@ -90,6 +90,23 @@ let ``a Shift selection goes on from its start after the filter changes`` () =
         Assert.Equal<string list>([ "keep a"; "keep b"; "keep c"; "keep d" ], selectedTitles d))
 
 [<Fact>]
+let ``the window with the focus stays in view after the filter changes`` () =
+    // More windows than the list shows, every other one kept by the filter
+    let windows = [ for i in 1 .. 95 -> window (sprintf "%s %02d" (if i % 2 = 1 then "keep" else "drop") i) ]
+    withDialog windows (fun d ->
+        let inView (item: ListViewItem) = d.list.ClientRectangle.IntersectsWith(item.Bounds)
+        press d Keys.End false false
+        let last = d.list.FocusedItem
+        Assert.Equal("keep 95", last.Text)
+        Assert.True(inView last)
+
+        d.filter.Text <- "keep"
+        pump ()
+        Assert.Equal<string list>([ "keep 95" ], selectedTitles d)
+        Assert.Equal("keep 95", d.list.FocusedItem.Text)
+        Assert.True(inView d.list.FocusedItem))
+
+[<Fact>]
 let ``the entry shown is of the window the focus has moved to`` () =
     let windows = [ window "first"; window "second"; window "third" ]
     withDialog windows (fun d ->
