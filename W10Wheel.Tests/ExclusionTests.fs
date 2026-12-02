@@ -77,3 +77,21 @@ let ``an entry is an app's only with its prefix`` () =
     Assert.Equal(Some UWP_APP, Apps.appIdOfEntry ("aumid:" + UWP_APP))
     Assert.Equal(None, Apps.appIdOfEntry EXCLUDED_PROGRAM)
     Assert.Equal(None, Apps.appIdOfEntry ("C:\\aumid:" + UWP_APP))
+
+[<Fact>]
+let ``the filter of the open windows keeps a window by its title, program or entry`` () =
+    let w: Apps.OpenWindow = { title = "The Scala Programming Language - Mozilla Firefox"
+                               entry = @"C:\Program Files\Mozilla Firefox\firefox.exe"
+                               program = "firefox.exe" }
+    let app: Apps.OpenWindow = { title = "Calculator"; entry = "aumid:Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+                                 program = "Calculator" }
+    let kept filter = [w; app] |> List.filter (SettingsForm.windowMatches filter) |> List.map (fun x -> x.title)
+    Assert.Equal<string list>([w.title; app.title], kept "")
+    Assert.Equal<string list>([w.title; app.title], kept "   ")
+    // In any case, trimmed
+    Assert.Equal<string list>([w.title], kept " SCALA ")
+    Assert.Equal<string list>([w.title], kept "FireFox.EXE")
+    // The entry: a folder of the path, the AUMID
+    Assert.Equal<string list>([w.title], kept @"program files\mozilla")
+    Assert.Equal<string list>([app.title], kept "8wekyb3d8bbwe")
+    Assert.Equal<string list>([], kept "notepad")
