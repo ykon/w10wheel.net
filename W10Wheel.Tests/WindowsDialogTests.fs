@@ -88,3 +88,25 @@ let ``a Shift selection goes on from its start after the filter changes`` () =
 
         press d Keys.Down true false
         Assert.Equal<string list>([ "keep a"; "keep b"; "keep c"; "keep d" ], selectedTitles d))
+
+[<Fact>]
+let ``the entry shown is of the window the focus has moved to`` () =
+    let windows = [ window "first"; window "second"; window "third" ]
+    withDialog windows (fun d ->
+        press d Keys.Home false false
+        Assert.Equal(windows.[0].entry, d.entry.Text)
+
+        // The selection grown by Shift: the window the focus went to
+        press d Keys.Down true false
+        Assert.Equal<string list>([ "first"; "second" ], selectedTitles d)
+        Assert.Equal(windows.[1].entry, d.entry.Text)
+
+        // The focus moved by Ctrl, the selection kept: the selected window with the focus
+        press d Keys.Up false true
+        Assert.Equal<string list>([ "first"; "second" ], selectedTitles d)
+        Assert.Equal(windows.[0].entry, d.entry.Text)
+
+        // The focus on a window not selected: the first selected
+        press d Keys.End false true
+        Assert.Equal<string list>([ "first"; "second" ], selectedTitles d)
+        Assert.Equal(windows.[0].entry, d.entry.Text))

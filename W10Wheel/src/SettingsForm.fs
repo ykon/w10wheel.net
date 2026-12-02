@@ -349,7 +349,21 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
             t.SetApartmentState(Threading.ApartmentState.STA)
             t.Start()
 
-    list.SelectedIndexChanged.Add(fun _ -> updateChoice ())
+    // The entry shown again once a key or a click on the list is handled (posted): the list moves its
+    // focus after it changes the selection (Shift with an arrow key), and moves it alone (Ctrl with
+    // an arrow key) with no event. Once for the changes of a key or a click.
+    let mutable choiceLater = false
+    let updateChoiceLater () =
+        if not choiceLater && f.IsHandleCreated then
+            choiceLater <- true
+            f.BeginInvoke(Action(fun () ->
+                choiceLater <- false
+                if not f.IsDisposed then updateChoice ())) |> ignore
+    list.SelectedIndexChanged.Add(fun _ ->
+        updateChoice ()
+        updateChoiceLater ())
+    list.KeyDown.Add(fun _ -> updateChoiceLater ())
+    list.MouseUp.Add(fun _ -> updateChoiceLater ())
     list.ItemActivate.Add(fun _ -> if list.SelectedItems.Count > 0 then f.DialogResult <- DialogResult.OK)
     filterBox.TextChanged.Add(fun _ -> show true)
     refresh.Click.Add(fun _ -> load (); list.Focus() |> ignore)
