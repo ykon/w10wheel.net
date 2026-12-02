@@ -130,12 +130,20 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
 
     if f.ShowDialog(owner) = DialogResult.OK && box.Text <> "" then Some(box.Text) else None
 
+// Whether a window is kept by the filter of askWindows (a text typed, trimmed): its title, its
+// program or its entry has it, in any case (as the Rust version). An empty filter keeps them all.
+let windowMatches (filter: string) (w: Apps.OpenWindow) =
+    let filter = filter.Trim()
+    filter = "" ||
+    [w.title; w.program; w.entry] |> List.exists (fun text -> text.Contains(filter, StringComparison.OrdinalIgnoreCase))
+
 // The programs of open windows chosen in a dialog centered on owner (e.g. the programs to exclude):
 // their entries (Apps), none if canceled. A window by its icon, its title and its program (an app's
 // name, or the file name of the .exe; the entry in its tooltip); several can be chosen (as the file
-// dialog does). Listed again by Refresh, e.g. after the window of a program not listed is opened.
-// The windows and the icons are looked up on a thread of their own (STA, for the shell), not to
-// stop the dialog: listed once found (Refresh disabled meanwhile).
+// dialog does). The windows are filtered by a text typed above the list (windowMatches): a window
+// is found without the keys of the list. Listed again by Refresh, e.g. after the window of a
+// program not listed is opened. The windows and the icons are looked up on a thread of their own
+// (STA, for the shell), not to stop the dialog: listed once found (Refresh disabled meanwhile).
 let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
                (listWindows: unit -> Apps.OpenWindow list): string[] =
     use f = new Form(Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
@@ -148,6 +156,15 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
 
     let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                      ColumnCount = 1, Padding = Padding(12))
+    // The filter: its label on the left, the box the rest of the width
+    let filterLabel = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
+    let filterBox = new TextBox(Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
+    let top = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
+                                   Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding(0, 0, 0, 8))
+    top.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+    top.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+    top.Controls.Add(filterLabel, 0, 0)
+    top.Controls.Add(filterBox, 1, 0)
     let list = new ListView(View = View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false,
                             HeaderStyle = ColumnHeaderStyle.Nonclickable, ShowItemToolTips = true,
                             Width = 560, Height = 300, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
@@ -168,14 +185,18 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     buttons.Controls.Add(cancel)
     bottom.Controls.Add(refresh, 0, 0)
     bottom.Controls.Add(buttons, 1, 0)
+    table.Controls.Add(top)
     table.Controls.Add(list)
     table.Controls.Add(note)
     table.Controls.Add(bottom)
     f.Controls.Add(table)
     f.AcceptButton <- ok
     f.CancelButton <- cancel
+    // The filter typed first (Tab goes on to the list)
+    f.ActiveControl <- filterBox
     f.ResumeLayout(false)
     // The texts after the scaling, as askText
+    filterLabel.Text <- conv "Filter:"
     windowColumn.Text <- conv "Window"
     programColumn.Text <- conv "Program"
     note.Text <- conv "A program not listed: open its window, then Refresh"
@@ -188,30 +209,60 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     let images = new ImageList(ColorDepth = ColorDepth.Depth32Bit)
     f.Disposed.Add(fun _ -> images.Dispose())
 
-    // The windows found, and the icons of the entries that had none
-    let fill (windows: Apps.OpenWindow list) (icons: (string * Bitmap) list) =
-        for (entry, icon) in icons do
-            if not (images.Images.ContainsKey(entry)) then images.Images.Add(entry, icon)
-            icon.Dispose()
+    // The windows found (all of them, the filter aside): an item's Tag is its index
+    let mutable windows: Apps.OpenWindow[] = [||]
+    let windowOf (item: ListViewItem) = windows.[item.Tag :?> int]
+
+    let updateChoice () =
+        ok.Enabled <- list.SelectedItems.Count > 0
+
+    // The program as wide as the programs of all the windows found and its header (measured:
+    // HeaderSize on the last column would give it the rest of the list), the window's title the
+    // rest. Measured once they are found, not as the filter changes: the column does not move as
+    // the filter is typed.
+    let mutable programWidth = 0
+    let measurePrograms () =
+        programWidth <-
+            measuring list TextFormatFlags.Default (fun measure ->
+                windows |> Seq.map (fun w -> w.program) |> Seq.append [programColumn.Text]
+                |> Seq.map (fun text -> (measure text).Width) |> Seq.fold max 0)
+            + list.LogicalToDeviceUnits(16)
+    let fitColumns () =
+        programColumn.Width <- programWidth
+        windowColumn.Width <- max (list.ClientSize.Width - programColumn.Width) (list.ClientSize.Width / 2)
+
+    // The windows kept by the filter shown. keep: those selected still selected if kept (the filter
+    // changed), and the focus on the same window; else none (other windows found).
+    let show (keep: bool) =
+        let selected =
+            if keep then Collections.Generic.HashSet<int>(list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Tag :?> int))
+            else Collections.Generic.HashSet<int>()
+        let focused = if keep && not (isNull list.FocusedItem) then Some(list.FocusedItem.Tag :?> int) else None
         list.BeginUpdate()
         try
             list.Items.Clear()
-            for w in windows do
-                let item = ListViewItem(w.title, w.entry, Tag = w.entry, ToolTipText = w.entry)
-                item.SubItems.Add(w.program) |> ignore
-                list.Items.Add(item) |> ignore
-            // The program as wide as its texts and its header (measured: HeaderSize on the last
-            // column would give it the rest of the list)
-            programColumn.AutoResize(ColumnHeaderAutoResizeStyle.ColumnContent)
-            let header = measuring list TextFormatFlags.Default (fun measure -> (measure programColumn.Text).Width)
-                         + list.LogicalToDeviceUnits(16)
-            programColumn.Width <- max programColumn.Width header
+            windows |> Array.iteri (fun i w ->
+                if windowMatches filterBox.Text w then
+                    let item = ListViewItem(w.title, w.entry, Tag = i, ToolTipText = w.entry)
+                    item.SubItems.Add(w.program) |> ignore
+                    list.Items.Add(item) |> ignore
+                    if selected.Contains i then item.Selected <- true
+                    if focused = Some i then item.Focused <- true)
         finally
             list.EndUpdate()
-        // The window's title fills the rest: once the vertical scroll bar is shown or hidden for the
-        // windows listed (until EndUpdate, the width is that of the windows listed before)
-        windowColumn.Width <- max (list.ClientSize.Width - programColumn.Width) (list.ClientSize.Width / 2)
-        ok.Enabled <- list.SelectedItems.Count > 0
+        // Once the vertical scroll bar is shown or hidden for the windows shown (until EndUpdate,
+        // the width is that of the windows shown before)
+        fitColumns ()
+        updateChoice ()
+
+    // The windows found, and the icons of the entries that had none
+    let fill (found: Apps.OpenWindow list) (icons: (string * Bitmap) list) =
+        for (entry, icon) in icons do
+            if not (images.Images.ContainsKey(entry)) then images.Images.Add(entry, icon)
+            icon.Dispose()
+        windows <- Array.ofList found
+        measurePrograms ()
+        show false
 
     // The last listing started: an earlier one is dropped
     let mutable listing = 0
@@ -242,16 +293,20 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
             t.SetApartmentState(Threading.ApartmentState.STA)
             t.Start()
 
-    list.SelectedIndexChanged.Add(fun _ -> ok.Enabled <- list.SelectedItems.Count > 0)
+    list.SelectedIndexChanged.Add(fun _ -> updateChoice ())
     list.ItemActivate.Add(fun _ -> if list.SelectedItems.Count > 0 then f.DialogResult <- DialogResult.OK)
+    filterBox.TextChanged.Add(fun _ -> show true)
     refresh.Click.Add(fun _ -> load (); list.Focus() |> ignore)
     f.Load.Add(fun _ ->
         images.ImageSize <- list.LogicalToDeviceUnits(Size(16, 16))
         list.SmallImageList <- images
+        // The header alone until the windows are found (e.g. a filter typed meanwhile)
+        measurePrograms ()
+        fitColumns ()
         load ())
 
     if f.ShowDialog(owner) = DialogResult.OK then
-        list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Tag :?> string) |> Seq.distinct |> Array.ofSeq
+        list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> (windowOf i).entry) |> Seq.distinct |> Array.ofSeq
     else
         [||]
 
