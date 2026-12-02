@@ -173,9 +173,10 @@ type internal WindowsDialog =
 // is shown under the list: two windows of the same title and program can be told apart. Listed
 // again by Refresh, e.g. after the window of a program not listed is opened. The windows and the
 // icons are looked up on a thread of their own (STA, for the shell), not to stop the dialog: listed
-// once found (Refresh disabled meanwhile). hidden: shown in the tests (WindowsForm).
+// once found (Refresh disabled meanwhile). entryIcon: the icon of an entry (Apps.entryIcon), owned
+// by the dialog. hidden: shown in the tests (WindowsForm).
 let internal windowsDialog (conv: string -> string) (title: string) (listWindows: unit -> Apps.OpenWindow list)
-                           (hidden: bool): WindowsDialog =
+                           (entryIcon: string -> Bitmap option) (hidden: bool): WindowsDialog =
     let f = new WindowsForm(hidden, Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
                             MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
                             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink)
@@ -357,7 +358,7 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
             let windows = try listWindows () with e -> Diagnostics.Debug.WriteLine("listWindows: " + e.Message); []
             let icons =
                 windows |> List.map (fun w -> w.entry) |> List.distinct |> List.filter (known.Contains >> not)
-                |> List.choose (fun entry -> (try Apps.entryIcon entry with _ -> None) |> Option.map (fun icon -> entry, icon))
+                |> List.choose (fun entry -> (try entryIcon entry with _ -> None) |> Option.map (fun icon -> entry, icon))
             windows, icons
         let found (windows, icons: (string * Bitmap) list) =
             if id = listing && not f.IsDisposed then
@@ -367,14 +368,22 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
                 for (_, icon) in icons do icon.Dispose()
         // Found on the dialog's thread: posted to the dialog itself, not to the current context,
         // which may not be that of its thread (e.g. the default one after DoEvents in the tests).
-        // The dialog closed meanwhile: its icons dropped.
+        // The dialog closed meanwhile (before the post, or after it: the post is then dropped without
+        // being run, seen by EndInvoke): the icons dropped here, as found was not given them.
         if not f.IsHandleCreated then
             found (find ())
         else
             let t = Threading.Thread((fun () ->
                 let windows, icons = find ()
-                try f.BeginInvoke(Action(fun () -> found (windows, icons))) |> ignore
-                with _ -> for (_, icon) in icons do icon.Dispose()), IsBackground = true, Name = "List windows")
+                let given = ref false
+                try
+                    let posted = f.BeginInvoke(Action(fun () ->
+                        given.Value <- true
+                        found (windows, icons)))
+                    f.EndInvoke(posted) |> ignore
+                with _ -> ()
+                if not given.Value then
+                    for (_, icon) in icons do icon.Dispose()), IsBackground = true, Name = "List windows")
             t.SetApartmentState(Threading.ApartmentState.STA)
             t.Start()
 
@@ -413,7 +422,7 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
 // their entries (Apps), none if canceled (windowsDialog)
 let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
                (listWindows: unit -> Apps.OpenWindow list): string[] =
-    let dialog = windowsDialog conv title listWindows false
+    let dialog = windowsDialog conv title listWindows Apps.entryIcon false
     use f = dialog.form
     if f.ShowDialog(owner) = DialogResult.OK then dialog.chosen () else [||]
 

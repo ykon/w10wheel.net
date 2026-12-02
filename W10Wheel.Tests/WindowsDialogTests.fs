@@ -55,7 +55,7 @@ let private withListing (listWindows: unit -> Apps.OpenWindow list) (count: int)
         let mutable error: exn option = None
         let onError = ThreadExceptionEventHandler(fun _ e -> if error.IsNone then error <- Some e.Exception)
         Application.add_ThreadException onError
-        let d = SettingsForm.windowsDialog id "Test" listWindows true
+        let d = SettingsForm.windowsDialog id "Test" listWindows (fun _ -> None) true
         try
             d.form.Show()
             // The exception of the dialog first: a check failing after it is its consequence
@@ -205,3 +205,31 @@ let ``Refresh with fewer windows than those selected before`` () =
         pump ()
         Assert.Equal<string list>([], selectedTitles d)
         Assert.Equal("", d.entry.Text))
+
+[<Fact>]
+let ``the icons found are dropped when the dialog is closed before it is given them`` () =
+    let release = new ManualResetEventSlim(false)
+    let made = Collections.Concurrent.ConcurrentQueue<Drawing.Bitmap>()
+    let entryIcon (_: string) =
+        let icon = new Drawing.Bitmap(16, 16)
+        made.Enqueue(icon)
+        Some icon
+    let isDisposed (icon: Drawing.Bitmap) =
+        try icon.Width |> ignore; false with :? ArgumentException -> true
+    runOnSta (fun () ->
+        let d = SettingsForm.windowsDialog id "Test" (fun () -> release.Wait(); [ window "a"; window "b" ]) entryIcon true
+        d.form.Show()
+        // The windows found and posted to the dialog (BeginInvoke), the dialog closed before it runs
+        // the post (no message handled)
+        release.Set()
+        let until = DateTime.UtcNow.AddSeconds(10.0)
+        while made.Count < 2 && DateTime.UtcNow < until do
+            Thread.Sleep(10)
+        Thread.Sleep(200)
+        d.form.Dispose())
+    Assert.Equal(2, made.Count)
+    // Dropped by the thread of the listing
+    let until = DateTime.UtcNow.AddSeconds(10.0)
+    while not (made |> Seq.forall isDisposed) && DateTime.UtcNow < until do
+        Thread.Sleep(10)
+    Assert.All(made, fun icon -> Assert.True(isDisposed icon))
