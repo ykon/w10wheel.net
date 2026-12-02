@@ -163,6 +163,28 @@ let ``the entry shown is of the window the focus has moved to`` () =
         Assert.Equal(windows.[0].entry, d.entry.Text))
 
 [<Fact>]
+let ``the focus goes to the start of the selection when its own window is filtered out`` () =
+    let windows = [ for i in 1 .. 95 -> window (sprintf "%s %02d" (if i % 2 = 1 then "keep" else "drop") i) ]
+    withDialog windows (fun d ->
+        // The first and the last selected, the last added (Ctrl+Space): the selection starts from it
+        press d Keys.Home false false
+        press d Keys.End false true
+        press d Keys.Space false true
+        Assert.Equal<string list>([ "keep 01"; "keep 95" ], selectedTitles d)
+        // The focus alone moved to a window the filter drops
+        press d Keys.Up false true
+        Assert.Equal("drop 94", d.list.FocusedItem.Text)
+
+        d.filter.Text <- "keep"
+        pump ()
+        Assert.Equal<string list>([ "keep 01"; "keep 95" ], selectedTitles d)
+        Assert.Equal("keep 95", d.list.FocusedItem.Text)
+
+        // Shift goes on from it: the window above it added, the others not selected any more
+        press d Keys.Up true false
+        Assert.Equal<string list>([ "keep 93"; "keep 95" ], selectedTitles d))
+
+[<Fact>]
 let ``Refresh with fewer windows than those selected before`` () =
     let first = [ for i in 1 .. 5 -> window (sprintf "first %d" i) ]
     let second = [ window "second 1"; window "second 2" ]

@@ -284,6 +284,10 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
     // The windows kept by the filter shown. keep: those selected still selected if kept (the filter
     // changed), the focus on the same window, and a Shift selection still from the same window (the
     // list made again has no mark: it went on from the focus); else none (other windows found).
+    // The window with the focus filtered out, the focus goes to the window the selection starts
+    // from if it is selected, else to the first selected, and the selection starts from it (else
+    // the list gives the focus to its first item, out of view, and Shift with an arrow key selects
+    // the windows from there or from a mark elsewhere).
     let show (keep: bool) =
         let selected =
             if keep then Collections.Generic.HashSet<int>(list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Tag :?> int))
@@ -292,6 +296,8 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
         let marked =
             let mark = getMark ()
             if keep && mark >= 0 && mark < list.Items.Count then Some(list.Items.[mark].Tag :?> int) else None
+        let mutable focusedItem = None
+        let mutable markedItem = None
         list.BeginUpdate()
         try
             list.Items.Clear()
@@ -301,25 +307,25 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
                     item.SubItems.Add(w.program) |> ignore
                     list.Items.Add(item) |> ignore
                     if selected.Contains i then item.Selected <- true
-                    if focused = Some i then item.Focused <- true)
-            // Set last: the items selected and focused above may set it
-            marked |> Option.iter (fun i ->
-                list.Items |> Seq.cast<ListViewItem> |> Seq.tryFind (fun item -> item.Tag :?> int = i)
-                |> Option.iter (fun item -> setMark item.Index))
+                    if focused = Some i then focusedItem <- Some item
+                    if marked = Some i then markedItem <- Some item)
+            let focus =
+                match focusedItem, markedItem with
+                | Some item, _ -> Some item
+                | None, Some item when item.Selected -> Some item
+                | None, _ -> list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.tryHead
+            let mark = if focusedItem.IsSome then Option.orElse focus markedItem else focus
+            // The mark last: setting the focus may set it
+            focus |> Option.iter (fun item -> item.Focused <- true)
+            mark |> Option.iter (fun item -> setMark item.Index)
         finally
             list.EndUpdate()
         // Once the vertical scroll bar is shown or hidden for the windows shown (until EndUpdate,
         // the width is that of the windows shown before)
         fitColumns ()
         // The list made again is scrolled to its top: the window with the focus scrolled back into
-        // view, as it would be hidden when Tab goes back to the list. Its window filtered out, the
-        // focus goes to the first selected (else the list gives it to its first item, out of view,
-        // and Shift with an arrow key selects all the windows from there).
-        let shown = if isNull list.FocusedItem then list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.tryHead
-                    else Some list.FocusedItem
-        shown |> Option.iter (fun item ->
-            item.Focused <- true
-            item.EnsureVisible())
+        // view, as it would be hidden when Tab goes back to the list
+        if not (isNull list.FocusedItem) then list.FocusedItem.EnsureVisible()
         updateChoice ()
 
     // The windows found, and the icons of the entries that had none
