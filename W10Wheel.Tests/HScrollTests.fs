@@ -146,6 +146,22 @@ let ``the window found in the list is the one scrolled, not another found there 
         Assert.Equal(LIST_HBAR, bar))
 
 [<Fact>]
+let ``a large delta (e.g. of a large multiplier of the custom table) keeps its direction`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    let d = deltaOfMove 100 100 100
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // A delta (2,000,000,000 or more) times 2 characters: more than an Int32, negative in one. A
+    // few posted, then posting fails (not millions of them).
+    wheelScrollChars <- 2u
+    postsLeft <- 5
+    scroll 100 100 [ 2000000000 ]
+    let posts = takePosted ()
+    Assert.Equal(5, posts.Length)
+    let code = if d > 0 then WinAPI.SB_LINERIGHT else WinAPI.SB_LINELEFT
+    Assert.All(posts, fun (_, c, _) -> Assert.Equal(code, c))
+
+[<Fact>]
 let ``a ScrollBar of no size in the window is not taken before one shown`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 ZEROS_VIEW

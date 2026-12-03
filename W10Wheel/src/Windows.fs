@@ -795,35 +795,37 @@ let mutable private hScrollTarget: HScrollTarget option = None
 let private HSCROLL_CHARS_MAX = 100u
 let mutable private hScrollChars = 3
 let mutable private hScrollPage = false
-let mutable private hScrollRest = 0
+// In Int64: a large delta (e.g. of a large multiplier of the custom table) times the characters is
+// more than an Int32 (its sign would turn)
+let mutable private hScrollRest = 0L
 
 // The delta of the horizontal wheel (as WM_MOUSEHWHEEL: positive to the right) sent as the lines
 // it makes, each SB_LINERIGHT or SB_LINELEFT (pages: SB_PAGERIGHT, SB_PAGELEFT), then SB_ENDSCROLL.
-// The rest of the other direction is dropped. If a message cannot be posted (e.g. to a program of an administrator, or its queue
-// full), the rest of the scroll is sent as WM_MOUSEHWHEEL, and so is the delta if none of its lines
-// was posted. Not if some were: the window would scroll twice (if it takes WM_MOUSEHWHEEL too), its
-// lines not posted are dropped.
+// The rest of the other direction is dropped. If a message cannot be posted (e.g. to a program of
+// an administrator, or its queue full), the rest of the scroll is sent as WM_MOUSEHWHEEL, and so is
+// the delta if none of its lines was posted. Not if some were: the window would scroll twice (if it
+// takes WM_MOUSEHWHEEL too), its lines not posted are dropped.
 let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) =
     Ctx.setScrolled()
-    if (hScrollRest > 0 && delta < 0) || (hScrollRest < 0 && delta > 0) then
-        hScrollRest <- 0
-    hScrollRest <- hScrollRest + delta * hScrollChars
-    let lines = hScrollRest / WinAPI.WHEEL_DELTA
-    hScrollRest <- hScrollRest - lines * WinAPI.WHEEL_DELTA
-    if lines <> 0 then
+    if (hScrollRest > 0L && delta < 0) || (hScrollRest < 0L && delta > 0) then
+        hScrollRest <- 0L
+    hScrollRest <- hScrollRest + int64 delta * int64 hScrollChars
+    let lines = hScrollRest / int64 WinAPI.WHEEL_DELTA
+    hScrollRest <- hScrollRest - lines * int64 WinAPI.WHEEL_DELTA
+    if lines <> 0L then
         let post code = Host.postMessage target.hWnd WinAPI.WM_HSCROLL code target.bar
         let code =
-            match lines > 0, hScrollPage with
+            match lines > 0L, hScrollPage with
             | true, false -> WinAPI.SB_LINERIGHT
             | false, false -> WinAPI.SB_LINELEFT
             | true, true -> WinAPI.SB_PAGERIGHT
             | false, true -> WinAPI.SB_PAGELEFT
-        let mutable posted = 0
+        let mutable posted = 0L
         while posted < abs lines && post code do
-            posted <- posted + 1
+            posted <- posted + 1L
         if posted < abs lines || not (post WinAPI.SB_ENDSCROLL) then
             hScrollTarget <- None
-            if posted = 0 then
+            if posted = 0L then
                 Debug.WriteLine("sendHScroll: not posted, WM_MOUSEHWHEEL sent")
                 sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
             else
@@ -1371,7 +1373,7 @@ let private hScrollTargetAt (pt: WinAPI.POINT) (hWnd: nativeint): HScrollTarget 
 // horizontal scroll is used and the window there is of a program in its list (looked up only then:
 // with an empty list, nothing), else None (WM_MOUSEHWHEEL)
 let private initHScroll () =
-    hScrollRest <- 0
+    hScrollRest <- 0L
     hScrollTarget <-
         if Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
             // The window found once: the one in the list is the one scrolled
