@@ -1276,11 +1276,12 @@ let isExcludedWindowAtCursor (): bool =
         | Some(pt) -> isExcludedWindowAt pt
         | None -> false
 
-// A horizontal ScrollBar control, enabled and shown
+// A horizontal ScrollBar control (not a size box or grip), enabled and shown
 let private isHScrollBar (hWnd: nativeint) =
     let style = Host.windowStyle hWnd
     String.Equals(Host.className hWnd, "ScrollBar", StringComparison.OrdinalIgnoreCase)
-    && style &&& WinAPI.SBS_VERT = 0L && style &&& WinAPI.WS_DISABLED = 0L && Host.isWindowVisible hWnd
+    && style &&& (WinAPI.SBS_VERT ||| WinAPI.SBS_SIZEBOX ||| WinAPI.SBS_SIZEGRIP) = 0L
+    && style &&& WinAPI.WS_DISABLED = 0L && Host.isWindowVisible hWnd
 
 // The scroll bar that H-Scroll Compatibility scrolls for the window at pt (that it would send
 // WM_MOUSEHWHEEL to), None if it has none: the window's own horizontal scroll bar (WS_HSCROLL, e.g.

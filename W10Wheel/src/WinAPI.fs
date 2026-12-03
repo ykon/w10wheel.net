@@ -415,10 +415,13 @@ let WS_EX_APPWINDOW = 0x40000L
 extern [<MarshalAs(UnmanagedType.Bool)>] bool GetWindowRect(nativeint hWnd, RECT& lpRect)
 
 // GWL_STYLE (-16): a scroll bar of the window (WS_HSCROLL: shown), disabled (WS_DISABLED); of a
-// ScrollBar control: vertical (SBS_VERT), else horizontal
+// ScrollBar control: vertical (SBS_VERT), a size box or grip (SBS_SIZEBOX, SBS_SIZEGRIP: at the
+// corner of a window, no scroll bar), else horizontal
 let WS_HSCROLL = 0x00100000L
 let WS_DISABLED = 0x08000000L
 let SBS_VERT = 0x0001L
+let SBS_SIZEBOX = 0x0008L
+let SBS_SIZEGRIP = 0x0010L
 
 // WM_HSCROLL and its requests (SB_LINELEFT, SB_LINERIGHT, SB_ENDSCROLL)
 let WM_HSCROLL = 0x0114u
