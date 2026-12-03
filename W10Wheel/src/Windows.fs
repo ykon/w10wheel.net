@@ -1188,38 +1188,38 @@ let initScroll () =
 let setInitScroll () =
     Ctx.setInitScroll initScroll
 
-// The program of a process excluded: by its path, or by its app (a packaged program, or the
-// CoreWindow of a UWP app), each looked up only if one of its kind is excluded
-let private isExcludedProcess (processId: uint32): bool =
+// The program of a process in a list (Ctx.ProgramList): by its path, or by its app (a packaged
+// program, or the CoreWindow of a UWP app), each looked up only if one of its kind is in the list
+let private isListedProcess (list: Ctx.ProgramList) (processId: uint32): bool =
     let byPath () =
-        Ctx.hasExcludedPaths() &&
+        list.HasPaths &&
         match Host.fullPathOfProcess processId with
-        | Some path -> Ctx.isExcludedProgram path
+        | Some path -> list.ContainsPath path
         | None -> false
     let byApp () =
-        Ctx.hasExcludedApps() &&
+        list.HasApps &&
         match Host.appIdOfProcess processId with
-        | Some id -> Ctx.isExcludedApp id
+        | Some id -> list.ContainsApp id
         | None -> false
     byPath () || byApp ()
 
-// A frame of a UWP app (of ApplicationFrameHost.exe) whose app is excluded
-let private isExcludedFrame (hWnd: nativeint): bool =
-    Ctx.hasExcludedApps() &&
+// A frame of a UWP app (of ApplicationFrameHost.exe) whose app is in a list
+let private isListedFrame (list: Ctx.ProgramList) (hWnd: nativeint): bool =
+    list.HasApps &&
     match Host.appIdOfFrame hWnd with
-    | Some id -> Ctx.isExcludedApp id
+    | Some id -> list.ContainsApp id
     | None -> false
 
 // Whether the window at pt (of the hook: physical coordinates, as WindowFromPoint takes them,
-// W10Wheel being per-monitor DPI aware) is of an excluded program (Ctx.isExcludedProgram, or
-// Ctx.isExcludedApp), the one the input goes to. The program of its top-level window too, if it
-// is another: a child window can be of another process, e.g. the content of WebView2
-// (msedgewebview2.exe) in the window of an app. A UWP app: the window found is often of
-// ApplicationFrameHost.exe (its frame, the top-level window), not of the app: the app of the frame
-// (Host.appIdOfFrame) is looked up then. It runs in the hook, at a down of a trigger only: with no
-// program excluded (the default), nothing is looked up; with no app excluded, only the paths.
-let isExcludedWindowAt (pt: WinAPI.POINT): bool =
-    if not (Ctx.hasExcludedPrograms()) then
+// W10Wheel being per-monitor DPI aware) is of a program in a list (e.g. Ctx.exclusions), the one
+// the input goes to. The program of its top-level window too, if it is another: a child window can
+// be of another process, e.g. the content of WebView2 (msedgewebview2.exe) in the window of an app.
+// A UWP app: the window found is often of ApplicationFrameHost.exe (its frame, the top-level
+// window), not of the app: the app of the frame (Host.appIdOfFrame) is looked up then. It runs in
+// the hook (e.g. at a down of a trigger only): with an empty list (e.g. no program excluded, the
+// default), nothing is looked up; with no app in it, only the paths.
+let private isListedWindowAt (list: Ctx.ProgramList) (pt: WinAPI.POINT): bool =
+    if not list.HasAny then
         false
     else
         let hWnd = Host.windowFromPoint pt
@@ -1227,17 +1227,21 @@ let isExcludedWindowAt (pt: WinAPI.POINT): bool =
             false
         else
             let pid = Host.processIdOfWindow hWnd
-            if pid <> 0u && isExcludedProcess pid then
+            if pid <> 0u && isListedProcess list pid then
                 true
             else
                 let root = Host.rootWindow hWnd
                 let root = if root = IntPtr.Zero then hWnd else root
                 let rootPid = if root = hWnd then pid else Host.processIdOfWindow root
-                (rootPid <> pid && rootPid <> 0u && isExcludedProcess rootPid) || isExcludedFrame root
+                (rootPid <> pid && rootPid <> 0u && isListedProcess list rootPid) || isListedFrame list root
+
+// The window at pt is of an excluded program (Ctx.exclusions)
+let isExcludedWindowAt (pt: WinAPI.POINT): bool =
+    isListedWindowAt Ctx.exclusions pt
 
 // For the keyboard trigger: the window under the cursor, where it scrolls
 let isExcludedWindowAtCursor (): bool =
-    if not (Ctx.hasExcludedPrograms()) then
+    if not Ctx.exclusions.HasAny then
         false
     else
         match Host.getCursorPos () with
