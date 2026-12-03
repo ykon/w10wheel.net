@@ -1302,15 +1302,15 @@ let private isHScrollBar (hWnd: nativeint) =
 // The scroll bar that H-Scroll Compatibility scrolls for hWnd, the window at pt (that it would send
 // WM_MOUSEHWHEEL to), None if it has none: the window's own horizontal scroll bar (WS_HSCROLL, e.g.
 // a tree view), or a horizontal ScrollBar control: the window itself (the cursor on it), one of its
-// children or of theirs in the columns of pt, under it (e.g. the file list of Explorer:
-// DirectUIHWND > CtrlNotifySink > ScrollBar; not that of another pane drawn by the window), else
-// the only one above it, at the top of the window. Not deeper: a window around panes would find the scroll bar of another pane. Else, in
-// each window around it up to its top-level window: a horizontal ScrollBar control in it (beside
-// the window or one of its parents, e.g. a content area and its scroll bar in one window) under pt
-// (pt over it, as the content it scrolls) and at the bottom of the window pt is in (not the bar of
-// a pane under it), or its own horizontal scroll bar. Only the styles, the
-// windows and their places are read: no message is sent (on the input thread, to a program that may
-// not answer).
+// children or of theirs, shown, in the columns of pt, the nearest under it (e.g. the file list of
+// Explorer: DirectUIHWND > CtrlNotifySink > ScrollBar; not that of another pane drawn by the
+// window), else the only one above it, at the top of the window. Not deeper: a window around panes
+// would find the scroll bar of another pane. Else, in each window around it up to its top-level
+// window: a horizontal ScrollBar control in it (beside the window or one of its parents, e.g. a
+// content area and its scroll bar in one window) under pt (pt over it, as the content it scrolls)
+// and at the bottom of the window pt is in (not the bar of a pane under it), or its own horizontal
+// scroll bar. Only the styles, the windows and their places are read: no message is sent (on the
+// input thread, to a program that may not answer).
 let private hScrollTargetAt (pt: WinAPI.POINT) (hWnd: nativeint): HScrollTarget option =
     let ownBar (w: nativeint) =
         if Host.windowStyle w &&& WinAPI.WS_HSCROLL <> 0L then Some { hWnd = w; bar = IntPtr.Zero } else None
@@ -1341,7 +1341,8 @@ let private hScrollTargetAt (pt: WinAPI.POINT) (hWnd: nativeint): HScrollTarget 
             | Some(left, top, right, bottom) when left <= pt.x && pt.x < right -> Some(top, bottom, c)
             | _ -> None)
     // Of them, the nearest under pt (pt over it, as the content it scrolls): that of the pane pt is
-    // in, not of one under it. All those of one depth compared (e.g. each in a window of its own).
+    // in, not of one under it. Those of the children and of theirs compared together (e.g. each in a
+    // window of its own, or one in the window and one in a child).
     let nearestBelow (bars: (int * int * nativeint) list) =
         bars
         |> List.choose (fun (top, _, c) -> if pt.y < top then Some(top - pt.y, c) else None)
@@ -1357,18 +1358,18 @@ let private hScrollTargetAt (pt: WinAPI.POINT) (hWnd: nativeint): HScrollTarget 
         match Host.clientRect hWnd with
         | Some(_, clientTop, _, _) -> abs (top - clientTop) < bottom - top
         | None -> false
-    // In the children, else in theirs, the bar under pt; none under it in both: the bar above it if
-    // it is the only one, at the top of the window (e.g. a bar at the top of a list). Not one of
-    // more above (the bars of the panes above pt's, which has none), nor one under a pane above
-    // pt's (the pane's).
+    // In the children and in theirs, the bar under pt; none under it: the bar above it if it is the
+    // only one, at the top of the window (e.g. a bar at the top of a list). Not one of more above
+    // (the bars of the panes above pt's, which has none), nor one under a pane above pt's (the
+    // pane's).
     let inChildren () =
         let children = Host.childWindows hWnd
-        let bars = barsInColumns children [ hWnd ]
-        let inner = lazy (children |> List.collect (fun c -> barsInColumns (Host.childWindows c) [ c; hWnd ]))
+        let bars =
+            barsInColumns children [ hWnd ]
+            @ (children |> List.collect (fun c -> barsInColumns (Host.childWindows c) [ c; hWnd ]))
         nearestBelow bars
-        |> Option.orElseWith (fun () -> nearestBelow inner.Value)
         |> Option.orElseWith (fun () ->
-            match bars @ inner.Value |> List.filter (fun (_, bottom, _) -> bottom <= pt.y) with
+            match bars |> List.filter (fun (_, bottom, _) -> bottom <= pt.y) with
             | [ (top, bottom, c) ] when isAtTop top bottom -> Some(c)
             | _ -> None)
         |> Option.bind barControl

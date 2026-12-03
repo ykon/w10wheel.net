@@ -226,6 +226,14 @@ let ``a bar out of the client area of its parent (hidden by it) is not under the
     Assert.Equal<nativeint list>([ SHOWN_TOP_HBAR ], barsPosted 100 3580)
 
 [<Fact>]
+let ``the bars of the children and of theirs are compared together, the nearest under the cursor taken`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 3800 NEAR_FAR
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // Not the bar in the window (159 pixels under): the one in its child (54 pixels under)
+    Assert.Equal<nativeint list>([ NEAR_HBAR ], barsPosted 100 3800)
+
+[<Fact>]
 let ``a window with one bar at its top scrolls it, none under the cursor`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 1900 TOP_BAR_VIEW
