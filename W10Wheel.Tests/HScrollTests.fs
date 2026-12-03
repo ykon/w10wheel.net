@@ -131,6 +131,18 @@ let ``a ScrollBar of no height under a pane is not its scroll bar`` () =
     deltaOfMove 100 1450 100 |> ignore
 
 [<Fact>]
+let ``a ScrollBar of no size in the window is not taken before one shown`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 ZEROS_VIEW
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 100 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (hWnd, _, bar) ->
+        Assert.Equal(ZEROS_VIEW, hWnd)
+        Assert.Equal(LIVE_BAR, bar))
+
+[<Fact>]
 let ``a size grip is not a horizontal scroll bar`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 GRIP_VIEW

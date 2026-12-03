@@ -1285,12 +1285,16 @@ let isExcludedWindowAtCursor (): bool =
         | Some(pt) -> isExcludedWindowAt pt
         | None -> false
 
-// A horizontal ScrollBar control (not a size box or grip), enabled and shown
+// A horizontal ScrollBar control (not a size box or grip), enabled and shown, of some size (not
+// folded to none, shown still)
 let private isHScrollBar (hWnd: nativeint) =
     let style = Host.windowStyle hWnd
     String.Equals(Host.className hWnd, "ScrollBar", StringComparison.OrdinalIgnoreCase)
     && style &&& (WinAPI.SBS_VERT ||| WinAPI.SBS_SIZEBOX ||| WinAPI.SBS_SIZEGRIP) = 0L
     && style &&& WinAPI.WS_DISABLED = 0L && Host.isWindowVisible hWnd
+    && match Host.windowRect hWnd with
+       | Some(left, top, right, bottom) -> left < right && top < bottom
+       | None -> false
 
 // The scroll bar that H-Scroll Compatibility scrolls for the window at pt (that it would send
 // WM_MOUSEHWHEEL to), None if it has none: the window's own horizontal scroll bar (WS_HSCROLL, e.g.
@@ -1319,8 +1323,8 @@ let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
                         children |> List.tryPick (fun c -> Host.childWindows c |> List.tryFind isHScrollBar))
         found |> Option.bind barControl
     // In w, the horizontal ScrollBar at the bottom of inner (the window of w that the window under
-    // the cursor is in, or is), the nearest if more: under pt, of some height, its top within it of
-    // inner's bottom, and no other pane between them: a window shown of w over the bar's columns, ending
+    // the cursor is in, or is), the nearest if more: under pt, its top within its height of inner's
+    // bottom, and no other pane between them: a window shown of w over the bar's columns, ending
     // below inner and above the bar's bottom (e.g. a pane lower than its bar under inner), at least
     // half as high as the bar (lower: a line between, e.g. a divider of 1 pixel)
     let barBeside (w: nativeint) (inner: nativeint) =
@@ -1335,7 +1339,7 @@ let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
                        && 2 * (bottom - top) >= barBottom - barTop
                    | None -> false
             let isBarOfInner (bar: nativeint) ((left, top, right, bottom) as rect) =
-                left <= pt.x && pt.x < right && pt.y < top && top < bottom && abs (top - innerBottom) <= bottom - top
+                left <= pt.x && pt.x < right && pt.y < top && abs (top - innerBottom) <= bottom - top
                 && not (children |> List.exists (isBetween bar rect))
             children
             |> List.filter isHScrollBar
