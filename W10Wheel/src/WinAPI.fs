@@ -598,3 +598,12 @@ extern [<MarshalAs(UnmanagedType.Bool)>] bool ChangeWindowMessageFilterEx(native
 // 0 if it failed or timed out
 [<DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)>]
 extern nativeint SendMessageTimeout(nativeint hWnd, uint32 Msg, nativeint wParam, nativeint lParam, uint32 fuFlags, uint32 uTimeout, nativeint& lpdwResult)
+
+// A sound in memory (pszSound: a WAV file image, SND_MEMORY), played asynchronously (SND_ASYNC): its
+// memory must stay valid while it plays. With IntPtr.Zero, the sound playing is stopped.
+let SND_ASYNC = 0x0001u
+let SND_NODEFAULT = 0x0002u
+let SND_MEMORY = 0x0004u
+
+[<DllImport("winmm.dll", EntryPoint = "PlaySoundW")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool PlaySound(nativeint pszSound, nativeint hmod, uint32 fdwSound)
