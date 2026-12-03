@@ -118,10 +118,31 @@ let ``a message that cannot be posted sends WM_MOUSEHWHEEL, for the rest of the 
     addHScrollPoint 100 100 LIST_VIEW
     let d = deltaOfMove 100 100 100
     Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    failPost <- true
+    postsLeft <- 0
     scroll 100 100 [ 100; 100 ]
     Assert.Equal<int list>([ d; d ], hWheels (takeSent 2 500))
     Assert.Empty(takePosted ())
+
+[<Fact>]
+let ``a delta whose lines were posted in part is not sent again as WM_MOUSEHWHEEL`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    let d = deltaOfMove 100 100 100
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // Many lines a move: 2 posted, then posting fails; the next move is sent as WM_MOUSEHWHEEL
+    wheelScrollChars <- 20
+    Assert.True(abs (d * 20 / WinAPI.WHEEL_DELTA) > 2)
+    postsLeft <- 2
+    scroll 100 100 [ 100; 100 ]
+    Assert.Equal(2, (takePosted ()).Length)
+    Assert.Equal<int list>([ d ], hWheels (takeSent 2 500))
+
+    // All the lines posted, SB_ENDSCROLL not: none sent again
+    let lines = abs (d * 20 / WinAPI.WHEEL_DELTA)
+    postsLeft <- lines
+    scroll 100 100 [ 100 ]
+    Assert.Equal(lines, (takePosted ()).Length)
+    Assert.Empty(hWheels (takeSent Int32.MaxValue 100))
 
 [<Fact>]
 let ``with an empty list, no program is looked up`` () =

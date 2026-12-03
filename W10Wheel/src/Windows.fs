@@ -795,8 +795,10 @@ let mutable private hScrollRest = 0
 
 // The delta of the horizontal wheel (as WM_MOUSEHWHEEL: positive to the right) sent as the lines
 // it makes, each SB_LINERIGHT or SB_LINELEFT, then SB_ENDSCROLL. The rest of the other direction
-// is dropped. If a message cannot be posted (e.g. to a program of an administrator), the delta is
-// sent as WM_MOUSEHWHEEL, and so is the rest of the scroll.
+// is dropped. If a message cannot be posted (e.g. to a program of an administrator, or its queue
+// full), the rest of the scroll is sent as WM_MOUSEHWHEEL, and so is the delta if none of its lines
+// was posted. Not if some were: the window would scroll twice (if it takes WM_MOUSEHWHEEL too), its
+// lines not posted are dropped.
 let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) =
     Ctx.setScrolled()
     if (hScrollRest > 0 && delta < 0) || (hScrollRest < 0 && delta > 0) then
@@ -807,11 +809,16 @@ let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) 
     if lines <> 0 then
         let post code = Host.postMessage target.hWnd WinAPI.WM_HSCROLL code target.bar
         let code = if lines > 0 then WinAPI.SB_LINERIGHT else WinAPI.SB_LINELEFT
-        let posted = Seq.forall (fun _ -> post code) (seq { 1 .. abs lines }) && post WinAPI.SB_ENDSCROLL
-        if not posted then
-            Debug.WriteLine("sendHScroll: not posted, WM_MOUSEHWHEEL sent")
+        let mutable posted = 0
+        while posted < abs lines && post code do
+            posted <- posted + 1
+        if posted < abs lines || not (post WinAPI.SB_ENDSCROLL) then
             hScrollTarget <- None
-            sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+            if posted = 0 then
+                Debug.WriteLine("sendHScroll: not posted, WM_MOUSEHWHEEL sent")
+                sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+            else
+                Debug.WriteLine(sprintf "sendHScroll: %d of %d lines posted" posted (abs lines))
 
 // A delta of the horizontal wheel: to the scroll bar of H-Scroll Compatibility if there is one
 let private sendHWheelInput (pt: WinAPI.POINT) (delta: int) =

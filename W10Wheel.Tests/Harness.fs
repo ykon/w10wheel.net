@@ -92,7 +92,8 @@ let private windowRects = dict [ CONTENT_HBAR, (0, 300, 300, 320) ]
 
 // The messages posted (WM_HSCROLL): the window, the request and the scroll bar
 let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
-let mutable failPost = false
+// The messages that can still be posted (then posting fails, e.g. a queue full): all by default
+let mutable postsLeft = Int32.MaxValue
 let mutable wheelScrollChars = 3
 
 // The AUMIDs looked up (of a process or a frame), and the paths of the processes, since the last
@@ -158,9 +159,10 @@ let private installHost () =
     Host.childWindows <- (fun hWnd ->
         windowParents |> Seq.filter (fun kv -> kv.Value = hWnd) |> Seq.map (fun kv -> kv.Key) |> List.ofSeq)
     Host.postMessage <- (fun hWnd msg wParam lParam ->
-        if failPost || msg <> WinAPI.WM_HSCROLL then
+        if postsLeft <= 0 || msg <> WinAPI.WM_HSCROLL then
             false
         else
+            postsLeft <- postsLeft - 1
             posted.Enqueue((hWnd, wParam, lParam))
             true)
     Host.wheelScrollChars <- (fun () -> wheelScrollChars)
@@ -276,7 +278,7 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.setExcludedPrograms [||]
     Ctx.setHScrollPrograms [||]
     posted.Clear()
-    failPost <- false
+    postsLeft <- Int32.MaxValue
     wheelScrollChars <- 3
     Ctx.ForTests.setSendMiddleClick false
     Ctx.ForTests.setDraggedLock false
