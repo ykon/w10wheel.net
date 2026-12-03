@@ -181,6 +181,13 @@ let mutable childWindows: nativeint -> nativeint list =
         GC.KeepAlive(proc)
         List.ofSeq children
 
+// The rectangle of a window on the screen (left, top, right, bottom: right and bottom out of it),
+// None if it cannot be read
+let mutable windowRect: nativeint -> (int * int * int * int) option =
+    fun hWnd ->
+        let mutable r = WinAPI.RECT()
+        if WinAPI.GetWindowRect(hWnd, &r) then Some(r.left, r.top, r.right, r.bottom) else None
+
 // A message posted to a window (WM_HSCROLL): false if it could not be (e.g. to a program of an
 // administrator, W10Wheel not being one)
 let mutable postMessage: nativeint -> uint32 -> nativeint -> nativeint -> bool =

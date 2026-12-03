@@ -1279,9 +1279,12 @@ let private isHScrollBar (hWnd: nativeint) =
 // WM_MOUSEHWHEEL to), None if it has none: the window's own horizontal scroll bar (WS_HSCROLL, e.g.
 // a tree view), or a horizontal ScrollBar control: the window itself (the cursor on it), one of its
 // children or of theirs (e.g. the file list of Explorer: DirectUIHWND > CtrlNotifySink >
-// ScrollBar). Not deeper: a window around panes would find the scroll bar of another pane. Else the
-// scroll bar of a window around it, up to its top-level window. Only the styles and the windows are
-// read: no message is sent (on the input thread, to a program that may not answer).
+// ScrollBar). Not deeper: a window around panes would find the scroll bar of another pane. Else, in
+// each window around it up to its top-level window: a horizontal ScrollBar control in it (beside
+// the window or one of its parents, e.g. a content area and its scroll bar in one window) under pt
+// (pt over it, as the content it scrolls), or its own horizontal scroll bar. Only the styles, the
+// windows and their places are read: no message is sent (on the input thread, to a program that may
+// not answer).
 let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
     let hWnd = Host.windowFromPoint pt
     let ownBar (w: nativeint) =
@@ -1293,12 +1296,18 @@ let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
         let found = found |> Option.orElseWith (fun () ->
                         children |> List.tryPick (fun c -> Host.childWindows c |> List.tryFind isHScrollBar))
         found |> Option.bind barControl
+    let isUnderPt (bar: nativeint) =
+        match Host.windowRect bar with
+        | Some(left, top, right, _) -> left <= pt.x && pt.x < right && pt.y < top
+        | None -> false
+    let barBeside (w: nativeint) =
+        Host.childWindows w |> List.tryFind (fun c -> isHScrollBar c && isUnderPt c) |> Option.bind barControl
     let inParents () =
         let root = Host.rootWindow hWnd
         let rec up (w: nativeint) =
             if w = IntPtr.Zero then None
             else
-                match ownBar w with
+                match barBeside w |> Option.orElseWith (fun () -> ownBar w) with
                 | Some(t) -> Some(t)
                 | None -> if w = root then None else up (Host.parentWindow w)
         if hWnd = root then None else up (Host.parentWindow hWnd)

@@ -20,6 +20,14 @@ type POINT =
 
     new (_x, _y) = { x = _x; y = _y}
 
+// A rectangle of the screen (GetWindowRect): right and bottom out of it
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type RECT =
+    val mutable left: int32
+    val mutable top: int32
+    val mutable right: int32
+    val mutable bottom: int32
+
 // https://msdn.microsoft.com/library/windows/desktop/ms644970.aspx
 // http://www.pinvoke.net/default.aspx/Structures/MSLLHOOKSTRUCT.html
 [<StructLayout(LayoutKind.Sequential)>]
@@ -401,6 +409,10 @@ extern nativeint GetWindowLongPtr(nativeint hWnd, int32 nIndex)
 
 let WS_EX_TOOLWINDOW = 0x80L
 let WS_EX_APPWINDOW = 0x40000L
+
+// The rectangle of a window on the screen (physical coordinates, W10Wheel being per-monitor DPI aware)
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool GetWindowRect(nativeint hWnd, RECT& lpRect)
 
 // GWL_STYLE (-16): a scroll bar of the window (WS_HSCROLL: shown), disabled (WS_DISABLED); of a
 // ScrollBar control: vertical (SBS_VERT), else horizontal

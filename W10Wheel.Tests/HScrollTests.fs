@@ -70,6 +70,21 @@ let ``a window with its own horizontal scroll bar gets the messages itself`` () 
         Assert.Equal(IntPtr.Zero, bar))
 
 [<Fact>]
+let ``a ScrollBar beside the window under the cursor gets the messages if it is under the cursor`` () =
+    reset DataID.Middle DataID.None
+    // In the content area: over its scroll bar, and right of it (another pane's place)
+    addHScrollPoint 100 200 CONTENT
+    addHScrollPoint 400 200 CONTENT
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 200 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (hWnd, _, bar) ->
+        Assert.Equal(PANES, hWnd)
+        Assert.Equal(CONTENT_HBAR, bar))
+    deltaOfMove 400 200 100 |> ignore
+
+[<Fact>]
 let ``the rest of a line is kept for the next move, and dropped by a turn`` () =
     reset DataID.Middle DataID.None
     // Small moves scroll (not under the threshold of the horizontal scroll)

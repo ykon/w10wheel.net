@@ -76,10 +76,19 @@ let private LIST_VSINK = nativeint 9
 let private LIST_VBAR = nativeint 10
 let TREE_VIEW = nativeint 11
 let private NO_BAR_VIEW = nativeint 12
-let private hScrollWindows = set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW ]
+// A window (PANES) with a content area (CONTENT, over x 0 to 300) and its horizontal ScrollBar under
+// it (CONTENT_HBAR: 0, 300 to 300, 320) side by side
+let PANES = nativeint 13
+let CONTENT = nativeint 14
+let CONTENT_HBAR = nativeint 15
+let private hScrollWindows =
+    set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR ]
+let private scrollBars = set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR ]
 let private windowStyles = dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL ]
 let private windowParents =
-    dict [ LIST_SINK, LIST_VIEW; LIST_HBAR, LIST_SINK; LIST_VSINK, LIST_VIEW; LIST_VBAR, LIST_VSINK ]
+    dict [ LIST_SINK, LIST_VIEW; LIST_HBAR, LIST_SINK; LIST_VSINK, LIST_VIEW; LIST_VBAR, LIST_VSINK
+           CONTENT, PANES; CONTENT_HBAR, PANES ]
+let private windowRects = dict [ CONTENT_HBAR, (0, 300, 300, 320) ]
 
 // The messages posted (WM_HSCROLL): the window, the request and the scroll bar
 let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
@@ -120,7 +129,9 @@ let private installHost () =
         match pointWindows.TryGetValue((pt.x, pt.y)) with
         | true, hWnd -> hWnd
         | _ -> if excludedPoints.Contains((pt.x, pt.y)) then EXCLUDED_WINDOW else OTHER_WINDOW)
-    Host.rootWindow <- (fun hWnd -> if hWnd = APP_CORE then APP_FRAME else hWnd)
+    Host.rootWindow <- (fun hWnd ->
+        let rec root w = match windowParents.TryGetValue w with | true, p -> root p | _ -> w
+        if hWnd = APP_CORE then APP_FRAME else root hWnd)
     Host.processIdOfWindow <- (fun hWnd -> uint32 hWnd)
     Host.fullPathOfProcess <- (fun pid ->
         pathLookups <- pathLookups + 1
@@ -141,7 +152,8 @@ let private installHost () =
     Host.isAdmin <- (fun () -> true)
     Host.windowStyle <- (fun hWnd -> match windowStyles.TryGetValue hWnd with | true, s -> s | _ -> 0L)
     Host.isWindowVisible <- (fun _ -> true)
-    Host.className <- (fun hWnd -> if hWnd = LIST_HBAR || hWnd = LIST_VBAR then "ScrollBar" else "")
+    Host.className <- (fun hWnd -> if scrollBars.Contains hWnd then "ScrollBar" else "")
+    Host.windowRect <- (fun hWnd -> match windowRects.TryGetValue hWnd with | true, r -> Some r | _ -> None)
     Host.parentWindow <- (fun hWnd -> match windowParents.TryGetValue hWnd with | true, p -> p | _ -> IntPtr.Zero)
     Host.childWindows <- (fun hWnd ->
         windowParents |> Seq.filter (fun kv -> kv.Value = hWnd) |> Seq.map (fun kv -> kv.Key) |> List.ofSeq)
