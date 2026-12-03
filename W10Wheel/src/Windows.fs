@@ -1315,15 +1315,16 @@ let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
         let parent = Host.parentWindow bar
         if parent = IntPtr.Zero || Host.rootWindow bar = bar then None else Some { hWnd = parent; bar = bar }
     // Not out of the windows it is in (ws, up to hWnd: hidden by them, shown still to
-    // IsWindowVisible): it overlaps their rectangles on the screen
+    // IsWindowVisible): its rectangle on the screen cut by theirs, something is left (not only
+    // overlapping each, e.g. over a parent out of hWnd and hWnd, not where they overlap)
     let isIn (ws: nativeint list) (bar: nativeint) =
-        match Host.windowRect bar with
-        | Some(left, top, right, bottom) ->
-            ws |> List.forall (fun w ->
-                match Host.windowRect w with
-                | Some(wLeft, wTop, wRight, wBottom) -> left < wRight && wLeft < right && top < wBottom && wTop < bottom
-                | None -> false)
-        | None -> false
+        let cut rect (w: nativeint) =
+            match rect, Host.windowRect w with
+            | Some(left, top, right, bottom), Some(wLeft, wTop, wRight, wBottom) ->
+                let left, top, right, bottom = max left wLeft, max top wTop, min right wRight, min bottom wBottom
+                if left < right && top < bottom then Some(left, top, right, bottom) else None
+            | _ -> None
+        (ws |> List.fold cut (Host.windowRect bar)).IsSome
     // In the children of hWnd, and in theirs if they are shown (in a child hidden, none is)
     let onlyBarIn () =
         let children = Host.childWindows hWnd

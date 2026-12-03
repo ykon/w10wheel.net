@@ -116,14 +116,20 @@ let OTHER_TREE = nativeint 45
 let OUT_VIEW = nativeint 46
 let OUT_SINK = nativeint 47
 let OUT_HBAR = nativeint 48
+// A window (SPAN_VIEW: 2200 to 2300) with a child (SPAN_SINK: 2400 to 2500) out of it, whose
+// horizontal ScrollBar (SPAN_HBAR: 2290 to 2410) overlaps both, not where they overlap (none):
+// hidden
+let SPAN_VIEW = nativeint 49
+let SPAN_SINK = nativeint 50
+let SPAN_HBAR = nativeint 51
 let private hScrollWindows =
     set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR
           SPLIT; LEFT_HBAR; RIGHT_HBAR; SINKS; UPPER_SINK; LOWER_SINK; UPPER_SINK_HBAR; LOWER_SINK_HBAR
           DEEP; DEEP_OUTER; DEEP_INNER; DEEP_HBAR; GRIP_VIEW; GRIP; ORPHAN_BAR; ZEROS_VIEW; ZERO_BAR; LIVE_BAR
-          OUT_VIEW; OUT_SINK; OUT_HBAR ]
+          OUT_VIEW; OUT_SINK; OUT_HBAR; SPAN_VIEW; SPAN_SINK; SPAN_HBAR ]
 let private scrollBars =
     set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; LEFT_HBAR; RIGHT_HBAR; UPPER_SINK_HBAR; LOWER_SINK_HBAR; DEEP_HBAR; GRIP
-          ORPHAN_BAR; ZERO_BAR; LIVE_BAR; OUT_HBAR ]
+          ORPHAN_BAR; ZERO_BAR; LIVE_BAR; OUT_HBAR; SPAN_HBAR ]
 let private windowStyles =
     dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL; GRIP, WinAPI.SBS_SIZEGRIP; OTHER_TREE, WinAPI.WS_HSCROLL ]
 // In the order of the children of a window (FindWindowEx)
@@ -135,7 +141,8 @@ let private windowParents =
            DEEP_OUTER, DEEP; DEEP_INNER, DEEP_OUTER; DEEP_HBAR, DEEP_INNER
            GRIP, GRIP_VIEW
            ZERO_BAR, ZEROS_VIEW; LIVE_BAR, ZEROS_VIEW
-           OUT_SINK, OUT_VIEW; OUT_HBAR, OUT_SINK ]
+           OUT_SINK, OUT_VIEW; OUT_HBAR, OUT_SINK
+           SPAN_SINK, SPAN_VIEW; SPAN_HBAR, SPAN_SINK ]
 // The rectangles of the windows (a scroll bar of no height: ZERO_BAR; one out of its parent:
 // OUT_HBAR)
 let private windowRects =
@@ -147,7 +154,8 @@ let private windowRects =
            DEEP_HBAR, (0, 180, 300, 200)
            ORPHAN_BAR, (0, 90, 300, 110)
            ZEROS_VIEW, (0, 0, 300, 200); ZERO_BAR, (0, 200, 300, 200); LIVE_BAR, (0, 180, 300, 200)
-           OUT_VIEW, (0, 1900, 300, 2100); OUT_SINK, (0, 1900, 300, 2000); OUT_HBAR, (0, 2050, 300, 2070) ]
+           OUT_VIEW, (0, 1900, 300, 2100); OUT_SINK, (0, 1900, 300, 2000); OUT_HBAR, (0, 2050, 300, 2070)
+           SPAN_VIEW, (0, 2200, 300, 2300); SPAN_SINK, (0, 2400, 300, 2500); SPAN_HBAR, (0, 2290, 300, 2410) ]
 
 // The messages posted (WM_HSCROLL): the window, the request and the scroll bar
 let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
