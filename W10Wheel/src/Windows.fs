@@ -1324,10 +1324,16 @@ let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
                 | Some(wLeft, wTop, wRight, wBottom) -> left < wRight && wLeft < right && top < wBottom && wTop < bottom
                 | None -> false)
         | None -> false
+    // In the children of hWnd, and in theirs if they are shown (in a child hidden, none is)
     let onlyBarIn () =
         let children = Host.childWindows hWnd
-        let bars ws (c: nativeint) = Host.childWindows c |> List.filter (fun b -> isHScrollBar b && isIn (c :: ws) b)
-        match bars [] hWnd @ (children |> List.collect (bars [ hWnd ])) with
+        let barsOf (ws: nativeint list) (windows: nativeint list) =
+            windows |> List.filter (fun b -> isHScrollBar b && isIn ws b)
+        let inChildren =
+            children
+            |> List.filter Host.isWindowVisible
+            |> List.collect (fun c -> barsOf [ c; hWnd ] (Host.childWindows c))
+        match barsOf [ hWnd ] children @ inChildren with
         | [ bar ] -> barControl bar
         | _ -> None
     if hWnd = IntPtr.Zero then
