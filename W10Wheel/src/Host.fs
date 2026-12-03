@@ -152,6 +152,46 @@ let mutable appIdOfFrame: nativeint -> string option =
                     WinAPI.GetWindowThreadProcessId(core, &processId) |> ignore
                     if processId = 0u then None else appIdOfProcess processId
 
+// The windows of H-Scroll Compatibility (Windows.hScrollTargetAt): the style of a window
+// (GWL_STYLE), whether it is visible (its parents too), its class, its parent (GA_PARENT: the
+// desktop for a top-level window), and its children (not theirs). None sends a message to the
+// window (it could wait for a program that does not answer).
+let mutable windowStyle: nativeint -> int64 =
+    fun hWnd -> int64 (WinAPI.GetWindowLongPtr(hWnd, -16))
+
+let mutable isWindowVisible: nativeint -> bool =
+    fun hWnd -> WinAPI.IsWindowVisible(hWnd)
+
+let mutable className: nativeint -> string =
+    fun hWnd ->
+        let name = System.Text.StringBuilder(64)
+        if WinAPI.GetClassName(hWnd, name, name.Capacity) > 0 then name.ToString() else ""
+
+let mutable parentWindow: nativeint -> nativeint =
+    fun hWnd -> WinAPI.GetAncestor(hWnd, 1u) // GA_PARENT
+
+let mutable childWindows: nativeint -> nativeint list =
+    fun hWnd ->
+        let children = Collections.Generic.List<nativeint>()
+        let proc = WinAPI.EnumWindowsProc(fun child _ ->
+            if WinAPI.GetAncestor(child, 1u) = hWnd then children.Add(child)
+            true)
+        WinAPI.EnumChildWindows(hWnd, proc, IntPtr.Zero) |> ignore
+        GC.KeepAlive(proc)
+        List.ofSeq children
+
+// A message posted to a window (WM_HSCROLL): false if it could not be (e.g. to a program of an
+// administrator, W10Wheel not being one)
+let mutable postMessage: nativeint -> uint32 -> nativeint -> nativeint -> bool =
+    fun hWnd msg wParam lParam -> WinAPI.PostMessage(hWnd, msg, wParam, lParam)
+
+// The characters scrolled by a notch (120) of the horizontal wheel, as set in Windows
+// (SPI_GETWHEELSCROLLCHARS): 3, its default, if it cannot be read
+let mutable wheelScrollChars: unit -> int =
+    fun () ->
+        let mutable n = 0u
+        if WinAPI.SystemParametersInfoUInt(WinAPI.SPI_GETWHEELSCROLLCHARS, 0u, &n, 0u) then int n else 3
+
 // The timer of the LR trigger's wait (EventWaiter): started for a time (ms) with what to call when it
 // ticks (once), and stopped. A WinForms timer (SetTimer): it ticks on the thread that starts it, the
 // input thread where the hooks run (InputThread), so the wait needs no thread of its own. A tick of

@@ -245,6 +245,12 @@ let SPI_SETCURSORS = 0x0057
 [<DllImport("user32.dll", SetLastError = true)>]
 extern bool SystemParametersInfo(uint32 uiAction, uint32 uiParam, nativeint pvParam, uint32 fWinIni)
 
+// SPI_GETWHEELSCROLLCHARS: the characters scrolled by a notch of the horizontal wheel
+let SPI_GETWHEELSCROLLCHARS = 0x006Cu
+
+[<DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool SystemParametersInfoUInt(uint32 uiAction, uint32 uiParam, uint32& pvParam, uint32 fWinIni)
+
 module RawInput =
     let WM_INPUT = 0x00ff
     let HWND_MESSAGE = IntPtr(-3)
@@ -364,6 +370,10 @@ type EnumWindowsProc = delegate of hWnd: nativeint * lParam: nativeint -> bool
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool EnumWindows(EnumWindowsProc lpEnumFunc, nativeint lParam)
 
+// The windows in a window: its children, and theirs
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool EnumChildWindows(nativeint hWndParent, EnumWindowsProc lpEnumFunc, nativeint lParam)
+
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool IsWindowVisible(nativeint hWnd)
 
@@ -387,6 +397,18 @@ extern nativeint GetWindowLongPtr(nativeint hWnd, int32 nIndex)
 
 let WS_EX_TOOLWINDOW = 0x80L
 let WS_EX_APPWINDOW = 0x40000L
+
+// GWL_STYLE (-16): a scroll bar of the window (WS_HSCROLL: shown), disabled (WS_DISABLED); of a
+// ScrollBar control: vertical (SBS_VERT), else horizontal
+let WS_HSCROLL = 0x00100000L
+let WS_DISABLED = 0x08000000L
+let SBS_VERT = 0x0001L
+
+// WM_HSCROLL and its requests (SB_LINELEFT, SB_LINERIGHT, SB_ENDSCROLL)
+let WM_HSCROLL = 0x0114u
+let SB_LINELEFT = 0n
+let SB_LINERIGHT = 1n
+let SB_ENDSCROLL = 8n
 
 // DWMWA_CLOAKED (14): not 0 if the window is cloaked (e.g. a suspended UWP app, or on another
 // virtual desktop)

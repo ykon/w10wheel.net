@@ -781,6 +781,44 @@ let sendInput (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (extra:uint
     //WinAPI.SendInput(1u, [|input|], MINPUT_SIZE)
     enqueue (Ctx.getPauseGeneration()) [|input|]
 
+// H-Scroll Compatibility: the horizontal scroll of a program that ignores WM_MOUSEHWHEEL (e.g. the
+// file list of Explorer), in its list (Ctx.hScrollPrograms), is sent to a scroll bar as WM_HSCROLL,
+// posted to the window that has it (hWnd): its own (bar 0), or a ScrollBar control (bar, its
+// parent getting it). Found when scroll mode starts (initHScroll), None to send WM_MOUSEHWHEEL.
+type private HScrollTarget = { hWnd: nativeint; bar: nativeint }
+
+let mutable private hScrollTarget: HScrollTarget option = None
+// The characters (lines) scrolled by a notch (WHEEL_DELTA), as set in Windows, and the delta times
+// them not scrolled yet (less than a line): as a window scrolls for WM_MOUSEHWHEEL
+let mutable private hScrollChars = 3
+let mutable private hScrollRest = 0
+
+// The delta of the horizontal wheel (as WM_MOUSEHWHEEL: positive to the right) sent as the lines
+// it makes, each SB_LINERIGHT or SB_LINELEFT, then SB_ENDSCROLL. The rest of the other direction
+// is dropped. If a message cannot be posted (e.g. to a program of an administrator), the delta is
+// sent as WM_MOUSEHWHEEL, and so is the rest of the scroll.
+let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) =
+    Ctx.setScrolled()
+    if (hScrollRest > 0 && delta < 0) || (hScrollRest < 0 && delta > 0) then
+        hScrollRest <- 0
+    hScrollRest <- hScrollRest + delta * hScrollChars
+    let lines = hScrollRest / WinAPI.WHEEL_DELTA
+    hScrollRest <- hScrollRest - lines * WinAPI.WHEEL_DELTA
+    if lines <> 0 then
+        let post code = Host.postMessage target.hWnd WinAPI.WM_HSCROLL code target.bar
+        let code = if lines > 0 then WinAPI.SB_LINERIGHT else WinAPI.SB_LINELEFT
+        let posted = Seq.forall (fun _ -> post code) (seq { 1 .. abs lines }) && post WinAPI.SB_ENDSCROLL
+        if not posted then
+            Debug.WriteLine("sendHScroll: not posted, WM_MOUSEHWHEEL sent")
+            hScrollTarget <- None
+            sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+
+// A delta of the horizontal wheel: to the scroll bar of H-Scroll Compatibility if there is one
+let private sendHWheelInput (pt: WinAPI.POINT) (delta: int) =
+    match hScrollTarget with
+    | Some(target) -> sendHScroll pt target delta
+    | None -> sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+
 let private passInt (d: int) = d
 
 let mutable private addAccelIf = passInt
@@ -880,7 +918,7 @@ let private sendDirectVWheel (pt:WinAPI.POINT) (d:int) =
         sendInput pt delta MOUSEEVENTF_WHEEL 0u 0u
 
 let private sendRealHWheel pt d =
-    let send () = sendInput pt (getHWheelDelta d) MOUSEEVENTF_HWHEEL 0u 0u
+    let send () = sendHWheelInput pt (getHWheelDelta d)
 
     if isTurnMove hLastMove d then
         hwCount <- if quickTurn then hWheelMove else hWheelMove / 2
@@ -896,7 +934,7 @@ let private sendRealHWheel pt d =
 let private sendDirectHWheel (pt:WinAPI.POINT) (d:int) =
     let delta = reverseIfH (addAccelIf d)
     if delta <> 0 then
-        sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+        sendHWheelInput pt delta
 
 let mutable private sendVWheel = sendDirectVWheel
 let mutable private sendHWheel = sendDirectHWheel
@@ -1171,23 +1209,6 @@ let private initStdMode () =
     horizontalThreshold <- Ctx.getHorizontalThreshold()
     sendWheelStdIfHorizontal <- if Ctx.isHorizontalScroll() then sendWheelStdHorizontal else sendWheelStdNone
 
-let initScroll () =
-    scrollStartPoint <- Ctx.getScrollStartPoint()
-    initFuncs()
-
-    if Ctx.isAccelTable() then
-        initAccelTable()
-    if Ctx.isRealWheelMode() then
-        initRealWheelMode()
-
-    if Ctx.isVhAdjusterMode() then
-        initVhAdjusterMode()
-    else
-        initStdMode()
-
-let setInitScroll () =
-    Ctx.setInitScroll initScroll
-
 // The program of a process in a list (Ctx.ProgramList): by its path, or by its app (a packaged
 // program, or the CoreWindow of a UWP app), each looked up only if one of its kind is in the list
 let private isListedProcess (list: Ctx.ProgramList) (processId: uint32): bool =
@@ -1248,8 +1269,85 @@ let isExcludedWindowAtCursor (): bool =
         | Some(pt) -> isExcludedWindowAt pt
         | None -> false
 
+// A horizontal ScrollBar control, enabled and shown
+let private isHScrollBar (hWnd: nativeint) =
+    let style = Host.windowStyle hWnd
+    String.Equals(Host.className hWnd, "ScrollBar", StringComparison.OrdinalIgnoreCase)
+    && style &&& WinAPI.SBS_VERT = 0L && style &&& WinAPI.WS_DISABLED = 0L && Host.isWindowVisible hWnd
+
+// The scroll bar that H-Scroll Compatibility scrolls for the window at pt (that it would send
+// WM_MOUSEHWHEEL to), None if it has none: the window's own horizontal scroll bar (WS_HSCROLL, e.g.
+// a tree view), or a horizontal ScrollBar control: the window itself (the cursor on it), one of its
+// children or of theirs (e.g. the file list of Explorer: DirectUIHWND > CtrlNotifySink >
+// ScrollBar). Not deeper: a window around panes would find the scroll bar of another pane. Else the
+// scroll bar of a window around it, up to its top-level window. Only the styles and the windows are
+// read: no message is sent (on the input thread, to a program that may not answer).
+let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
+    let hWnd = Host.windowFromPoint pt
+    let ownBar (w: nativeint) =
+        if Host.windowStyle w &&& WinAPI.WS_HSCROLL <> 0L then Some { hWnd = w; bar = IntPtr.Zero } else None
+    let barControl (bar: nativeint) = Some { hWnd = Host.parentWindow bar; bar = bar }
+    let inChildren () =
+        let children = Host.childWindows hWnd
+        let found = children |> List.tryFind isHScrollBar
+        let found = found |> Option.orElseWith (fun () ->
+                        children |> List.tryPick (fun c -> Host.childWindows c |> List.tryFind isHScrollBar))
+        found |> Option.bind barControl
+    let inParents () =
+        let root = Host.rootWindow hWnd
+        let rec up (w: nativeint) =
+            if w = IntPtr.Zero then None
+            else
+                match ownBar w with
+                | Some(t) -> Some(t)
+                | None -> if w = root then None else up (Host.parentWindow w)
+        if hWnd = root then None else up (Host.parentWindow hWnd)
+    if hWnd = IntPtr.Zero then
+        None
+    elif isHScrollBar hWnd then
+        barControl hWnd
+    else
+        ownBar hWnd |> Option.orElseWith inChildren |> Option.orElseWith inParents
+
+// When scroll mode starts: the scroll bar of H-Scroll Compatibility at its start point if the
+// horizontal scroll is used and the window there is of a program in its list (looked up only then:
+// with an empty list, nothing), else None (WM_MOUSEHWHEEL)
+let private initHScroll () =
+    hScrollRest <- 0
+    hScrollTarget <-
+        if Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
+            let pt = WinAPI.POINT(fst scrollStartPoint, snd scrollStartPoint)
+            if isListedWindowAt Ctx.hScrollPrograms pt then hScrollTargetAt pt else None
+        else
+            None
+    if hScrollTarget.IsSome then
+        hScrollChars <- Host.wheelScrollChars()
+        Debug.WriteLine(sprintf "initHScroll: %A, %d chars" hScrollTarget.Value hScrollChars)
+
+let initScroll () =
+    scrollStartPoint <- Ctx.getScrollStartPoint()
+    initFuncs()
+
+    if Ctx.isAccelTable() then
+        initAccelTable()
+    if Ctx.isRealWheelMode() then
+        initRealWheelMode()
+
+    if Ctx.isVhAdjusterMode() then
+        initVhAdjusterMode()
+    else
+        initStdMode()
+
+    initHScroll()
+
+let setInitScroll () =
+    Ctx.setInitScroll initScroll
+
 // For the tests (W10Wheel.Tests)
 module internal ForTests =
+    // A move in scroll mode, as RawInput gives it
+    let sendWheelRaw (x: int) (y: int) = sendWheelRaw x y
+
     // The presses of a button whose up has been queued and not come back to the hook yet
     // (releasesQueued). An up the sender drops (its down not sent) stays there.
     let releasesQueued (button: int): int list =

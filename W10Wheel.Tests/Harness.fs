@@ -65,6 +65,27 @@ let private PACKAGED_WINDOW = nativeint 4
 let private APP_CORE = nativeint 5
 let private pointWindows = Dictionary<int * int, nativeint>()
 
+// The windows of H-Scroll Compatibility, of HSCROLL_PROGRAM: a file list (as that of Explorer) with
+// a horizontal ScrollBar control in a window in it (LIST_SINK), and a vertical one; a tree view with
+// its own horizontal scroll bar (WS_HSCROLL); a window with neither
+let HSCROLL_PROGRAM = @"C:\Windows\explorer.exe"
+let LIST_VIEW = nativeint 6
+let LIST_SINK = nativeint 7
+let LIST_HBAR = nativeint 8
+let private LIST_VSINK = nativeint 9
+let private LIST_VBAR = nativeint 10
+let TREE_VIEW = nativeint 11
+let private NO_BAR_VIEW = nativeint 12
+let private hScrollWindows = set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW ]
+let private windowStyles = dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL ]
+let private windowParents =
+    dict [ LIST_SINK, LIST_VIEW; LIST_HBAR, LIST_SINK; LIST_VSINK, LIST_VIEW; LIST_VBAR, LIST_VSINK ]
+
+// The messages posted (WM_HSCROLL): the window, the request and the scroll bar
+let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
+let mutable failPost = false
+let mutable wheelScrollChars = 3
+
 // The AUMIDs looked up (of a process or a frame), and the paths of the processes, since the last
 // reset
 let mutable appIdLookups = 0
@@ -108,6 +129,7 @@ let private installHost () =
              elif hWnd = APP_FRAME then FRAME_HOST
              elif hWnd = PACKAGED_WINDOW then @"C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe"
              elif hWnd = APP_CORE then @"C:\Program Files\WindowsApps\Microsoft.WindowsCalculator_11.2607.0.0_x64__8wekyb3d8bbwe\CalculatorApp.exe"
+             elif hScrollWindows.Contains hWnd then HSCROLL_PROGRAM
              else OTHER_PROGRAM))
     Host.appIdOfProcess <- (fun pid ->
         appIdLookups <- appIdLookups + 1
@@ -117,6 +139,19 @@ let private installHost () =
         appIdLookups <- appIdLookups + 1
         if hWnd = APP_FRAME then Some(UWP_APP) else None)
     Host.isAdmin <- (fun () -> true)
+    Host.windowStyle <- (fun hWnd -> match windowStyles.TryGetValue hWnd with | true, s -> s | _ -> 0L)
+    Host.isWindowVisible <- (fun _ -> true)
+    Host.className <- (fun hWnd -> if hWnd = LIST_HBAR || hWnd = LIST_VBAR then "ScrollBar" else "")
+    Host.parentWindow <- (fun hWnd -> match windowParents.TryGetValue hWnd with | true, p -> p | _ -> IntPtr.Zero)
+    Host.childWindows <- (fun hWnd ->
+        windowParents |> Seq.filter (fun kv -> kv.Value = hWnd) |> Seq.map (fun kv -> kv.Key) |> List.ofSeq)
+    Host.postMessage <- (fun hWnd msg wParam lParam ->
+        if failPost || msg <> WinAPI.WM_HSCROLL then
+            false
+        else
+            posted.Enqueue((hWnd, wParam, lParam))
+            true)
+    Host.wheelScrollChars <- (fun () -> wheelScrollChars)
 
 let private deleteFolder (dir: string) =
     try
@@ -157,6 +192,19 @@ let exclude () = Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
 let addAppFramePoint (x: int) (y: int) = pointWindows.[(x, y)] <- APP_FRAME
 let addAppCorePoint (x: int) (y: int) = pointWindows.[(x, y)] <- APP_CORE
 let addPackagedPoint (x: int) (y: int) = pointWindows.[(x, y)] <- PACKAGED_WINDOW
+
+// A point in a window of H-Scroll Compatibility (e.g. LIST_VIEW, TREE_VIEW), or in one of its
+// program with no scroll bar
+let addHScrollPoint (x: int) (y: int) (hWnd: nativeint) = pointWindows.[(x, y)] <- hWnd
+let addNoBarPoint (x: int) (y: int) = pointWindows.[(x, y)] <- NO_BAR_VIEW
+
+// The messages posted since the last call
+let takePosted (): (nativeint * nativeint * nativeint) list =
+    let res = List<nativeint * nativeint * nativeint>()
+    let mutable m = Unchecked.defaultof<nativeint * nativeint * nativeint>
+    while posted.TryDequeue(&m) do
+        res.Add m
+    List.ofSeq res
 
 // The inputs sent since the last call, waiting up to timeoutMs for count of them (the sender
 // thread sends them)
@@ -214,10 +262,15 @@ let reset (trigger: string) (targetVK: string) =
     cursor <- WinAPI.POINT(500, 400)
     rawInputFails <- false
     Ctx.setExcludedPrograms [||]
+    Ctx.setHScrollPrograms [||]
+    posted.Clear()
+    failPost <- false
+    wheelScrollChars <- 3
     Ctx.ForTests.setSendMiddleClick false
     Ctx.ForTests.setDraggedLock false
     Ctx.ForTests.setNumber DataID.scrollLocktime 200
     Ctx.ForTests.setNumber DataID.pollTimeout 200
+    Ctx.ForTests.setNumber DataID.horizontalThreshold 75
     Ctx.ForTests.setTrigger trigger
     Ctx.ForTests.setTargetVKCode targetVK
     // Nothing kept of the trigger before (changeTrigger), nor of the presses

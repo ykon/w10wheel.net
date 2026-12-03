@@ -169,3 +169,30 @@ let ``a Reload that excludes the program under a waiting LR trigger ends its wai
     Assert.Equal<(Button * bool) list>([ (Left, false) ], ups |> List.choose buttonOfInput)
     Assert.Equal(Pass, receive ups.Head)
     Assert.Equal(Pass, up Right 100 100 1150)
+
+[<Fact>]
+let ``H-Scroll Compatibility has Explorer by default, keeps an empty list, and Reset sets it back`` () =
+    let path () = Properties.getListPath Properties.HSCROLL_EXT Properties.DEFAULT_DEF
+    let explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")
+    // Its file not found: Explorer, and no file written for it
+    loadEmpty ()
+    Assert.Equal<string[]>([| explorer |], Ctx.getHScrollPrograms ())
+    Ctx.storeProperties ()
+    Assert.False(File.Exists(path ()))
+
+    // Explorer removed: an empty file, read as none
+    Ctx.setHScrollPrograms [||]
+    Ctx.storeProperties ()
+    Assert.True(File.Exists(path ()))
+    Assert.Equal("", File.ReadAllText(path ()))
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.Empty(Ctx.getHScrollPrograms ())
+
+    // Reset to defaults: Explorer again, the file deleted; the excluded programs none
+    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+    Ctx.ForTests.resetToDefaults ()
+    Assert.Equal<string[]>([| explorer |], Ctx.getHScrollPrograms ())
+    Assert.Empty(Ctx.getExcludedPrograms ())
+    Assert.False(File.Exists(path ()))
+    Assert.False(File.Exists(exclusionsPath ()))
+    Assert.Equal(None, status ())

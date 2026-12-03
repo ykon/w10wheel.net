@@ -1,0 +1,116 @@
+﻿module HScrollTests
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// H-Scroll Compatibility (Windows.initHScroll): the horizontal scroll in a program of its list
+// (Ctx.hScrollPrograms) posted to a scroll bar as WM_HSCROLL, else sent as WM_MOUSEHWHEEL
+
+open System
+open Xunit
+open Harness
+
+// The deltas of the horizontal wheel sent
+let private hWheels (inputs: WinAPI.MINPUT list): int list =
+    inputs
+    |> List.filter (fun i -> int i.mi.dwFlags &&& WinAPI.Event.MOUSEEVENTF_HWHEEL <> 0)
+    |> List.map (fun i -> int i.mi.mouseData)
+
+// A scroll of the middle trigger at a point, with the moves (as RawInput gives them) to the right
+// (dx > 0) or to the left
+let private scroll (x: int) (y: int) (moves: int list) =
+    down Middle x y 100 |> ignore
+    Assert.True(isScrolling ())
+    for dx in moves do
+        Windows.ForTests.sendWheelRaw dx 0
+    up Middle x y 1000 |> ignore
+    Assert.False(isScrolling ())
+
+// The delta sent for a move to the right out of the list (with the settings running: e.g. the
+// acceleration), and no message posted
+let private deltaOfMove (x: int) (y: int) (dx: int): int =
+    scroll x y [ dx ]
+    let deltas = hWheels (takeSent 1 500)
+    Assert.Equal(1, deltas.Length)
+    Assert.Empty(takePosted ())
+    deltas.Head
+
+let private requests (code: nativeint) (posts: (nativeint * nativeint * nativeint) list) =
+    posts |> List.filter (fun (_, c, _) -> c = code) |> List.length
+
+[<Fact>]
+let ``the horizontal scroll in a program of the list is posted to the ScrollBar in its window`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    let d = deltaOfMove 100 100 100
+
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 100 [ 100 ]
+    Assert.Empty(hWheels (takeSent Int32.MaxValue 100))
+    // The lines of the delta, as a window scrolls for WM_MOUSEHWHEEL (3 characters a notch), to
+    // the parent of the horizontal ScrollBar (not the vertical one), then the end of the scroll
+    let lines = d * 3 / WinAPI.WHEEL_DELTA
+    Assert.NotEqual(0, lines)
+    let code = if lines > 0 then WinAPI.SB_LINERIGHT else WinAPI.SB_LINELEFT
+    let expected = List.replicate (abs lines) (LIST_SINK, code, LIST_HBAR) @ [ (LIST_SINK, WinAPI.SB_ENDSCROLL, LIST_HBAR) ]
+    Assert.Equal<(nativeint * nativeint * nativeint) list>(expected, takePosted ())
+
+[<Fact>]
+let ``a window with its own horizontal scroll bar gets the messages itself`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 TREE_VIEW
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 100 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (hWnd, _, bar) ->
+        Assert.Equal(TREE_VIEW, hWnd)
+        Assert.Equal(IntPtr.Zero, bar))
+
+[<Fact>]
+let ``the rest of a line is kept for the next move, and dropped by a turn`` () =
+    reset DataID.Middle DataID.None
+    // Small moves scroll (not under the threshold of the horizontal scroll)
+    Ctx.ForTests.setNumber DataID.horizontalThreshold 0
+    addHScrollPoint 100 100 LIST_VIEW
+    let d = abs (deltaOfMove 100 100 30)
+    let right = deltaOfMove 100 100 30 > 0
+
+    // A character a notch: a move scrolls less than a line
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    wheelScrollChars <- 1
+    scroll 100 100 [ 30; 30; 30; 30; 30; -30 ]
+    let posts = takePosted ()
+    let forward, back = if right then WinAPI.SB_LINERIGHT, WinAPI.SB_LINELEFT else WinAPI.SB_LINELEFT, WinAPI.SB_LINERIGHT
+    Assert.Equal(5 * d / WinAPI.WHEEL_DELTA, requests forward posts)
+    Assert.Equal(d / WinAPI.WHEEL_DELTA, requests back posts)
+
+[<Fact>]
+let ``a program out of the list, or a window with no horizontal scroll bar, gets WM_MOUSEHWHEEL`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    addNoBarPoint 200 200
+    Ctx.setHScrollPrograms [| @"C:\Apps\other.exe" |]
+    deltaOfMove 100 100 100 |> ignore
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    deltaOfMove 200 200 100 |> ignore
+
+[<Fact>]
+let ``a message that cannot be posted sends WM_MOUSEHWHEEL, for the rest of the scroll too`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    let d = deltaOfMove 100 100 100
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    failPost <- true
+    scroll 100 100 [ 100; 100 ]
+    Assert.Equal<int list>([ d; d ], hWheels (takeSent 2 500))
+    Assert.Empty(takePosted ())
+
+[<Fact>]
+let ``with an empty list, no program is looked up`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    deltaOfMove 100 100 100 |> ignore
+    Assert.Equal(0, pathLookups)

@@ -2020,33 +2020,36 @@ let private deleteProperties (owner: IWin32Window) =
 // The settings of the selected properties back to their default values (defaultProp), except the
 // language: written into prop (the keys that are not settings stay, e.g. the custom accel table),
 // applied as a load does, and stored. The lists of programs back to their defaults too.
+let private resetToDefaults () =
+    // prop has the values of the last load (storeProperties writes a copy of the file): the
+    // current settings first, or the language changed since would be set back
+    setSettings prop
+    let keys =
+        [DataID.firstTrigger; DataID.accelMultiplier; DataID.processPriority;
+         DataID.targetVKCode; DataID.vhAdjusterMethod]
+        @ List.ofArray BooleanNames @ List.ofArray NumberNames
+    keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
+
+    try
+        applyProperties ()
+    with
+        | e -> Debug.WriteLine("reset: " + (e.ToString()))
+    // All the settings written (not only those changed in W10Wheel: one edited in the file and
+    // not reloaded would stay), the other lines of the file kept
+    // The lists of programs back to their defaults (no program excluded): their files deleted,
+    // also if a list was as its defaults (the file may have been made since it was read)
+    for f in programListFiles do
+        f.list.SetPrograms f.defaults
+        f.rewrite <- true
+    storedSettings <- Properties.Properties()
+    storeProperties()
+    refreshSettingsDialog()
+
 let private resetSettings (owner: IWin32Window) =
     let text = sprintf "%s\n%s: %s" (convLang "The language is kept.") (convLang "Properties")
                                     (shownPropertiesName (getSelectedProperties()))
     if confirm owner (convLang "Reset all the settings to their defaults?") text (convLang "Reset to defaults") then
-        // prop has the values of the last load (storeProperties writes a copy of the file): the
-        // current settings first, or the language changed since would be set back
-        setSettings prop
-        let keys =
-            [DataID.firstTrigger; DataID.accelMultiplier; DataID.processPriority;
-             DataID.targetVKCode; DataID.vhAdjusterMethod]
-            @ List.ofArray BooleanNames @ List.ofArray NumberNames
-        keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
-
-        try
-            applyProperties ()
-        with
-            | e -> Debug.WriteLine("reset: " + (e.ToString()))
-        // All the settings written (not only those changed in W10Wheel: one edited in the file and
-        // not reloaded would stay), the other lines of the file kept
-        // The lists of programs back to their defaults (no program excluded): their files deleted,
-        // also if a list was as its defaults (the file may have been made since it was read)
-        for f in programListFiles do
-            f.list.SetPrograms f.defaults
-            f.rewrite <- true
-        storedSettings <- Properties.Properties()
-        storeProperties()
-        refreshSettingsDialog()
+        resetToDefaults ()
 
 // The programs to add to a list chosen in a file dialog titled title, modal to owner (the settings
 // dialog): their paths, none if canceled. A shortcut is taken for its target (DereferenceLinks).
@@ -2544,6 +2547,8 @@ module internal ForTests =
     let setPaused (b: bool) = Pause.SetModeCore b
     // The properties files (in Properties.USER_DIR)
     let reloadProperties () = tryReloadProperties ()
+    // Reset to defaults, without its confirmation
+    let resetToDefaults () = resetToDefaults ()
     // The remap dialog of the menu (made on first use, as when it is opened)
     let remapDialog () = remapDialog.Value
     let storeStatus () = storeStatus ()
