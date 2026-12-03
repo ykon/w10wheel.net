@@ -831,9 +831,19 @@ let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) 
             else
                 Debug.WriteLine(sprintf "sendHScroll: %d of %d lines posted" posted (abs lines))
 
-// A delta of the horizontal wheel: to the scroll bar of H-Scroll Compatibility if there is one
+// A ScrollBar control destroyed (e.g. made again) or moved to another window: its parent still
+// gets the messages (posted), and does nothing with them
+let private isBarGone (target: HScrollTarget) =
+    target.bar <> IntPtr.Zero && Host.parentWindow target.bar <> target.hWnd
+
+// A delta of the horizontal wheel: to the scroll bar of H-Scroll Compatibility if there is one (as
+// WM_MOUSEHWHEEL from then on if it is gone)
 let private sendHWheelInput (pt: WinAPI.POINT) (delta: int) =
     match hScrollTarget with
+    | Some(target) when isBarGone target ->
+        Debug.WriteLine("sendHWheelInput: the scroll bar is gone, WM_MOUSEHWHEEL sent")
+        hScrollTarget <- None
+        sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
     | Some(target) -> sendHScroll pt target delta
     | None -> sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
 

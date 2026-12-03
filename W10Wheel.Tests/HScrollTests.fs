@@ -268,6 +268,23 @@ let ``a delta whose lines were posted in part is not sent again as WM_MOUSEHWHEE
     Assert.Empty(hWheels (takeSent Int32.MaxValue 100))
 
 [<Fact>]
+let ``a ScrollBar destroyed while scrolling gets no message, WM_MOUSEHWHEEL is sent`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    let d = deltaOfMove 100 100 100
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    down Middle 100 100 100 |> ignore
+    Windows.ForTests.sendWheelRaw 100 0
+    Assert.NotEmpty(takePosted ())
+    // Its parent still there (posting to it succeeds), e.g. the bar made again
+    destroyWindow LIST_HBAR
+    Windows.ForTests.sendWheelRaw 100 0
+    Windows.ForTests.sendWheelRaw 100 0
+    up Middle 100 100 1000 |> ignore
+    Assert.Empty(takePosted ())
+    Assert.Equal<int list>([ d; d ], hWheels (takeSent 2 500))
+
+[<Fact>]
 let ``with an empty list, no program is looked up`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 LIST_VIEW

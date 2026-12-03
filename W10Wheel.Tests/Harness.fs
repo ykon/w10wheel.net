@@ -172,6 +172,8 @@ let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
 // The messages that can still be posted (then posting fails, e.g. a queue full): all by default
 let mutable postsLeft = Int32.MaxValue
 let mutable wheelScrollChars = 3u
+// The windows destroyed (destroyWindow): no parent from then on (GetAncestor of no window)
+let private destroyedWindows = HashSet<nativeint>()
 
 // The AUMIDs looked up (of a process or a frame), and the paths of the processes, since the last
 // reset
@@ -244,7 +246,10 @@ let private installHost () =
         match clientRects.TryGetValue hWnd with
         | true, r -> Some r
         | _ -> Host.windowRect hWnd)
-    Host.parentWindow <- (fun hWnd -> match windowParents.TryGetValue hWnd with | true, p -> p | _ -> IntPtr.Zero)
+    Host.parentWindow <- (fun hWnd ->
+        match windowParents.TryGetValue hWnd with
+        | true, p when not (destroyedWindows.Contains hWnd) -> p
+        | _ -> IntPtr.Zero)
     Host.childWindows <- (fun hWnd ->
         windowParents |> Seq.filter (fun kv -> kv.Value = hWnd) |> Seq.map (fun kv -> kv.Key) |> List.ofSeq)
     Host.postMessage <- (fun hWnd msg wParam lParam ->
@@ -304,6 +309,9 @@ let addNoBarPoint (x: int) (y: int) = pointWindows.[(x, y)] <- NO_BAR_VIEW
 // The window at a point replaced by hWnd once it has been looked up (e.g. a popup shown there
 // meanwhile)
 let replaceAfterLookup (x: int) (y: int) (hWnd: nativeint) = replacedAfterLookup.[(x, y)] <- hWnd
+
+// A window destroyed (e.g. a scroll bar made again)
+let destroyWindow (hWnd: nativeint) = destroyedWindows.Add hWnd |> ignore
 
 // The messages posted since the last call
 let takePosted (): (nativeint * nativeint * nativeint) list =
@@ -365,6 +373,7 @@ let reset (trigger: string) (targetVK: string) =
     excludedPoints.Clear()
     pointWindows.Clear()
     replacedAfterLookup.Clear()
+    destroyedWindows.Clear()
     appIdLookups <- 0
     pathLookups <- 0
     cursor <- WinAPI.POINT(500, 400)
