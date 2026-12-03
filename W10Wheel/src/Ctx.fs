@@ -253,6 +253,13 @@ let exclusions = ProgramList("exclusions")
 let getExcludedPrograms () = exclusions.Programs
 let setExcludedPrograms (entries: string[]) = exclusions.SetPrograms entries
 
+// The programs sent the horizontal scroll as WM_HSCROLL (H-Scroll Compatibility), which ignore
+// WM_MOUSEHWHEEL (e.g. Explorer): see Windows.initHScroll
+let hScrollPrograms = ProgramList("hscroll")
+
+let getHScrollPrograms () = hScrollPrograms.Programs
+let setHScrollPrograms (entries: string[]) = hScrollPrograms.SetPrograms entries
+
 // MouseWorks by Kensington (DefaultAccelThreshold, M5, M6, M7, M8, M9)
 // http://www.nanayojapan.co.jp/support/help/tmh00017.htm
 
@@ -1570,8 +1577,18 @@ let private exclusionsFile =
                 "The exclusions file could not be read: changes are not saved"
                 "The changes could not be saved to the exclusions file"
 
+// The programs sent the horizontal scroll as WM_HSCROLL: Explorer by default (its file not found).
+// An empty list is written (an empty file), not deleted: Explorer removed stays removed. Set as it
+// is: the window scrolled is found when scroll mode starts (Windows.initHScroll).
+let private hScrollFile =
+    newListFile hScrollPrograms Properties.HSCROLL_EXT
+                [| Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe") |]
+                ignore
+                "The H-Scroll Compatibility file could not be read: changes are not saved"
+                "The changes could not be saved to the H-Scroll Compatibility file"
+
 // The lists of the properties, in this order (e.g. the lists written by addProperties)
-let private programListFiles = [ exclusionsFile ]
+let private programListFiles = [ exclusionsFile; hScrollFile ]
 
 // With the properties of name (applyLoaded: they are loaded). If the file cannot be read (e.g.
 // being written by an editor, or scanned), at a Reload (the same properties): the list running is
@@ -2002,7 +2019,7 @@ let private deleteProperties (owner: IWin32Window) =
 
 // The settings of the selected properties back to their default values (defaultProp), except the
 // language: written into prop (the keys that are not settings stay, e.g. the custom accel table),
-// applied as a load does, and stored. No program is excluded any more.
+// applied as a load does, and stored. The lists of programs back to their defaults too.
 let private resetSettings (owner: IWin32Window) =
     let text = sprintf "%s\n%s: %s" (convLang "The language is kept.") (convLang "Properties")
                                     (shownPropertiesName (getSelectedProperties()))
@@ -2307,6 +2324,12 @@ let private createSettingsDialog () =
     addProgramListPage "Excluded Programs" exclusions "Select windows to exclude" "Select programs to exclude"
         "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
         [ "Scrolling is disabled in these programs" ]
+
+    addProgramListPage "H-Scroll Compatibility" hScrollPrograms
+        "Select windows for H-Scroll Compatibility" "Select programs for H-Scroll Compatibility"
+        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)\nJudged by the window under the cursor when scrolling starts\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
+        [ "The horizontal scroll is sent to the scroll bars in these programs"
+          "Used when Horizontal Scroll is enabled" ]
 
     refreshSettingsDialog <- dialog.RefreshAllLater
     refreshSettingsLater <- dialog.RefreshLater

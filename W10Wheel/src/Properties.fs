@@ -343,11 +343,12 @@ type NewFile private (handle: SafeFileHandle, fs: FileStream) =
     // The Add is done: the file is released
     member self.Dispose () = fs.Dispose()
 
-// The lists of programs of the properties of name (e.g. the excluded programs) are in files of
-// their own, beside theirs, one of each extension:
+// The lists of programs of the properties of name (the excluded programs, and those sent the
+// horizontal scroll as WM_HSCROLL) are in files of their own, beside theirs, one of each extension:
 // .W10Wheel.<ext> (Default), .W10Wheel.<name>.<ext>. Not keys of the properties: a path can have
 // "#", which starts a comment there. Not .txt files, which could be edited by mistake.
 let EXCLUSIONS_EXT = "exclusions"
+let HSCROLL_EXT = "hscroll"
 
 let getListPath (ext:string) (name:string): string =
     if name = DEFAULT_DEF then
