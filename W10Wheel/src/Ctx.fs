@@ -1908,15 +1908,17 @@ let private confirm (owner: IWin32Window) (heading: string) (text: string) (acti
 let private shownPropertiesName name =
     if name = DEFAULT_DEF then convLang name else name
 
+// The files of the lists of programs, whose errors are told: those whose changes are left first
+// (not one only not read, unchanged), each in its order
+let private listFilesUnstoredFirst () =
+    programListFiles |> List.sortBy (fun f -> not f.Unstored)
+
 // Why the changes left are not stored: of the settings first if some are left (settingsUnstored),
 // else of the lists of programs (an error of the properties file may be older, e.g. a Reload that
-// failed). The store's error of a file, else its load's. Of a list whose changes are left first (not
-// one only not read, unchanged).
+// failed). The store's error of a file, else its load's.
 let private unstoredReason (settingsUnstored: bool): exn option =
     let ofSettings = propertiesFile.UnstoredReason
-    let ofLists =
-        programListFiles |> List.filter (fun f -> f.Unstored) |> List.tryPick (fun f -> f.file.UnstoredReason)
-        |> Option.orElseWith (fun () -> programListFiles |> List.tryPick (fun f -> f.file.UnstoredReason))
+    let ofLists = listFilesUnstoredFirst () |> List.tryPick (fun f -> f.file.UnstoredReason)
     if settingsUnstored then ofSettings |> Option.orElse ofLists else ofLists |> Option.orElse ofSettings
 
 // The warning of a list of programs: its file could not be read, or written
@@ -1929,7 +1931,7 @@ let private listStatus (f: ProgramListFile): string option =
 // stored: the properties could not be read (Reload again), or written (e.g. a read-only file: tried
 // again at the next change). None if all is stored.
 let private storeStatus (): string option =
-    let ofLists = programListFiles |> List.tryPick listStatus
+    let ofLists = listFilesUnstoredFirst () |> List.tryPick listStatus
     if not propertiesFile.loaded then
         Some "The properties file could not be read: changes are not saved"
     // Before a Reload that failed: the changes made after it are not stored

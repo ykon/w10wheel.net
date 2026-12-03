@@ -156,6 +156,8 @@ let ``the reason of the changes not stored is of the list changed, not of anothe
         match Ctx.ForTests.unstoredReason false with
         | Some(:? UnauthorizedAccessException as e) -> Assert.Contains(Path.GetFileName(hScrollPath), e.Message)
         | other -> failwithf "not the error of the H-Scroll Compatibility file: %A" other
+        // And the warning of the settings dialog
+        Assert.Equal(Some "The changes could not be saved to the H-Scroll Compatibility file", status ())
     finally
         readOnly hScrollPath false
 
