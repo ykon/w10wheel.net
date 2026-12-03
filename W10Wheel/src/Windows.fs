@@ -798,9 +798,13 @@ let mutable private hScrollPage = false
 // In Int64: a large delta (e.g. of a large multiplier of the custom table) times the characters is
 // more than an Int32 (its sign would turn)
 let mutable private hScrollRest = 0L
+// The lines (pages) posted for a delta: no more than 100, the others dropped (a large delta would
+// post thousands, filling the queue of the window, SB_ENDSCROLL not posted, on the input thread)
+let private HSCROLL_LINES_MAX = 100L
 
 // The delta of the horizontal wheel (as WM_MOUSEHWHEEL: positive to the right) sent as the lines
 // it makes, each SB_LINERIGHT or SB_LINELEFT (pages: SB_PAGERIGHT, SB_PAGELEFT), then SB_ENDSCROLL.
+// No more than HSCROLL_LINES_MAX.
 // The rest of the other direction is dropped. If a message cannot be posted (e.g. to a program of
 // an administrator, or its queue full), the rest of the scroll is sent as WM_MOUSEHWHEEL, and so is
 // the delta if none of its lines was posted. Not if some were: the window would scroll twice (if it
@@ -812,6 +816,7 @@ let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) 
     hScrollRest <- hScrollRest + int64 delta * int64 hScrollChars
     let lines = hScrollRest / int64 WinAPI.WHEEL_DELTA
     hScrollRest <- hScrollRest - lines * int64 WinAPI.WHEEL_DELTA
+    let lines = max -HSCROLL_LINES_MAX (min HSCROLL_LINES_MAX lines)
     if lines <> 0L then
         let post code = Host.postMessage target.hWnd WinAPI.WM_HSCROLL code target.bar
         let code =

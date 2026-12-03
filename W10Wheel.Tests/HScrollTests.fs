@@ -139,7 +139,7 @@ let ``the window found in the list is the one scrolled, not another found there 
         Assert.Equal(LIST_HBAR, bar))
 
 [<Fact>]
-let ``a large delta (e.g. of a large multiplier of the custom table) keeps its direction`` () =
+let ``a large delta (e.g. of a large multiplier of the custom table) keeps its direction, and posts no more than 100 lines`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 LIST_VIEW
     let d = deltaOfMove 100 100 100
@@ -153,6 +153,13 @@ let ``a large delta (e.g. of a large multiplier of the custom table) keeps its d
     Assert.Equal(5, posts.Length)
     let code = if d > 0 then WinAPI.SB_LINERIGHT else WinAPI.SB_LINELEFT
     Assert.All(posts, fun (_, c, _) -> Assert.Equal(code, c))
+
+    // No more than 100 lines posted for it (not until the queue of the window is full), then
+    // SB_ENDSCROLL
+    postsLeft <- Int32.MaxValue
+    scroll 100 100 [ 2000000000 ]
+    let expected = List.replicate 100 (LIST_SINK, code, LIST_HBAR) @ [ (LIST_SINK, WinAPI.SB_ENDSCROLL, LIST_HBAR) ]
+    Assert.Equal<(nativeint * nativeint * nativeint) list>(expected, takePosted ())
 
 [<Fact>]
 let ``a ScrollBar of no size in the window is not taken before one shown`` () =
@@ -206,6 +213,10 @@ let ``a page a notch if Windows is set so (WHEEL_PAGESCROLL), and no more than 1
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 LIST_VIEW
     let d = deltaOfMove 100 100 100
+    // A small move (not under the threshold of the horizontal scroll): its lines not more than
+    // HSCROLL_LINES_MAX at 100 characters
+    Ctx.ForTests.setNumber DataID.horizontalThreshold 0
+    let small = deltaOfMove 100 100 30
     Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
     let expected code (lines: int) =
         List.replicate lines (LIST_SINK, code, LIST_HBAR) @ [ (LIST_SINK, WinAPI.SB_ENDSCROLL, LIST_HBAR) ]
@@ -217,12 +228,13 @@ let ``a page a notch if Windows is set so (WHEEL_PAGESCROLL), and no more than 1
     let code = if pages > 0 then WinAPI.SB_PAGERIGHT else WinAPI.SB_PAGELEFT
     Assert.Equal<(nativeint * nativeint * nativeint) list>(expected code (abs pages), takePosted ())
 
-    let lines = d * 100 / WinAPI.WHEEL_DELTA
+    let lines = small * 100 / WinAPI.WHEEL_DELTA
+    Assert.InRange(abs lines, 1, 99)
     let code = if lines > 0 then WinAPI.SB_LINERIGHT else WinAPI.SB_LINELEFT
     // More than 100, and more than Int32.MaxValue (negative in an Int32, not WHEEL_PAGESCROLL)
     for chars in [ 100000u; 0x80000000u; 0xFFFFFFFEu ] do
         wheelScrollChars <- chars
-        scroll 100 100 [ 100 ]
+        scroll 100 100 [ 30 ]
         Assert.Equal<(nativeint * nativeint * nativeint) list>(expected code (abs lines), takePosted ())
 
 [<Fact>]
