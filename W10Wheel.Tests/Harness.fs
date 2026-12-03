@@ -183,6 +183,9 @@ let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
 // The messages that can still be posted (then posting fails, e.g. a queue full): all by default
 let mutable postsLeft = Int32.MaxValue
 let mutable wheelScrollChars = 3u
+// The notches played (Host.playNotches): the count of each call
+let private notchesPlayed = ConcurrentQueue<int>()
+
 // The windows destroyed (destroyWindow): no parent from then on (GetAncestor of no window)
 let private destroyedWindows = HashSet<nativeint>()
 
@@ -205,6 +208,7 @@ let private installHost () =
             sent.Enqueue input
             appLog.Enqueue(Choice2Of2 input)
             true)
+    Host.playNotches <- (fun n -> notchesPlayed.Enqueue n)
     Host.getAsyncKeyState <- (fun vk -> lock keysDown (fun () -> if keysDown.Contains vk then 0x8000s else 0s))
     Host.setSystemCursor <- (fun _ _ -> ())
     Host.restoreSystemCursors <- (fun () -> true)
@@ -324,6 +328,12 @@ let replaceAfterLookup (x: int) (y: int) (hWnd: nativeint) = replacedAfterLookup
 // A window destroyed (e.g. a scroll bar made again)
 let destroyWindow (hWnd: nativeint) = destroyedWindows.Add hWnd |> ignore
 
+// The counts of the notches played since the last call (or reset)
+let takeNotchesPlayed (): int list =
+    let res = notchesPlayed.ToArray() |> List.ofArray
+    notchesPlayed.Clear()
+    res
+
 // The messages posted since the last call
 let takePosted (): (nativeint * nativeint * nativeint) list =
     let res = List<nativeint * nativeint * nativeint>()
@@ -392,6 +402,7 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.setExcludedPrograms [||]
     Ctx.setHScrollPrograms [||]
     posted.Clear()
+    notchesPlayed.Clear()
     postsLeft <- Int32.MaxValue
     wheelScrollChars <- 3u
     Ctx.ForTests.setSendMiddleClick false
@@ -401,7 +412,9 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setNumber DataID.horizontalThreshold 75
     Ctx.ForTests.setBoolean DataID.realWheelMode false
     Ctx.ForTests.setNumber DataID.wheelDelta 120
+    Ctx.ForTests.setNumber DataID.vWheelMove 60
     Ctx.ForTests.setNumber DataID.hWheelMove 60
+    Ctx.ForTests.setBoolean DataID.notchSound false
     Ctx.ForTests.setTrigger trigger
     Ctx.ForTests.setTargetVKCode targetVK
     // Nothing kept of the trigger before (changeTrigger), nor of the presses
