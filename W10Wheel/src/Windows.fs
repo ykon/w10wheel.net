@@ -1302,8 +1302,9 @@ let private isHScrollBar (hWnd: nativeint) =
 // The scroll bar that H-Scroll Compatibility scrolls for hWnd (the window under the cursor, that it
 // would send WM_MOUSEHWHEEL to), None if none is certain: its own horizontal scroll bar
 // (WS_HSCROLL, e.g. a tree view), the window itself if it is a horizontal ScrollBar control (the
-// cursor on it), else the only horizontal ScrollBar control in its children and theirs (e.g. the
-// file list of Explorer: DirectUIHWND > CtrlNotifySink > ScrollBar, besides a vertical one). None
+// cursor on it), else the only horizontal ScrollBar control in its children and theirs, not out of
+// them (e.g. the file list of Explorer: DirectUIHWND > CtrlNotifySink > ScrollBar, besides a
+// vertical one). None
 // if there are more (e.g. panes, each with its scroll bar: which one is the cursor's is not looked
 // for), nor deeper (a window around panes), nor around it. Only the styles and the windows are
 // read: no message is sent (on the input thread, to a program that may not answer).
@@ -1313,9 +1314,20 @@ let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
     let barControl (bar: nativeint) =
         let parent = Host.parentWindow bar
         if parent = IntPtr.Zero || Host.rootWindow bar = bar then None else Some { hWnd = parent; bar = bar }
+    // Not out of the windows it is in (ws, up to hWnd: hidden by them, shown still to
+    // IsWindowVisible): it overlaps their rectangles on the screen
+    let isIn (ws: nativeint list) (bar: nativeint) =
+        match Host.windowRect bar with
+        | Some(left, top, right, bottom) ->
+            ws |> List.forall (fun w ->
+                match Host.windowRect w with
+                | Some(wLeft, wTop, wRight, wBottom) -> left < wRight && wLeft < right && top < wBottom && wTop < bottom
+                | None -> false)
+        | None -> false
     let onlyBarIn () =
         let children = Host.childWindows hWnd
-        match children @ (children |> List.collect Host.childWindows) |> List.filter isHScrollBar with
+        let bars ws (c: nativeint) = Host.childWindows c |> List.filter (fun b -> isHScrollBar b && isIn (c :: ws) b)
+        match bars [] hWnd @ (children |> List.collect (bars [ hWnd ])) with
         | [ bar ] -> barControl bar
         | _ -> None
     if hWnd = IntPtr.Zero then

@@ -111,13 +111,19 @@ let ZERO_BAR = nativeint 40
 let LIVE_BAR = nativeint 41
 // A window of another program (not HSCROLL_PROGRAM) with its own horizontal scroll bar
 let OTHER_TREE = nativeint 45
+// A window (OUT_VIEW) with a horizontal ScrollBar (OUT_HBAR) in a child (OUT_SINK) out of it (hidden
+// by it, shown still to IsWindowVisible)
+let OUT_VIEW = nativeint 46
+let OUT_SINK = nativeint 47
+let OUT_HBAR = nativeint 48
 let private hScrollWindows =
     set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR
           SPLIT; LEFT_HBAR; RIGHT_HBAR; SINKS; UPPER_SINK; LOWER_SINK; UPPER_SINK_HBAR; LOWER_SINK_HBAR
-          DEEP; DEEP_OUTER; DEEP_INNER; DEEP_HBAR; GRIP_VIEW; GRIP; ORPHAN_BAR; ZEROS_VIEW; ZERO_BAR; LIVE_BAR ]
+          DEEP; DEEP_OUTER; DEEP_INNER; DEEP_HBAR; GRIP_VIEW; GRIP; ORPHAN_BAR; ZEROS_VIEW; ZERO_BAR; LIVE_BAR
+          OUT_VIEW; OUT_SINK; OUT_HBAR ]
 let private scrollBars =
     set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; LEFT_HBAR; RIGHT_HBAR; UPPER_SINK_HBAR; LOWER_SINK_HBAR; DEEP_HBAR; GRIP
-          ORPHAN_BAR; ZERO_BAR; LIVE_BAR ]
+          ORPHAN_BAR; ZERO_BAR; LIVE_BAR; OUT_HBAR ]
 let private windowStyles =
     dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL; GRIP, WinAPI.SBS_SIZEGRIP; OTHER_TREE, WinAPI.WS_HSCROLL ]
 // In the order of the children of a window (FindWindowEx)
@@ -128,13 +134,20 @@ let private windowParents =
            UPPER_SINK, SINKS; LOWER_SINK, SINKS; UPPER_SINK_HBAR, UPPER_SINK; LOWER_SINK_HBAR, LOWER_SINK
            DEEP_OUTER, DEEP; DEEP_INNER, DEEP_OUTER; DEEP_HBAR, DEEP_INNER
            GRIP, GRIP_VIEW
-           ZERO_BAR, ZEROS_VIEW; LIVE_BAR, ZEROS_VIEW ]
-// The rectangles of the scroll bars (one of no height: ZERO_BAR)
+           ZERO_BAR, ZEROS_VIEW; LIVE_BAR, ZEROS_VIEW
+           OUT_SINK, OUT_VIEW; OUT_HBAR, OUT_SINK ]
+// The rectangles of the windows (a scroll bar of no height: ZERO_BAR; one out of its parent:
+// OUT_HBAR)
 let private windowRects =
-    dict [ LIST_HBAR, (0, 180, 300, 200); CONTENT_HBAR, (0, 300, 300, 320)
-           LEFT_HBAR, (0, 300, 150, 320); RIGHT_HBAR, (150, 300, 300, 320)
-           UPPER_SINK_HBAR, (0, 1600, 300, 1620); LOWER_SINK_HBAR, (0, 1720, 300, 1740); DEEP_HBAR, (0, 180, 300, 200)
-           ORPHAN_BAR, (0, 90, 300, 110); ZERO_BAR, (0, 200, 300, 200); LIVE_BAR, (0, 180, 300, 200) ]
+    dict [ LIST_VIEW, (0, 0, 300, 200); LIST_SINK, (0, 180, 300, 200); LIST_HBAR, (0, 180, 300, 200)
+           CONTENT_HBAR, (0, 300, 300, 320)
+           SPLIT, (0, 100, 300, 320); LEFT_HBAR, (0, 300, 150, 320); RIGHT_HBAR, (150, 300, 300, 320)
+           SINKS, (0, 1500, 300, 1740); UPPER_SINK, (0, 1600, 300, 1620); LOWER_SINK, (0, 1720, 300, 1740)
+           UPPER_SINK_HBAR, (0, 1600, 300, 1620); LOWER_SINK_HBAR, (0, 1720, 300, 1740)
+           DEEP_HBAR, (0, 180, 300, 200)
+           ORPHAN_BAR, (0, 90, 300, 110)
+           ZEROS_VIEW, (0, 0, 300, 200); ZERO_BAR, (0, 200, 300, 200); LIVE_BAR, (0, 180, 300, 200)
+           OUT_VIEW, (0, 1900, 300, 2100); OUT_SINK, (0, 1900, 300, 2000); OUT_HBAR, (0, 2050, 300, 2070) ]
 
 // The messages posted (WM_HSCROLL): the window, the request and the scroll bar
 let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()

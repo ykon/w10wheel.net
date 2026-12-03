@@ -92,6 +92,13 @@ let ``a window with more than one horizontal ScrollBar in it gets WM_MOUSEHWHEEL
     deltaOfMove 100 1550 100 |> ignore
 
 [<Fact>]
+let ``a ScrollBar out of its parent window (hidden by it) is not taken`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 1950 OUT_VIEW
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    deltaOfMove 100 1950 100 |> ignore
+
+[<Fact>]
 let ``a ScrollBar beside the window, or deeper in it than its children's children, is not looked for`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 200 CONTENT
