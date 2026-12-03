@@ -167,21 +167,22 @@ let private wake = new AutoResetEvent(false)
 // (PlaySound reads them while it plays: never moved)
 type private Sounds = { kind: Kind; volume: int; images: nativeint[] }
 
-// The memory of the images made is freed if one cannot be made (e.g. out of memory)
-let private makeSounds (k: Kind) (v: int): Sounds =
-    let click = synthesize k
-    let amplitude = amplitudeOfVolume v
+// Made as they are kept (Some: nothing to make when they are switched to). If anything cannot be
+// made (e.g. out of memory), the memory of the images made is freed.
+let private makeSounds (k: Kind) (v: int): Sounds option =
     let images: nativeint[] = Array.zeroCreate MAX_CLICKS
     try
+        let click = synthesize k
+        let amplitude = amplitudeOfVolume v
         for i in 0 .. MAX_CLICKS - 1 do
             let image = wavImage (clicks click (i + 1)) amplitude
             images.[i] <- Marshal.AllocHGlobal(image.Length)
             Marshal.Copy(image, 0, images.[i], image.Length)
+        Some { kind = k; volume = v; images = images }
     with
         | _ ->
             images |> Array.iter (fun p -> if p <> IntPtr.Zero then Marshal.FreeHGlobal p)
             reraise ()
-    { kind = k; volume = v; images = images }
 
 let private freeSounds (s: Sounds) =
     s.images |> Array.iter Marshal.FreeHGlobal
@@ -202,15 +203,17 @@ let private playerLoop () =
                     match current with
                     | Some s when s.kind = k && s.volume = v -> s
                     | _ ->
-                        // Made first: if they cannot be, nothing has changed (current and previous
-                        // never the same sounds, freed twice)
-                        let s = makeSounds k v
+                        // Made first, ready to be kept: if they cannot be, nothing has changed
+                        let next = makeSounds k v
                         // The sound playing stopped: its memory may be freed at the next change
                         WinAPI.PlaySound(IntPtr.Zero, IntPtr.Zero, 0u) |> ignore
-                        previous |> Option.iter freeSounds
+                        // Switched with nothing made (current and previous never the same sounds,
+                        // freed twice), then the oldest freed
+                        let oldest = previous
                         previous <- current
-                        current <- Some s
-                        s
+                        current <- next
+                        oldest |> Option.iter freeSounds
+                        next.Value
                 let flags = WinAPI.SND_MEMORY ||| WinAPI.SND_ASYNC ||| WinAPI.SND_NODEFAULT
                 WinAPI.PlaySound(sounds.images.[min n MAX_CLICKS - 1], IntPtr.Zero, flags) |> ignore
         with
