@@ -114,6 +114,16 @@ let ``a scroll bar under a pane lower than it is that pane's, not the one above`
     Assert.All(posts, fun (_, _, bar) -> Assert.Equal(THIN_HBAR, bar))
 
 [<Fact>]
+let ``a line between a pane and its scroll bar is not taken for another pane`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 1250 DIVIDED_PANE
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 1250 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (_, _, bar) -> Assert.Equal(DIVIDED_HBAR, bar))
+
+[<Fact>]
 let ``the rest of a line is kept for the next move, and dropped by a turn`` () =
     reset DataID.Middle DataID.None
     // Small moves scroll (not under the threshold of the horizontal scroll)
