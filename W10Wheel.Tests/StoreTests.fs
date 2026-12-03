@@ -138,6 +138,28 @@ let ``the reason of the changes not stored, of both files`` () =
         readOnly (exclusionsPath ()) false
 
 [<Fact>]
+let ``the reason of the changes not stored is of the list changed, not of another not read`` () =
+    loadEmpty ()
+    let hScrollPath = Properties.getListPath Properties.HSCROLL_EXT Properties.DEFAULT_DEF
+    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+    Ctx.setHScrollPrograms [| @"C:\Apps\one.exe" |]
+    Ctx.storeProperties ()
+    // The excluded programs not read at a Reload (not changed), H-Scroll Compatibility changed and
+    // not written (read-only)
+    do
+        use _f = locked (exclusionsPath ())
+        Assert.True(Ctx.ForTests.reloadProperties ())
+    readOnly hScrollPath true
+    try
+        Ctx.setHScrollPrograms [| @"C:\Apps\one.exe"; @"C:\Apps\two.exe" |]
+        Ctx.storeProperties ()
+        match Ctx.ForTests.unstoredReason false with
+        | Some(:? UnauthorizedAccessException as e) -> Assert.Contains(Path.GetFileName(hScrollPath), e.Message)
+        | other -> failwithf "not the error of the H-Scroll Compatibility file: %A" other
+    finally
+        readOnly hScrollPath false
+
+[<Fact>]
 let ``the defaults are those of a start, not the settings of a test`` () =
     // Reset to defaults sets them back (resetSettings): kept before the tests changed any setting
     loadEmpty ()

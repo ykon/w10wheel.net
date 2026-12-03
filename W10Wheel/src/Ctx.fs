@@ -1910,10 +1910,13 @@ let private shownPropertiesName name =
 
 // Why the changes left are not stored: of the settings first if some are left (settingsUnstored),
 // else of the lists of programs (an error of the properties file may be older, e.g. a Reload that
-// failed). The store's error of a file, else its load's.
+// failed). The store's error of a file, else its load's. Of a list whose changes are left first (not
+// one only not read, unchanged).
 let private unstoredReason (settingsUnstored: bool): exn option =
     let ofSettings = propertiesFile.UnstoredReason
-    let ofLists = programListFiles |> List.tryPick (fun f -> f.file.UnstoredReason)
+    let ofLists =
+        programListFiles |> List.filter (fun f -> f.Unstored) |> List.tryPick (fun f -> f.file.UnstoredReason)
+        |> Option.orElseWith (fun () -> programListFiles |> List.tryPick (fun f -> f.file.UnstoredReason))
     if settingsUnstored then ofSettings |> Option.orElse ofLists else ofLists |> Option.orElse ofSettings
 
 // The warning of a list of programs: its file could not be read, or written
