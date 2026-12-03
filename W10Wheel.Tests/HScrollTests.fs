@@ -323,11 +323,13 @@ let ``a page a notch if Windows is set so (WHEEL_PAGESCROLL), and no more than 1
     let code = if pages > 0 then WinAPI.SB_PAGERIGHT else WinAPI.SB_PAGELEFT
     Assert.Equal<(nativeint * nativeint * nativeint) list>(expected code (abs pages), takePosted ())
 
-    wheelScrollChars <- 100000u
-    scroll 100 100 [ 100 ]
     let lines = d * 100 / WinAPI.WHEEL_DELTA
     let code = if lines > 0 then WinAPI.SB_LINERIGHT else WinAPI.SB_LINELEFT
-    Assert.Equal<(nativeint * nativeint * nativeint) list>(expected code (abs lines), takePosted ())
+    // More than 100, and more than Int32.MaxValue (negative in an Int32, not WHEEL_PAGESCROLL)
+    for chars in [ 100000u; 0x80000000u; 0xFFFFFFFEu ] do
+        wheelScrollChars <- chars
+        scroll 100 100 [ 100 ]
+        Assert.Equal<(nativeint * nativeint * nativeint) list>(expected code (abs lines), takePosted ())
 
 [<Fact>]
 let ``a program out of the list, or a window with no horizontal scroll bar, gets WM_MOUSEHWHEEL`` () =
