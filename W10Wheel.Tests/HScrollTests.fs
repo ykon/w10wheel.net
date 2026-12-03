@@ -162,6 +162,20 @@ let ``a large delta (e.g. of a large multiplier of the custom table) keeps its d
     Assert.Equal<(nativeint * nativeint * nativeint) list>(expected, takePosted ())
 
 [<Fact>]
+let ``in Real Wheel Mode, the notches of a move are posted as one delta, no more than 100 lines`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    Ctx.ForTests.setBoolean DataID.realWheelMode true
+    Ctx.ForTests.setNumber DataID.hWheelMove 10
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // 40 notches of a notch (120) each 3 lines: 120 lines
+    scroll 100 100 [ 400 ]
+    let posts = takePosted ()
+    Assert.Equal(100, posts |> List.filter (fun (_, c, _) -> c <> WinAPI.SB_ENDSCROLL) |> List.length)
+    Assert.Equal(1, requests WinAPI.SB_ENDSCROLL posts)
+    Assert.Equal(WinAPI.SB_ENDSCROLL, (let (_, c, _) = List.last posts in c))
+
+[<Fact>]
 let ``a ScrollBar of no size in the window is not taken before one shown`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 ZEROS_VIEW

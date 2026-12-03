@@ -2536,6 +2536,7 @@ module internal ForTests =
     let setTrigger (name: string) = setTrigger name
     let setTargetVKCode (name: string) = setTargetVKCode name
     let setNumber (name: string) (n: int) = setNumberOfName name n
+    let setBoolean (name: string) (b: bool) = setBooleanOfName name b
     let setSendMiddleClick (b: bool) = Volatile.Write(sendMiddleClick, b)
     let setDraggedLock (b: bool) = Scroll.DraggedLock <- b
     // The keyboard hook removed (setKeyboardHookOf), replaced after Windows removed the old one, or

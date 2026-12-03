@@ -798,8 +798,9 @@ let mutable private hScrollPage = false
 // In Int64: a large delta (e.g. of a large multiplier of the custom table) times the characters is
 // more than an Int32 (its sign would turn)
 let mutable private hScrollRest = 0L
-// The lines (pages) posted for a delta: no more than 100, the others dropped (a large delta would
-// post thousands, filling the queue of the window, SB_ENDSCROLL not posted, on the input thread)
+// The lines (pages) posted for a delta (a move: Real Wheel Mode sends its notches as one): no more
+// than 100, the others dropped (a large delta would post thousands, filling the queue of the
+// window, SB_ENDSCROLL not posted, on the input thread)
 let private HSCROLL_LINES_MAX = 100L
 
 // The delta of the horizontal wheel (as WM_MOUSEHWHEEL: positive to the right) sent as the lines
@@ -958,9 +959,18 @@ let private sendRealHWheel pt d =
 
     hwCount <- hwCount + Math.Abs(d)
 
-    while hWheelMove > 0 && hwCount >= hWheelMove do
-        send()
-        hwCount <- hwCount - hWheelMove
+    if hScrollTarget.IsSome then
+        // To the scroll bar of H-Scroll Compatibility: the notches of the move as one delta (its
+        // lines no more than HSCROLL_LINES_MAX a move, one SB_ENDSCROLL)
+        if hWheelMove > 0 && hwCount >= hWheelMove then
+            let notches = hwCount / hWheelMove
+            hwCount <- hwCount - notches * hWheelMove
+            let delta = int64 notches * int64 (getHWheelDelta d)
+            sendHWheelInput pt (int (max (int64 Int32.MinValue) (min (int64 Int32.MaxValue) delta)))
+    else
+        while hWheelMove > 0 && hwCount >= hWheelMove do
+            send()
+            hwCount <- hwCount - hWheelMove
 
     hLastMove <- if d > 0 then Plus else Minus
 
