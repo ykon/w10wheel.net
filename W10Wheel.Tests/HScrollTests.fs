@@ -102,6 +102,18 @@ let ``of two panes one above the other, each scrolls its own ScrollBar, and one 
     deltaOfMove 100 750 100 |> ignore
 
 [<Fact>]
+let ``a scroll bar under a pane lower than it is that pane's, not the one above`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 1050 TOP_OF_THIN
+    addHScrollPoint 100 1107 THIN
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    deltaOfMove 100 1050 100 |> ignore
+    scroll 100 1107 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (_, _, bar) -> Assert.Equal(THIN_HBAR, bar))
+
+[<Fact>]
 let ``the rest of a line is kept for the next move, and dropped by a turn`` () =
     reset DataID.Middle DataID.None
     // Small moves scroll (not under the threshold of the horizontal scroll)

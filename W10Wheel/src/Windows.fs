@@ -1304,22 +1304,29 @@ let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
         let found = found |> Option.orElseWith (fun () ->
                         children |> List.tryPick (fun c -> Host.childWindows c |> List.tryFind isHScrollBar))
         found |> Option.bind barControl
-    // The top of a horizontal ScrollBar under pt and at the bottom of inner (its top within its
-    // height of inner's bottom): not a bar further down (e.g. of a pane under inner)
-    let topUnder (innerBottom: int) (bar: nativeint) =
-        match Host.windowRect bar with
-        | Some(left, top, right, bottom) when left <= pt.x && pt.x < right && pt.y < top
-                                              && abs (top - innerBottom) <= bottom - top ->
-            Some(top)
-        | _ -> None
     // In w, the horizontal ScrollBar at the bottom of inner (the window of w that the window under
-    // the cursor is in, or is), the nearest if more
+    // the cursor is in, or is), the nearest if more: under pt, its top within its height of inner's
+    // bottom, and no other window shown of w between them (over the bar's columns, ending below
+    // inner and above the bar's bottom, e.g. a pane lower than its bar under inner)
     let barBeside (w: nativeint) (inner: nativeint) =
         match Host.windowRect inner with
         | Some(_, _, _, innerBottom) ->
-            Host.childWindows w
+            let children = Host.childWindows w
+            let isBetween (bar: nativeint) (barLeft, barTop, barRight, barBottom) (c: nativeint) =
+                c <> bar && c <> inner && Host.isWindowVisible c
+                && match Host.windowRect c with
+                   | Some(left, top, right, bottom) ->
+                       left < barRight && barLeft < right && top < barTop && innerBottom < bottom && bottom < barBottom
+                   | None -> false
+            let isBarOfInner (bar: nativeint) ((left, top, right, bottom) as rect) =
+                left <= pt.x && pt.x < right && pt.y < top && abs (top - innerBottom) <= bottom - top
+                && not (children |> List.exists (isBetween bar rect))
+            children
             |> List.filter isHScrollBar
-            |> List.choose (fun c -> topUnder innerBottom c |> Option.map (fun top -> top, c))
+            |> List.choose (fun c ->
+                match Host.windowRect c with
+                | Some((_, top, _, _) as rect) when isBarOfInner c rect -> Some(top, c)
+                | _ -> None)
             |> List.sortBy fst
             |> List.tryHead
             |> Option.bind (snd >> barControl)
