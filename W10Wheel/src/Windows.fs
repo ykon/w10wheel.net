@@ -947,8 +947,8 @@ let private isTurnMove last d =
 
 // On a turn, the move left from the other direction does not count: start counting again
 // as at the scroll start (quickTurn sends a notch at once, like quickFirst).
-// A move larger than wheelMove sends a notch for each wheelMove. The notch sound (an option) plays a
-// click for each notch, of the vertical wheel only.
+// A move larger than wheelMove sends a notch for each wheelMove. The notch sound (an option) plays the
+// clicks of the notches, of the vertical wheel only (fewer on a fast scroll: see NotchSound).
 let private sendRealVWheel pt d =
     let send () = sendInput pt (getVWheelDelta d) MOUSEEVENTF_WHEEL 0u 0u
 

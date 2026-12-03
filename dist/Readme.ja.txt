@@ -454,6 +454,7 @@ URL:
         notchSound: bool (default: false) # RealWheelMode
                 ノッチ音を鳴らすか
                 縦ホイールの一回分ごとにクリック音を鳴らします。(横ホイールでは鳴りません)
+                速くスクロールした場合は、一部のクリック音が省かれます。
         notchSoundType: string (default: Ratchet) # RealWheelMode
                 ノッチ音の種類
                 Ratchet: ラチェット (二段のクリック)

@@ -11,6 +11,8 @@
 // PlaySound (winmm) on a thread of its own: the hook thread only counts the notches (play), it never
 // waits for the sound. PlaySound plays one sound at a time, a new one stops the one playing: the
 // notches of a move are one sound, a click each, CLICK_INTERVAL_MS apart (no more than MAX_CLICKS).
+// So a fast scroll plays fewer clicks than its notches (those over MAX_CLICKS, and those of a sound
+// stopped by the next): not heard as wrong, the clicks need not match the notches exactly.
 
 open System
 open System.Diagnostics
