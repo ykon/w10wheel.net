@@ -130,6 +130,105 @@ let ``a ScrollBar of no height under a pane is not its scroll bar`` () =
     Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
     deltaOfMove 100 1450 100 |> ignore
 
+// The scroll bars posted to by a scroll at a point
+let private barsPosted (x: int) (y: int) =
+    scroll x y [ 100 ]
+    takePosted () |> List.map (fun (_, _, bar) -> bar) |> List.distinct
+
+[<Fact>]
+let ``of the panes a window draws itself, the one under the cursor scrolls its own ScrollBar`` () =
+    reset DataID.Middle DataID.None
+    // Over the right pane, the left pane's bar found first among the children
+    addHScrollPoint 200 200 SPLIT
+    addHScrollPoint 50 200 SPLIT
+    // Right of the scroll bars: none of them is in the columns of the cursor
+    addHScrollPoint 400 200 SPLIT
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    Assert.Equal<nativeint list>([ RIGHT_HBAR ], barsPosted 200 200)
+    Assert.Equal<nativeint list>([ LEFT_HBAR ], barsPosted 50 200)
+    deltaOfMove 400 200 100 |> ignore
+
+[<Fact>]
+let ``of the bars in the children of a window, the nearest under the cursor, not the first found`` () =
+    reset DataID.Middle DataID.None
+    // In the upper pane, the lower pane's bar found first; in the lower pane
+    addHScrollPoint 100 1550 SINKS
+    addHScrollPoint 100 1670 SINKS
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 1550 [ 100 ]
+    let upper = takePosted ()
+    Assert.NotEmpty(upper)
+    Assert.All(upper, fun (hWnd, _, bar) ->
+        Assert.Equal(UPPER_SINK, hWnd)
+        Assert.Equal(UPPER_SINK_HBAR, bar))
+    Assert.Equal<nativeint list>([ LOWER_SINK_HBAR ], barsPosted 100 1670)
+
+[<Fact>]
+let ``a bar under the cursor in the children's children comes before one above it in the children`` () =
+    reset DataID.Middle DataID.None
+    // In the lower pane: the upper pane's bar, above, is a child; the lower pane's a grandchild
+    addHScrollPoint 100 2070 MIXED
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 2070 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (hWnd, _, bar) ->
+        Assert.Equal(MIXED_SINK, hWnd)
+        Assert.Equal(MIXED_LOWER_HBAR, bar))
+
+[<Fact>]
+let ``a row with no bar under bars of rows above scrolls none of them`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 2370 ROWS
+    addHScrollPoint 100 2490 ROWS
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // The middle row: its bar
+    Assert.Equal<nativeint list>([ ROW2_HBAR ], barsPosted 100 2370)
+    // The lowest row: not the bar of the middle one (nor of the upper one)
+    deltaOfMove 100 2490 100 |> ignore
+
+[<Fact>]
+let ``a pane with no bar under the only bar, that of the pane above it, scrolls none`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 2650 UPPER_ONLY
+    addHScrollPoint 100 2770 UPPER_ONLY
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // The upper pane: its bar
+    Assert.Equal<nativeint list>([ UPPER_ONLY_HBAR ], barsPosted 100 2650)
+    // The lower pane: not the bar of the upper one (not at the top of the window)
+    deltaOfMove 100 2770 100 |> ignore
+
+[<Fact>]
+let ``a pane with no bar under the only bar, in a window at its top only, scrolls none`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 2950 WRAPPED_PANES
+    addHScrollPoint 100 3070 WRAPPED_PANES
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // The upper pane: its bar
+    Assert.Equal<nativeint list>([ WRAPPED_HBAR ], barsPosted 100 2950)
+    // The lower pane: not the bar of the upper one (at the top of its thin window, not of the
+    // window searched)
+    deltaOfMove 100 3070 100 |> ignore
+
+[<Fact>]
+let ``a window with its only bar above its client area (cut off by it) scrolls none`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 3250 BAR_CUT_OFF
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    deltaOfMove 100 3250 100 |> ignore
+
+[<Fact>]
+let ``a window with one bar at its top scrolls it, none under the cursor`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 1900 TOP_BAR_VIEW
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 1900 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (hWnd, _, bar) ->
+        Assert.Equal(TOP_BAR_VIEW, hWnd)
+        Assert.Equal(TOP_HBAR, bar))
+
 [<Fact>]
 let ``the window found in the list is the one scrolled, not another found there after it`` () =
     reset DataID.Middle DataID.None

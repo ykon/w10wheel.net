@@ -412,6 +412,10 @@ let WS_EX_APPWINDOW = 0x40000L
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool GetWindowRect(nativeint hWnd, RECT& lpRect)
 
+// A point of the client area of a window to the screen, in place
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool ClientToScreen(nativeint hWnd, POINT& lpPoint)
+
 // GWL_STYLE (-16): a scroll bar of the window (WS_HSCROLL: shown), disabled (WS_DISABLED); of a
 // ScrollBar control: vertical (SBS_VERT), a size box or grip (SBS_SIZEBOX, SBS_SIZEGRIP: at the
 // corner of a window, no scroll bar), else horizontal
