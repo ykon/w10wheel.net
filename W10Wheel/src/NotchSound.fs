@@ -165,15 +165,20 @@ let private wake = new AutoResetEvent(false)
 // (PlaySound reads them while it plays: never moved)
 type private Sounds = { kind: Kind; volume: int; images: nativeint[] }
 
+// The memory of the images made is freed if one cannot be made (e.g. out of memory)
 let private makeSounds (k: Kind) (v: int): Sounds =
     let click = synthesize k
     let amplitude = amplitudeOfVolume v
-    let images =
-        Array.init MAX_CLICKS (fun i ->
+    let images: nativeint[] = Array.zeroCreate MAX_CLICKS
+    try
+        for i in 0 .. MAX_CLICKS - 1 do
             let image = wavImage (clicks click (i + 1)) amplitude
-            let p = Marshal.AllocHGlobal(image.Length)
-            Marshal.Copy(image, 0, p, image.Length)
-            p)
+            images.[i] <- Marshal.AllocHGlobal(image.Length)
+            Marshal.Copy(image, 0, images.[i], image.Length)
+    with
+        | _ ->
+            images |> Array.iter (fun p -> if p <> IntPtr.Zero then Marshal.FreeHGlobal p)
+            reraise ()
     { kind = k; volume = v; images = images }
 
 let private freeSounds (s: Sounds) =
@@ -195,11 +200,13 @@ let private playerLoop () =
                     match current with
                     | Some s when s.kind = k && s.volume = v -> s
                     | _ ->
-                        // The sound playing stopped first: its memory may be freed at the next change
+                        // Made first: if they cannot be, nothing has changed (current and previous
+                        // never the same sounds, freed twice)
+                        let s = makeSounds k v
+                        // The sound playing stopped: its memory may be freed at the next change
                         WinAPI.PlaySound(IntPtr.Zero, IntPtr.Zero, 0u) |> ignore
                         previous |> Option.iter freeSounds
                         previous <- current
-                        let s = makeSounds k v
                         current <- Some s
                         s
                 let flags = WinAPI.SND_MEMORY ||| WinAPI.SND_ASYNC ||| WinAPI.SND_NODEFAULT
