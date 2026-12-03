@@ -1348,10 +1348,10 @@ let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
     let barControl (bar: nativeint) =
         let parent = Host.parentWindow bar
         if parent = IntPtr.Zero || Host.rootWindow bar = bar then None else Some { hWnd = parent; bar = bar }
-    // Not out of the windows it is in (ws, up to hWnd: hidden by them, shown still to
-    // IsWindowVisible): its rectangle on the screen cut by their client areas (a child is shown only
-    // in its parent's: not in its title bar or frame), something is left (not only overlapping each,
-    // e.g. over a parent out of hWnd and hWnd, not where they overlap)
+    // Not out of the windows it is in (ws, up to the top-level window: hidden by them, shown still
+    // to IsWindowVisible): its rectangle on the screen cut by their client areas (a child is shown
+    // only in its parent's: not in its title bar or frame), something is left (not only overlapping
+    // each, e.g. over a parent out of hWnd and hWnd, not where they overlap)
     let isIn (ws: nativeint list) (bar: nativeint) =
         let cut rect (w: nativeint) =
             match rect, Host.clientRect w with
@@ -1360,16 +1360,22 @@ let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
                 if left < right && top < bottom then Some(left, top, right, bottom) else None
             | _ -> None
         (ws |> List.fold cut (Host.windowRect bar)).IsSome
-    // In the children of hWnd, and in theirs if they are shown (in a child hidden, none is)
+    // In the children of hWnd, and in theirs if they are shown (in a child hidden, none is). Hidden
+    // by the parents of hWnd too (e.g. a pane out of the client area of its parent).
     let onlyBarIn () =
         let children = Host.childWindows hWnd
+        let rec parentsOf (w: nativeint) =
+            let parent = Host.parentWindow w
+            // Up to a top-level window: not the desktop (its parent, of the primary screen only)
+            if parent = IntPtr.Zero || Host.rootWindow w = w then [] else parent :: parentsOf parent
+        let up = hWnd :: parentsOf hWnd
         let barsOf (ws: nativeint list) (windows: nativeint list) =
             windows |> List.filter (fun b -> isHScrollBar b && isIn ws b)
         let inChildren =
             children
             |> List.filter Host.isWindowVisible
-            |> List.collect (fun c -> barsOf [ c; hWnd ] (Host.childWindows c))
-        match barsOf [ hWnd ] children @ inChildren with
+            |> List.collect (fun c -> barsOf (c :: up) (Host.childWindows c))
+        match barsOf up children @ inChildren with
         | [ bar ] -> barControl bar
         | _ -> None
     if hWnd = IntPtr.Zero then

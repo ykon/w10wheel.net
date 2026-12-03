@@ -115,6 +115,19 @@ let ``a ScrollBar in the title bar of its parent window (hidden by it) is not co
         Assert.Equal(SHOWN_HBAR, bar))
 
 [<Fact>]
+let ``a ScrollBar hidden by a parent of the window (the window out of it) is not counted`` () =
+    reset DataID.Middle DataID.None
+    // In the window, out of the client area of its parent: the one shown is the only one
+    addHScrollPoint 100 3050 CLIP_VIEW
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 3050 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (hWnd, _, bar) ->
+        Assert.Equal(CLIP_VIEW, hWnd)
+        Assert.Equal(CLIP_SHOWN_HBAR, bar))
+
+[<Fact>]
 let ``a ScrollBar beside the window, or deeper in it than its children's children, is not looked for`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 200 CONTENT

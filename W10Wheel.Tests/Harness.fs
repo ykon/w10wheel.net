@@ -127,14 +127,22 @@ let SPAN_HBAR = nativeint 51
 let TITLE_VIEW = nativeint 52
 let TITLE_HBAR = nativeint 53
 let SHOWN_HBAR = nativeint 54
+// A window (CLIP_VIEW) out of the client area of its parent (CLIP_TOP) in part, with two horizontal
+// ScrollBars in it: one in that part (CLIP_HIDDEN_HBAR: hidden by CLIP_TOP), one shown
+// (CLIP_SHOWN_HBAR)
+let CLIP_TOP = nativeint 55
+let CLIP_VIEW = nativeint 56
+let CLIP_SHOWN_HBAR = nativeint 57
+let CLIP_HIDDEN_HBAR = nativeint 58
 let private hScrollWindows =
     set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR
           SPLIT; LEFT_HBAR; RIGHT_HBAR; SINKS; UPPER_SINK; LOWER_SINK; UPPER_SINK_HBAR; LOWER_SINK_HBAR
           DEEP; DEEP_OUTER; DEEP_INNER; DEEP_HBAR; GRIP_VIEW; GRIP; ORPHAN_BAR; ZEROS_VIEW; ZERO_BAR; LIVE_BAR
-          OUT_VIEW; OUT_SINK; OUT_HBAR; SPAN_VIEW; SPAN_SINK; SPAN_HBAR; TITLE_VIEW; TITLE_HBAR; SHOWN_HBAR ]
+          OUT_VIEW; OUT_SINK; OUT_HBAR; SPAN_VIEW; SPAN_SINK; SPAN_HBAR; TITLE_VIEW; TITLE_HBAR; SHOWN_HBAR
+          CLIP_TOP; CLIP_VIEW; CLIP_SHOWN_HBAR; CLIP_HIDDEN_HBAR ]
 let private scrollBars =
     set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; LEFT_HBAR; RIGHT_HBAR; UPPER_SINK_HBAR; LOWER_SINK_HBAR; DEEP_HBAR; GRIP
-          ORPHAN_BAR; ZERO_BAR; LIVE_BAR; OUT_HBAR; SPAN_HBAR; TITLE_HBAR; SHOWN_HBAR ]
+          ORPHAN_BAR; ZERO_BAR; LIVE_BAR; OUT_HBAR; SPAN_HBAR; TITLE_HBAR; SHOWN_HBAR; CLIP_SHOWN_HBAR; CLIP_HIDDEN_HBAR ]
 let private windowStyles =
     dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL; GRIP, WinAPI.SBS_SIZEGRIP; OTHER_TREE, WinAPI.WS_HSCROLL ]
 // In the order of the children of a window (FindWindowEx)
@@ -148,7 +156,8 @@ let private windowParents =
            ZERO_BAR, ZEROS_VIEW; LIVE_BAR, ZEROS_VIEW
            OUT_SINK, OUT_VIEW; OUT_HBAR, OUT_SINK
            SPAN_SINK, SPAN_VIEW; SPAN_HBAR, SPAN_SINK
-           TITLE_HBAR, TITLE_VIEW; SHOWN_HBAR, TITLE_VIEW ]
+           TITLE_HBAR, TITLE_VIEW; SHOWN_HBAR, TITLE_VIEW
+           CLIP_VIEW, CLIP_TOP; CLIP_SHOWN_HBAR, CLIP_VIEW; CLIP_HIDDEN_HBAR, CLIP_VIEW ]
 // The rectangles of the windows (a scroll bar of no height: ZERO_BAR; one out of its parent:
 // OUT_HBAR)
 let private windowRects =
@@ -162,10 +171,12 @@ let private windowRects =
            ZEROS_VIEW, (0, 0, 300, 200); ZERO_BAR, (0, 200, 300, 200); LIVE_BAR, (0, 180, 300, 200)
            OUT_VIEW, (0, 1900, 300, 2100); OUT_SINK, (0, 1900, 300, 2000); OUT_HBAR, (0, 2050, 300, 2070)
            SPAN_VIEW, (0, 2200, 300, 2300); SPAN_SINK, (0, 2400, 300, 2500); SPAN_HBAR, (0, 2290, 300, 2410)
-           TITLE_VIEW, (0, 2600, 300, 2800); TITLE_HBAR, (0, 2605, 300, 2620); SHOWN_HBAR, (0, 2780, 300, 2800) ]
-// The client areas of the windows (TITLE_VIEW: under its title bar), as their rectangles if not
-// given
-let private clientRects = dict [ TITLE_VIEW, (0, 2630, 300, 2800) ]
+           TITLE_VIEW, (0, 2600, 300, 2800); TITLE_HBAR, (0, 2605, 300, 2620); SHOWN_HBAR, (0, 2780, 300, 2800)
+           CLIP_TOP, (0, 3000, 300, 3300); CLIP_VIEW, (0, 3000, 300, 3200)
+           CLIP_SHOWN_HBAR, (0, 3080, 300, 3095); CLIP_HIDDEN_HBAR, (0, 3150, 300, 3170) ]
+// The client areas of the windows (TITLE_VIEW: under its title bar; CLIP_TOP: smaller than
+// CLIP_VIEW), as their rectangles if not given
+let private clientRects = dict [ TITLE_VIEW, (0, 2630, 300, 2800); CLIP_TOP, (0, 3000, 300, 3100) ]
 
 // The messages posted (WM_HSCROLL): the window, the request and the scroll bar
 let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
