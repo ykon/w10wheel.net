@@ -2312,27 +2312,25 @@ let private createSettingsDialog () =
         "A move above this switches the direction (Switching)"
     vhAdjuster.AddNote "Used when Horizontal Scroll is enabled"
 
-    // A page of a list of programs, the same for each list with its texts: the list with Add from
-    // Window and Browse (their dialogs titled windowsTitle and programsTitle) and Remove, its notes
-    // under it
-    let addProgramListPage (title: string) (list: ProgramList) (windowsTitle: string)
-                           (programsTitle: string) (tip: string) (notes: string list) =
+    // A page of a list of programs, the same for each list with its texts: a heading (what the list
+    // is for, to tell the pages apart at a glance), the list with Add from Window and Browse (their
+    // dialogs titled windowsTitle and programsTitle) and Remove, tip on the heading and the list
+    let addProgramListPage (title: string) (heading: string) (list: ProgramList) (windowsTitle: string)
+                           (programsTitle: string) (tip: string) =
         let page = dialog.AddPage title
+        page.AddHeading(heading, tip = tip)
         page.AddList((fun () -> list.Programs), list.SetPrograms,
                      [ "Add from Window...", askWindows windowsTitle dialog.Owner
                        "Browse...", askPrograms programsTitle dialog.Owner ],
                      "Remove", Apps.describeEntry, tip = tip)
-        for note in notes do page.AddNote note
 
-    addProgramListPage "Excluded Programs" exclusions "Select windows to exclude" "Select programs to exclude"
+    addProgramListPage "Excluded Programs" "Scrolling Disabled" exclusions
+        "Select windows to exclude" "Select programs to exclude"
         "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
-        [ "Scrolling is disabled in these programs" ]
 
-    addProgramListPage "H-Scroll Compatibility" hScrollPrograms
+    addProgramListPage "H-Scroll Compatibility" "Horizontal Scroll by Scroll Bar" hScrollPrograms
         "Select windows for H-Scroll Compatibility" "Select programs for H-Scroll Compatibility"
-        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)\nJudged by the window under the cursor when scrolling starts\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
-        [ "The horizontal scroll is sent to the scroll bars in these programs"
-          "Used when Horizontal Scroll is enabled" ]
+        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)\nJudged by the window under the cursor when scrolling starts\nUsed when Horizontal Scroll is enabled\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
 
     refreshSettingsDialog <- dialog.RefreshAllLater
     refreshSettingsLater <- dialog.RefreshLater

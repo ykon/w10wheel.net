@@ -543,6 +543,24 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     member _.AddGap () =
         gap <- true
 
+    // A heading at the top of the page, larger and bold (e.g. what a list of programs is for, to
+    // tell the pages of the lists apart). Its font made from that of the page at each retext (at
+    // the DPI of the dialog). tip: as AddCheck.
+    member _.AddHeading (engText: string, ?tip: string) =
+        let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 0, 3, 6))
+        let mutable font: Font = null
+        l.Disposed.Add(fun _ -> if not (isNull font) then font.Dispose())
+        register {
+            refresh = ignore
+            retext = (fun () ->
+                let old = font
+                font <- new Font(table.Font.FontFamily, table.Font.Size * 1.3f, FontStyle.Bold, table.Font.Unit)
+                l.Font <- font
+                if not (isNull old) then old.Dispose()
+                l.Text <- conv engText) }
+        tipOn [l] tip None
+        addRow [l :> Control, 3]
+
     // enabled: whether it can be changed (e.g. Dragged Lock for a drag trigger only); indent: an
     // option of the setting above (e.g. of the mouse trigger)
     member _.AddCheck (engText: string, get: unit -> bool, set: bool -> unit, ?enabled: unit -> bool, ?indent: bool,
