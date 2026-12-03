@@ -411,6 +411,25 @@ let WS_EX_APPWINDOW = 0x40000L
 // The rectangle of a window on the screen (physical coordinates, W10Wheel being per-monitor DPI aware)
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool GetWindowRect(nativeint hWnd, RECT& lpRect)
+
+// A window's rectangles on the screen (GetWindowInfo): rcClient, its client area (where its
+// children are shown), right and bottom out of it, its left the smaller for a right-to-left window
+// too (ClientToScreen gives the right edge of a mirrored window: WS_EX_LAYOUTRTL)
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type WINDOWINFO =
+    val mutable cbSize: uint32
+    val mutable rcWindow: RECT
+    val mutable rcClient: RECT
+    val mutable dwStyle: uint32
+    val mutable dwExStyle: uint32
+    val mutable dwWindowStatus: uint32
+    val mutable cxWindowBorders: uint32
+    val mutable cyWindowBorders: uint32
+    val mutable atomWindowType: uint16
+    val mutable wCreatorVersion: uint16
+
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool GetWindowInfo(nativeint hWnd, WINDOWINFO& pwi)
 // GWL_STYLE (-16): a scroll bar of the window (WS_HSCROLL: shown), disabled (WS_DISABLED); of a
 // ScrollBar control: vertical (SBS_VERT), a size box or grip (SBS_SIZEBOX, SBS_SIZEGRIP: at the
 // corner of a window, no scroll bar), else horizontal

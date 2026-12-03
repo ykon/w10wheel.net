@@ -102,6 +102,19 @@ let ``a ScrollBar out of its parent window (hidden by it) is not taken`` () =
     deltaOfMove 100 2250 100 |> ignore
 
 [<Fact>]
+let ``a ScrollBar in the title bar of its parent window (hidden by it) is not counted`` () =
+    reset DataID.Middle DataID.None
+    // Out of the client area of the window, in its rectangle: the one shown is the only one
+    addHScrollPoint 100 2700 TITLE_VIEW
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    scroll 100 2700 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (hWnd, _, bar) ->
+        Assert.Equal(TITLE_VIEW, hWnd)
+        Assert.Equal(SHOWN_HBAR, bar))
+
+[<Fact>]
 let ``a ScrollBar beside the window, or deeper in it than its children's children, is not looked for`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 200 CONTENT

@@ -188,6 +188,18 @@ let mutable windowRect: nativeint -> (int * int * int * int) option =
         let mutable r = WinAPI.RECT()
         if WinAPI.GetWindowRect(hWnd, &r) then Some(r.left, r.top, r.right, r.bottom) else None
 
+// The same of its client area (not its title bar and frame: its children are shown only in it). By
+// GetWindowInfo, not GetClientRect and ClientToScreen: of a right-to-left window (mirrored), that
+// gives the right edge as its left.
+let mutable clientRect: nativeint -> (int * int * int * int) option =
+    fun hWnd ->
+        let mutable wi = WinAPI.WINDOWINFO()
+        wi.cbSize <- uint32 (Marshal.SizeOf<WinAPI.WINDOWINFO>())
+        if WinAPI.GetWindowInfo(hWnd, &wi) then
+            Some(wi.rcClient.left, wi.rcClient.top, wi.rcClient.right, wi.rcClient.bottom)
+        else
+            None
+
 // A message posted to a window (WM_HSCROLL): false if it could not be (e.g. to a program of an
 // administrator, W10Wheel not being one)
 let mutable postMessage: nativeint -> uint32 -> nativeint -> nativeint -> bool =
