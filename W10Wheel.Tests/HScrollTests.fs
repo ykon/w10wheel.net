@@ -133,6 +133,14 @@ let ``a size grip is not a horizontal scroll bar`` () =
     deltaOfMove 200 200 100 |> ignore
 
 [<Fact>]
+let ``a ScrollBar with no parent window gets no message`` () =
+    reset DataID.Middle DataID.None
+    // PostMessage to no window (0) posts to the thread itself, and succeeds
+    addHScrollPoint 100 100 ORPHAN_BAR
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    deltaOfMove 100 100 100 |> ignore
+
+[<Fact>]
 let ``the rest of a line is kept for the next move, and dropped by a turn`` () =
     reset DataID.Middle DataID.None
     // Small moves scroll (not under the threshold of the horizontal scroll)

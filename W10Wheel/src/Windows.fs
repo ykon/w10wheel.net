@@ -1298,7 +1298,11 @@ let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
     let hWnd = Host.windowFromPoint pt
     let ownBar (w: nativeint) =
         if Host.windowStyle w &&& WinAPI.WS_HSCROLL <> 0L then Some { hWnd = w; bar = IntPtr.Zero } else None
-    let barControl (bar: nativeint) = Some { hWnd = Host.parentWindow bar; bar = bar }
+    // Its parent gets the messages: none if it has none (e.g. destroyed: PostMessage to no window
+    // posts to the thread itself, and succeeds), or if it is a top-level window
+    let barControl (bar: nativeint) =
+        let parent = Host.parentWindow bar
+        if parent = IntPtr.Zero || Host.rootWindow bar = bar then None else Some { hWnd = parent; bar = bar }
     let inChildren () =
         let children = Host.childWindows hWnd
         let found = children |> List.tryFind isHScrollBar

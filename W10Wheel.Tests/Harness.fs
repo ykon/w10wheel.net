@@ -109,13 +109,15 @@ let DIVIDED_HBAR = nativeint 32
 // A window (GRIP_VIEW) with a size grip (GRIP: a ScrollBar of SBS_SIZEGRIP), no horizontal scroll bar
 let GRIP_VIEW = nativeint 33
 let GRIP = nativeint 34
+// A ScrollBar with no parent (ORPHAN_BAR: e.g. a top-level one, or one just destroyed)
+let ORPHAN_BAR = nativeint 35
 let private hScrollWindows =
     set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR
           STACK; UPPER; UPPER_HBAR; LOWER; LOWER_HBAR; STACK_NO_UPPER_BAR; TOP; BOTTOM; BOTTOM_HBAR
           STACK_THIN; TOP_OF_THIN; THIN; THIN_HBAR; DIVIDED; DIVIDED_PANE; DIVIDER; DIVIDED_HBAR
-          GRIP_VIEW; GRIP ]
+          GRIP_VIEW; GRIP; ORPHAN_BAR ]
 let private scrollBars =
-    set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; UPPER_HBAR; LOWER_HBAR; BOTTOM_HBAR; THIN_HBAR; DIVIDED_HBAR; GRIP ]
+    set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; UPPER_HBAR; LOWER_HBAR; BOTTOM_HBAR; THIN_HBAR; DIVIDED_HBAR; GRIP; ORPHAN_BAR ]
 let private windowStyles = dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL; GRIP, WinAPI.SBS_SIZEGRIP ]
 let private windowParents =
     dict [ LIST_SINK, LIST_VIEW; LIST_HBAR, LIST_SINK; LIST_VSINK, LIST_VIEW; LIST_VBAR, LIST_VSINK
