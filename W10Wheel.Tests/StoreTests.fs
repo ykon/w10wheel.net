@@ -138,6 +138,30 @@ let ``the reason of the changes not stored, of both files`` () =
         readOnly (exclusionsPath ()) false
 
 [<Fact>]
+let ``the reason of the changes not stored is of the list changed, not of another not read`` () =
+    loadEmpty ()
+    let hScrollPath = Properties.getListPath Properties.HSCROLL_EXT Properties.DEFAULT_DEF
+    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+    Ctx.setHScrollPrograms [| @"C:\Apps\one.exe" |]
+    Ctx.storeProperties ()
+    // The excluded programs not read at a Reload (not changed), H-Scroll Compatibility changed and
+    // not written (read-only)
+    do
+        use _f = locked (exclusionsPath ())
+        Assert.True(Ctx.ForTests.reloadProperties ())
+    readOnly hScrollPath true
+    try
+        Ctx.setHScrollPrograms [| @"C:\Apps\one.exe"; @"C:\Apps\two.exe" |]
+        Ctx.storeProperties ()
+        match Ctx.ForTests.unstoredReason false with
+        | Some(:? UnauthorizedAccessException as e) -> Assert.Contains(Path.GetFileName(hScrollPath), e.Message)
+        | other -> failwithf "not the error of the H-Scroll Compatibility file: %A" other
+        // And the warning of the settings dialog
+        Assert.Equal(Some "The changes could not be saved to the H-Scroll Compatibility file", status ())
+    finally
+        readOnly hScrollPath false
+
+[<Fact>]
 let ``the defaults are those of a start, not the settings of a test`` () =
     // Reset to defaults sets them back (resetSettings): kept before the tests changed any setting
     loadEmpty ()
@@ -169,3 +193,30 @@ let ``a Reload that excludes the program under a waiting LR trigger ends its wai
     Assert.Equal<(Button * bool) list>([ (Left, false) ], ups |> List.choose buttonOfInput)
     Assert.Equal(Pass, receive ups.Head)
     Assert.Equal(Pass, up Right 100 100 1150)
+
+[<Fact>]
+let ``H-Scroll Compatibility has Explorer by default, keeps an empty list, and Reset sets it back`` () =
+    let path () = Properties.getListPath Properties.HSCROLL_EXT Properties.DEFAULT_DEF
+    let explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")
+    // Its file not found: Explorer, and no file written for it
+    loadEmpty ()
+    Assert.Equal<string[]>([| explorer |], Ctx.getHScrollPrograms ())
+    Ctx.storeProperties ()
+    Assert.False(File.Exists(path ()))
+
+    // Explorer removed: an empty file, read as none
+    Ctx.setHScrollPrograms [||]
+    Ctx.storeProperties ()
+    Assert.True(File.Exists(path ()))
+    Assert.Equal("", File.ReadAllText(path ()))
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.Empty(Ctx.getHScrollPrograms ())
+
+    // Reset to defaults: Explorer again, the file deleted; the excluded programs none
+    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+    Ctx.ForTests.resetToDefaults ()
+    Assert.Equal<string[]>([| explorer |], Ctx.getHScrollPrograms ())
+    Assert.Empty(Ctx.getExcludedPrograms ())
+    Assert.False(File.Exists(path ()))
+    Assert.False(File.Exists(exclusionsPath ()))
+    Assert.Equal(None, status ())

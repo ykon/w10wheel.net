@@ -781,6 +781,95 @@ let sendInput (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (extra:uint
     //WinAPI.SendInput(1u, [|input|], MINPUT_SIZE)
     enqueue (Ctx.getPauseGeneration()) [|input|]
 
+// H-Scroll Compatibility: the horizontal scroll of a program that ignores WM_MOUSEHWHEEL (e.g. the
+// file list of Explorer), in its list (Ctx.hScrollPrograms), is sent to a scroll bar as WM_HSCROLL,
+// posted to the window that has it (hWnd): its own (bar 0), or a ScrollBar control (bar, its
+// parent getting it). Found when scroll mode starts (initHScroll), None to send WM_MOUSEHWHEEL.
+type private HScrollTarget = { hWnd: nativeint; bar: nativeint }
+
+let mutable private hScrollTarget: HScrollTarget option = None
+// The characters (lines) scrolled by a notch (WHEEL_DELTA), as set in Windows, and the delta times
+// them not scrolled yet (less than a line): as a window scrolls for WM_MOUSEHWHEEL. A page a notch
+// instead (hScrollPage) if Windows is set so (WHEEL_PAGESCROLL), and no more than 100 characters
+// (more: many messages posted by a move, on the input thread)
+let private HSCROLL_CHARS_MAX = 100u
+let mutable private hScrollChars = 3
+let mutable private hScrollPage = false
+// In Int64: a large delta (e.g. of a large multiplier of the custom table) times the characters is
+// more than an Int32 (its sign would turn)
+let mutable private hScrollRest = 0L
+// The lines (pages) posted for a delta (a move: Real Wheel Mode sends its notches as one): no more
+// than 100, the others dropped (a large delta would post thousands, filling the queue of the
+// window, SB_ENDSCROLL not posted, on the input thread)
+let private HSCROLL_LINES_MAX = 100L
+
+// Deltas of the horizontal wheel as WM_MOUSEHWHEEL, each an input (as Real Wheel Mode sends a notch:
+// the delta of a message is 16 bits)
+let private sendHWheels (pt: WinAPI.POINT) (delta: int) (count: int) =
+    for _ in 1 .. count do
+        sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+
+// The deltas of the horizontal wheel (count of delta, as WM_MOUSEHWHEEL: positive to the right; more
+// than one: the notches of a move in Real Wheel Mode) sent as the lines they make together, each
+// SB_LINERIGHT or SB_LINELEFT (pages: SB_PAGERIGHT, SB_PAGELEFT), no more than HSCROLL_LINES_MAX,
+// then SB_ENDSCROLL.
+// The rest of the other direction is dropped. If a message cannot be posted (e.g. to a program of
+// an administrator, or its queue full), the rest of the scroll is sent as WM_MOUSEHWHEEL, and so are
+// the deltas (each an input) none of whose lines was posted. Not a delta some of whose were: the
+// window would scroll twice (if it takes WM_MOUSEHWHEEL too), its lines not posted are dropped.
+let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) (count: int) =
+    Ctx.setScrolled()
+    if (hScrollRest > 0L && delta < 0) || (hScrollRest < 0L && delta > 0) then
+        hScrollRest <- 0L
+    let restBefore = abs hScrollRest
+    hScrollRest <- hScrollRest + int64 delta * int64 count * int64 hScrollChars
+    let lines = hScrollRest / int64 WinAPI.WHEEL_DELTA
+    hScrollRest <- hScrollRest - lines * int64 WinAPI.WHEEL_DELTA
+    let lines = max -HSCROLL_LINES_MAX (min HSCROLL_LINES_MAX lines)
+    if lines <> 0L then
+        let post code = Host.postMessage target.hWnd WinAPI.WM_HSCROLL code target.bar
+        let code =
+            match lines > 0L, hScrollPage with
+            | true, false -> WinAPI.SB_LINERIGHT
+            | false, false -> WinAPI.SB_LINELEFT
+            | true, true -> WinAPI.SB_PAGERIGHT
+            | false, true -> WinAPI.SB_PAGELEFT
+        let mutable posted = 0L
+        while posted < abs lines && post code do
+            posted <- posted + 1L
+        if posted < abs lines || not (post WinAPI.SB_ENDSCROLL) then
+            hScrollTarget <- None
+            if posted < abs lines then
+                // The deltas some of whose lines were posted (each making its lines, in 120ths of a
+                // line, after the rest before them), none if none was; the others as WM_MOUSEHWHEEL
+                let ofDelta = abs (int64 delta) * int64 hScrollChars
+                let started =
+                    if posted = 0L then 0L
+                    else (posted * int64 WinAPI.WHEEL_DELTA - restBefore + ofDelta - 1L) / ofDelta
+                let left = int64 count - started
+                Debug.WriteLine(sprintf "sendHScroll: %d of %d lines posted, %d of %d deltas as WM_MOUSEHWHEEL"
+                                    posted (abs lines) left count)
+                if left > 0L then
+                    sendHWheels pt delta (int left)
+
+// A ScrollBar control destroyed (e.g. made again) or moved to another window: its parent still
+// gets the messages (posted), and does nothing with them
+let private isBarGone (target: HScrollTarget) =
+    target.bar <> IntPtr.Zero && Host.parentWindow target.bar <> target.hWnd
+
+// Deltas of the horizontal wheel (count of delta): to the scroll bar of H-Scroll Compatibility if
+// there is one (as WM_MOUSEHWHEEL from then on if it is gone)
+let private sendHWheelInputs (pt: WinAPI.POINT) (delta: int) (count: int) =
+    match hScrollTarget with
+    | Some(target) when isBarGone target ->
+        Debug.WriteLine("sendHWheelInput: the scroll bar is gone, WM_MOUSEHWHEEL sent")
+        hScrollTarget <- None
+        sendHWheels pt delta count
+    | Some(target) -> sendHScroll pt target delta count
+    | None -> sendHWheels pt delta count
+
+let private sendHWheelInput (pt: WinAPI.POINT) (delta: int) = sendHWheelInputs pt delta 1
+
 let private passInt (d: int) = d
 
 let mutable private addAccelIf = passInt
@@ -879,24 +968,25 @@ let private sendDirectVWheel (pt:WinAPI.POINT) (d:int) =
     if delta <> 0 then
         sendInput pt delta MOUSEEVENTF_WHEEL 0u 0u
 
+// The notches of a move sent together: each an input of the horizontal wheel, to the scroll bar of
+// H-Scroll Compatibility as one (its lines no more than HSCROLL_LINES_MAX a move, one SB_ENDSCROLL)
 let private sendRealHWheel pt d =
-    let send () = sendInput pt (getHWheelDelta d) MOUSEEVENTF_HWHEEL 0u 0u
-
     if isTurnMove hLastMove d then
         hwCount <- if quickTurn then hWheelMove else hWheelMove / 2
 
     hwCount <- hwCount + Math.Abs(d)
 
-    while hWheelMove > 0 && hwCount >= hWheelMove do
-        send()
-        hwCount <- hwCount - hWheelMove
+    if hWheelMove > 0 && hwCount >= hWheelMove then
+        let notches = hwCount / hWheelMove
+        hwCount <- hwCount - notches * hWheelMove
+        sendHWheelInputs pt (getHWheelDelta d) notches
 
     hLastMove <- if d > 0 then Plus else Minus
 
 let private sendDirectHWheel (pt:WinAPI.POINT) (d:int) =
     let delta = reverseIfH (addAccelIf d)
     if delta <> 0 then
-        sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+        sendHWheelInput pt delta
 
 let mutable private sendVWheel = sendDirectVWheel
 let mutable private sendHWheel = sendDirectHWheel
@@ -1171,6 +1261,151 @@ let private initStdMode () =
     horizontalThreshold <- Ctx.getHorizontalThreshold()
     sendWheelStdIfHorizontal <- if Ctx.isHorizontalScroll() then sendWheelStdHorizontal else sendWheelStdNone
 
+// The program of a process in a list (Ctx.ProgramList): by its path, or by its app (a packaged
+// program, or the CoreWindow of a UWP app), each looked up only if one of its kind is in the list
+let private isListedProcess (list: Ctx.ProgramList) (processId: uint32): bool =
+    let byPath () =
+        list.HasPaths &&
+        match Host.fullPathOfProcess processId with
+        | Some path -> list.ContainsPath path
+        | None -> false
+    let byApp () =
+        list.HasApps &&
+        match Host.appIdOfProcess processId with
+        | Some id -> list.ContainsApp id
+        | None -> false
+    byPath () || byApp ()
+
+// A frame of a UWP app (of ApplicationFrameHost.exe) whose app is in a list
+let private isListedFrame (list: Ctx.ProgramList) (hWnd: nativeint): bool =
+    list.HasApps &&
+    match Host.appIdOfFrame hWnd with
+    | Some id -> list.ContainsApp id
+    | None -> false
+
+// Whether a window found at a point (WindowFromPoint, 0 if none; the point of the hook: physical
+// coordinates, as WindowFromPoint takes them, W10Wheel being per-monitor DPI aware) is of a program
+// in a list (e.g. Ctx.exclusions), the one the input goes to. The program of its top-level window too, if it is another: a child window can
+// be of another process, e.g. the content of WebView2 (msedgewebview2.exe) in the window of an app.
+// A UWP app: the window found is often of ApplicationFrameHost.exe (its frame, the top-level
+// window), not of the app: the app of the frame (Host.appIdOfFrame) is looked up then. It runs in
+// the hook (e.g. at a down of a trigger only): with an empty list (e.g. no program excluded, the
+// default), nothing is looked up; with no app in it, only the paths.
+let private isListedWindow (list: Ctx.ProgramList) (hWnd: nativeint): bool =
+    if hWnd = IntPtr.Zero then
+        false
+    else
+        let pid = Host.processIdOfWindow hWnd
+        if pid <> 0u && isListedProcess list pid then
+            true
+        else
+            let root = Host.rootWindow hWnd
+            let root = if root = IntPtr.Zero then hWnd else root
+            let rootPid = if root = hWnd then pid else Host.processIdOfWindow root
+            (rootPid <> pid && rootPid <> 0u && isListedProcess list rootPid) || isListedFrame list root
+
+// The same for the window at pt, found only if the list has any. Not for a window whose scroll bar
+// is looked for then (initHScroll): found again, it could be another meanwhile (e.g. a popup).
+let private isListedWindowAt (list: Ctx.ProgramList) (pt: WinAPI.POINT): bool =
+    list.HasAny && isListedWindow list (Host.windowFromPoint pt)
+
+// The window at pt is of an excluded program (Ctx.exclusions)
+let isExcludedWindowAt (pt: WinAPI.POINT): bool =
+    isListedWindowAt Ctx.exclusions pt
+
+// For the keyboard trigger: the window under the cursor, where it scrolls
+let isExcludedWindowAtCursor (): bool =
+    if not Ctx.exclusions.HasAny then
+        false
+    else
+        match Host.getCursorPos () with
+        | Some(pt) -> isExcludedWindowAt pt
+        | None -> false
+
+// A horizontal ScrollBar control (not a size box or grip), enabled and shown, of some size (not
+// folded to none, shown still)
+let private isHScrollBar (hWnd: nativeint) =
+    let style = Host.windowStyle hWnd
+    String.Equals(Host.className hWnd, "ScrollBar", StringComparison.OrdinalIgnoreCase)
+    && style &&& (WinAPI.SBS_VERT ||| WinAPI.SBS_SIZEBOX ||| WinAPI.SBS_SIZEGRIP) = 0L
+    && style &&& WinAPI.WS_DISABLED = 0L && Host.isWindowVisible hWnd
+    && match Host.windowRect hWnd with
+       | Some(left, top, right, bottom) -> left < right && top < bottom
+       | None -> false
+
+// The scroll bar that H-Scroll Compatibility scrolls for hWnd (the window under the cursor, that it
+// would send WM_MOUSEHWHEEL to), None if none is certain: its own horizontal scroll bar
+// (WS_HSCROLL, e.g. a tree view), the window itself if it is a horizontal ScrollBar control (the
+// cursor on it), else the only horizontal ScrollBar control in its children and theirs, not out of
+// them (e.g. the file list of Explorer: DirectUIHWND > CtrlNotifySink > ScrollBar, besides a
+// vertical one). None
+// if there are more (e.g. panes, each with its scroll bar: which one is the cursor's is not looked
+// for), nor deeper (a window around panes), nor around it. Only the styles and the windows are
+// read: no message is sent (on the input thread, to a program that may not answer).
+let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
+    // Its parent gets the messages: none if it has none (e.g. destroyed: PostMessage to no window
+    // posts to the thread itself, and succeeds), or if it is a top-level window
+    let barControl (bar: nativeint) =
+        let parent = Host.parentWindow bar
+        if parent = IntPtr.Zero || Host.rootWindow bar = bar then None else Some { hWnd = parent; bar = bar }
+    // Not out of the windows it is in (ws, up to the top-level window: hidden by them, shown still
+    // to IsWindowVisible): its rectangle on the screen cut by their client areas (a child is shown
+    // only in its parent's: not in its title bar or frame), something is left (not only overlapping
+    // each, e.g. over a parent out of hWnd and hWnd, not where they overlap)
+    let isIn (ws: nativeint list) (bar: nativeint) =
+        let cut rect (w: nativeint) =
+            match rect, Host.clientRect w with
+            | Some(left, top, right, bottom), Some(wLeft, wTop, wRight, wBottom) ->
+                let left, top, right, bottom = max left wLeft, max top wTop, min right wRight, min bottom wBottom
+                if left < right && top < bottom then Some(left, top, right, bottom) else None
+            | _ -> None
+        (ws |> List.fold cut (Host.windowRect bar)).IsSome
+    // In the children of hWnd, and in theirs if they are shown (in a child hidden, none is). Hidden
+    // by the parents of hWnd too (e.g. a pane out of the client area of its parent).
+    let onlyBarIn () =
+        let children = Host.childWindows hWnd
+        let rec parentsOf (w: nativeint) =
+            let parent = Host.parentWindow w
+            // Up to a top-level window: not the desktop (its parent, of the primary screen only)
+            if parent = IntPtr.Zero || Host.rootWindow w = w then [] else parent :: parentsOf parent
+        let up = hWnd :: parentsOf hWnd
+        let barsOf (ws: nativeint list) (windows: nativeint list) =
+            windows |> List.filter (fun b -> isHScrollBar b && isIn ws b)
+        let inChildren =
+            children
+            |> List.filter Host.isWindowVisible
+            |> List.collect (fun c -> barsOf (c :: up) (Host.childWindows c))
+        match barsOf up children @ inChildren with
+        | [ bar ] -> barControl bar
+        | _ -> None
+    if hWnd = IntPtr.Zero then
+        None
+    elif Host.windowStyle hWnd &&& WinAPI.WS_HSCROLL <> 0L then
+        Some { hWnd = hWnd; bar = IntPtr.Zero }
+    elif isHScrollBar hWnd then
+        barControl hWnd
+    else
+        onlyBarIn ()
+
+// When scroll mode starts: the scroll bar of H-Scroll Compatibility at its start point if the
+// horizontal scroll is used and the window there is of a program in its list (looked up only then:
+// with an empty list, nothing), else None (WM_MOUSEHWHEEL)
+let private initHScroll () =
+    hScrollRest <- 0L
+    hScrollTarget <-
+        if Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
+            // The window found once: the one in the list is the one scrolled
+            let pt = WinAPI.POINT(fst scrollStartPoint, snd scrollStartPoint)
+            let hWnd = Host.windowFromPoint pt
+            if isListedWindow Ctx.hScrollPrograms hWnd then hScrollTargetOf hWnd else None
+        else
+            None
+    if hScrollTarget.IsSome then
+        let chars = Host.wheelScrollChars()
+        hScrollPage <- (chars = WinAPI.WHEEL_PAGESCROLL)
+        hScrollChars <- if hScrollPage then 1 else int (min chars HSCROLL_CHARS_MAX)
+        Debug.WriteLine(sprintf "initHScroll: %A, %d chars, page: %b" hScrollTarget.Value hScrollChars hScrollPage)
+
 let initScroll () =
     scrollStartPoint <- Ctx.getScrollStartPoint()
     initFuncs()
@@ -1185,67 +1420,16 @@ let initScroll () =
     else
         initStdMode()
 
+    initHScroll()
+
 let setInitScroll () =
     Ctx.setInitScroll initScroll
 
-// The program of a process excluded: by its path, or by its app (a packaged program, or the
-// CoreWindow of a UWP app), each looked up only if one of its kind is excluded
-let private isExcludedProcess (processId: uint32): bool =
-    let byPath () =
-        Ctx.hasExcludedPaths() &&
-        match Host.fullPathOfProcess processId with
-        | Some path -> Ctx.isExcludedProgram path
-        | None -> false
-    let byApp () =
-        Ctx.hasExcludedApps() &&
-        match Host.appIdOfProcess processId with
-        | Some id -> Ctx.isExcludedApp id
-        | None -> false
-    byPath () || byApp ()
-
-// A frame of a UWP app (of ApplicationFrameHost.exe) whose app is excluded
-let private isExcludedFrame (hWnd: nativeint): bool =
-    Ctx.hasExcludedApps() &&
-    match Host.appIdOfFrame hWnd with
-    | Some id -> Ctx.isExcludedApp id
-    | None -> false
-
-// Whether the window at pt (of the hook: physical coordinates, as WindowFromPoint takes them,
-// W10Wheel being per-monitor DPI aware) is of an excluded program (Ctx.isExcludedProgram, or
-// Ctx.isExcludedApp), the one the input goes to. The program of its top-level window too, if it
-// is another: a child window can be of another process, e.g. the content of WebView2
-// (msedgewebview2.exe) in the window of an app. A UWP app: the window found is often of
-// ApplicationFrameHost.exe (its frame, the top-level window), not of the app: the app of the frame
-// (Host.appIdOfFrame) is looked up then. It runs in the hook, at a down of a trigger only: with no
-// program excluded (the default), nothing is looked up; with no app excluded, only the paths.
-let isExcludedWindowAt (pt: WinAPI.POINT): bool =
-    if not (Ctx.hasExcludedPrograms()) then
-        false
-    else
-        let hWnd = Host.windowFromPoint pt
-        if hWnd = IntPtr.Zero then
-            false
-        else
-            let pid = Host.processIdOfWindow hWnd
-            if pid <> 0u && isExcludedProcess pid then
-                true
-            else
-                let root = Host.rootWindow hWnd
-                let root = if root = IntPtr.Zero then hWnd else root
-                let rootPid = if root = hWnd then pid else Host.processIdOfWindow root
-                (rootPid <> pid && rootPid <> 0u && isExcludedProcess rootPid) || isExcludedFrame root
-
-// For the keyboard trigger: the window under the cursor, where it scrolls
-let isExcludedWindowAtCursor (): bool =
-    if not (Ctx.hasExcludedPrograms()) then
-        false
-    else
-        match Host.getCursorPos () with
-        | Some(pt) -> isExcludedWindowAt pt
-        | None -> false
-
 // For the tests (W10Wheel.Tests)
 module internal ForTests =
+    // A move in scroll mode, as RawInput gives it
+    let sendWheelRaw (x: int) (y: int) = sendWheelRaw x y
+
     // The presses of a button whose up has been queued and not come back to the hook yet
     // (releasesQueued). An up the sender drops (its down not sent) stays there.
     let releasesQueued (button: int): int list =

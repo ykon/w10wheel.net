@@ -20,6 +20,14 @@ type POINT =
 
     new (_x, _y) = { x = _x; y = _y}
 
+// A rectangle of the screen (GetWindowRect): right and bottom out of it
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type RECT =
+    val mutable left: int32
+    val mutable top: int32
+    val mutable right: int32
+    val mutable bottom: int32
+
 // https://msdn.microsoft.com/library/windows/desktop/ms644970.aspx
 // http://www.pinvoke.net/default.aspx/Structures/MSLLHOOKSTRUCT.html
 [<StructLayout(LayoutKind.Sequential)>]
@@ -245,6 +253,14 @@ let SPI_SETCURSORS = 0x0057
 [<DllImport("user32.dll", SetLastError = true)>]
 extern bool SystemParametersInfo(uint32 uiAction, uint32 uiParam, nativeint pvParam, uint32 fWinIni)
 
+// SPI_GETWHEELSCROLLCHARS: the characters scrolled by a notch of the horizontal wheel (WHEEL_PAGESCROLL:
+// a page)
+let SPI_GETWHEELSCROLLCHARS = 0x006Cu
+let WHEEL_PAGESCROLL = 0xFFFFFFFFu
+
+[<DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool SystemParametersInfoUInt(uint32 uiAction, uint32 uiParam, uint32& pvParam, uint32 fWinIni)
+
 module RawInput =
     let WM_INPUT = 0x00ff
     let HWND_MESSAGE = IntPtr(-3)
@@ -349,6 +365,10 @@ extern int32 GetPackagePathByFullName(string packageFullName, uint32& pathLength
 [<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
 extern int32 GetClassName(nativeint hWnd, [<Out>]System.Text.StringBuilder lpClassName, int32 nMaxCount)
 
+// The class a window is of (e.g. ScrollBar for a superclass of it: WindowsForms10.ScrollBar...)
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern uint32 RealGetWindowClass(nativeint hwnd, [<Out>]System.Text.StringBuilder ptszClassName, uint32 cchClassNameMax)
+
 [<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
 extern nativeint FindWindowEx(nativeint hWndParent, nativeint hWndChildAfter, string lpszClass, string lpszWindow)
 
@@ -387,6 +407,45 @@ extern nativeint GetWindowLongPtr(nativeint hWnd, int32 nIndex)
 
 let WS_EX_TOOLWINDOW = 0x80L
 let WS_EX_APPWINDOW = 0x40000L
+
+// The rectangle of a window on the screen (physical coordinates, W10Wheel being per-monitor DPI aware)
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool GetWindowRect(nativeint hWnd, RECT& lpRect)
+
+// A window's rectangles on the screen (GetWindowInfo): rcClient, its client area (where its
+// children are shown), right and bottom out of it, its left the smaller for a right-to-left window
+// too (ClientToScreen gives the right edge of a mirrored window: WS_EX_LAYOUTRTL)
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type WINDOWINFO =
+    val mutable cbSize: uint32
+    val mutable rcWindow: RECT
+    val mutable rcClient: RECT
+    val mutable dwStyle: uint32
+    val mutable dwExStyle: uint32
+    val mutable dwWindowStatus: uint32
+    val mutable cxWindowBorders: uint32
+    val mutable cyWindowBorders: uint32
+    val mutable atomWindowType: uint16
+    val mutable wCreatorVersion: uint16
+
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool GetWindowInfo(nativeint hWnd, WINDOWINFO& pwi)
+// GWL_STYLE (-16): a scroll bar of the window (WS_HSCROLL: shown), disabled (WS_DISABLED); of a
+// ScrollBar control: vertical (SBS_VERT), a size box or grip (SBS_SIZEBOX, SBS_SIZEGRIP: at the
+// corner of a window, no scroll bar), else horizontal
+let WS_HSCROLL = 0x00100000L
+let WS_DISABLED = 0x08000000L
+let SBS_VERT = 0x0001L
+let SBS_SIZEBOX = 0x0008L
+let SBS_SIZEGRIP = 0x0010L
+
+// WM_HSCROLL and its requests (SB_LINELEFT, SB_LINERIGHT, SB_PAGELEFT, SB_PAGERIGHT, SB_ENDSCROLL)
+let WM_HSCROLL = 0x0114u
+let SB_LINELEFT = 0n
+let SB_LINERIGHT = 1n
+let SB_PAGELEFT = 2n
+let SB_PAGERIGHT = 3n
+let SB_ENDSCROLL = 8n
 
 // DWMWA_CLOAKED (14): not 0 if the window is cloaked (e.g. a suspended UWP app, or on another
 // virtual desktop)

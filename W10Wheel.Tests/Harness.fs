@@ -64,6 +64,127 @@ let private APP_FRAME = nativeint 3
 let private PACKAGED_WINDOW = nativeint 4
 let private APP_CORE = nativeint 5
 let private pointWindows = Dictionary<int * int, nativeint>()
+// The window at a point replaced by another once it has been looked up (replaceAfterLookup)
+let private replacedAfterLookup = Dictionary<int * int, nativeint>()
+
+// The windows of H-Scroll Compatibility, of HSCROLL_PROGRAM: a file list (as that of Explorer) with
+// a horizontal ScrollBar control in a window in it (LIST_SINK), and a vertical one; a tree view with
+// its own horizontal scroll bar (WS_HSCROLL); a window with neither
+let HSCROLL_PROGRAM = @"C:\Windows\explorer.exe"
+let LIST_VIEW = nativeint 6
+let LIST_SINK = nativeint 7
+let LIST_HBAR = nativeint 8
+let private LIST_VSINK = nativeint 9
+let private LIST_VBAR = nativeint 10
+let TREE_VIEW = nativeint 11
+let private NO_BAR_VIEW = nativeint 12
+// A window (PANES) with a content area (CONTENT) and its horizontal ScrollBar beside it
+// (CONTENT_HBAR), not in it
+let PANES = nativeint 13
+let CONTENT = nativeint 14
+let CONTENT_HBAR = nativeint 15
+// A window (SPLIT) with two horizontal ScrollBars (LEFT_HBAR, RIGHT_HBAR: of panes it draws itself)
+let SPLIT = nativeint 16
+let LEFT_HBAR = nativeint 17
+let RIGHT_HBAR = nativeint 18
+// A window (SINKS) with two horizontal ScrollBars in its children (UPPER_SINK_HBAR in UPPER_SINK,
+// LOWER_SINK_HBAR in LOWER_SINK)
+let SINKS = nativeint 19
+let UPPER_SINK = nativeint 20
+let LOWER_SINK = nativeint 21
+let UPPER_SINK_HBAR = nativeint 22
+let LOWER_SINK_HBAR = nativeint 23
+// A window (DEEP) with a horizontal ScrollBar in the child (DEEP_INNER) of its child (DEEP_OUTER):
+// deeper than its children's children
+let DEEP = nativeint 24
+let DEEP_OUTER = nativeint 25
+let DEEP_INNER = nativeint 26
+let DEEP_HBAR = nativeint 27
+// A window (GRIP_VIEW) with a size grip (GRIP: a ScrollBar of SBS_SIZEGRIP), no horizontal scroll bar
+let GRIP_VIEW = nativeint 33
+let GRIP = nativeint 34
+// A ScrollBar with no parent (ORPHAN_BAR: e.g. a top-level one, or one just destroyed)
+let ORPHAN_BAR = nativeint 35
+// A window (ZEROS_VIEW) with two ScrollBars: one of no height (ZERO_BAR, found first), and LIVE_BAR
+let ZEROS_VIEW = nativeint 39
+let ZERO_BAR = nativeint 40
+let LIVE_BAR = nativeint 41
+// A window of another program (not HSCROLL_PROGRAM) with its own horizontal scroll bar
+let OTHER_TREE = nativeint 45
+// A window (OUT_VIEW) with a horizontal ScrollBar (OUT_HBAR) in a child (OUT_SINK) out of it (hidden
+// by it, shown still to IsWindowVisible)
+let OUT_VIEW = nativeint 46
+let OUT_SINK = nativeint 47
+let OUT_HBAR = nativeint 48
+// A window (SPAN_VIEW: 2200 to 2300) with a child (SPAN_SINK: 2400 to 2500) out of it, whose
+// horizontal ScrollBar (SPAN_HBAR: 2290 to 2410) overlaps both, not where they overlap (none):
+// hidden
+let SPAN_VIEW = nativeint 49
+let SPAN_SINK = nativeint 50
+let SPAN_HBAR = nativeint 51
+// A window (TITLE_VIEW) with two horizontal ScrollBars: one in its title bar (TITLE_HBAR: out of its
+// client area, hidden), one shown (SHOWN_HBAR)
+let TITLE_VIEW = nativeint 52
+let TITLE_HBAR = nativeint 53
+let SHOWN_HBAR = nativeint 54
+// A window (CLIP_VIEW) out of the client area of its parent (CLIP_TOP) in part, with two horizontal
+// ScrollBars in it: one in that part (CLIP_HIDDEN_HBAR: hidden by CLIP_TOP), one shown
+// (CLIP_SHOWN_HBAR)
+let CLIP_TOP = nativeint 55
+let CLIP_VIEW = nativeint 56
+let CLIP_SHOWN_HBAR = nativeint 57
+let CLIP_HIDDEN_HBAR = nativeint 58
+let private hScrollWindows =
+    set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR
+          SPLIT; LEFT_HBAR; RIGHT_HBAR; SINKS; UPPER_SINK; LOWER_SINK; UPPER_SINK_HBAR; LOWER_SINK_HBAR
+          DEEP; DEEP_OUTER; DEEP_INNER; DEEP_HBAR; GRIP_VIEW; GRIP; ORPHAN_BAR; ZEROS_VIEW; ZERO_BAR; LIVE_BAR
+          OUT_VIEW; OUT_SINK; OUT_HBAR; SPAN_VIEW; SPAN_SINK; SPAN_HBAR; TITLE_VIEW; TITLE_HBAR; SHOWN_HBAR
+          CLIP_TOP; CLIP_VIEW; CLIP_SHOWN_HBAR; CLIP_HIDDEN_HBAR ]
+let private scrollBars =
+    set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; LEFT_HBAR; RIGHT_HBAR; UPPER_SINK_HBAR; LOWER_SINK_HBAR; DEEP_HBAR; GRIP
+          ORPHAN_BAR; ZERO_BAR; LIVE_BAR; OUT_HBAR; SPAN_HBAR; TITLE_HBAR; SHOWN_HBAR; CLIP_SHOWN_HBAR; CLIP_HIDDEN_HBAR ]
+let private windowStyles =
+    dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL; GRIP, WinAPI.SBS_SIZEGRIP; OTHER_TREE, WinAPI.WS_HSCROLL ]
+// In the order of the children of a window (FindWindowEx)
+let private windowParents =
+    dict [ LIST_SINK, LIST_VIEW; LIST_HBAR, LIST_SINK; LIST_VSINK, LIST_VIEW; LIST_VBAR, LIST_VSINK
+           CONTENT, PANES; CONTENT_HBAR, PANES
+           LEFT_HBAR, SPLIT; RIGHT_HBAR, SPLIT
+           UPPER_SINK, SINKS; LOWER_SINK, SINKS; UPPER_SINK_HBAR, UPPER_SINK; LOWER_SINK_HBAR, LOWER_SINK
+           DEEP_OUTER, DEEP; DEEP_INNER, DEEP_OUTER; DEEP_HBAR, DEEP_INNER
+           GRIP, GRIP_VIEW
+           ZERO_BAR, ZEROS_VIEW; LIVE_BAR, ZEROS_VIEW
+           OUT_SINK, OUT_VIEW; OUT_HBAR, OUT_SINK
+           SPAN_SINK, SPAN_VIEW; SPAN_HBAR, SPAN_SINK
+           TITLE_HBAR, TITLE_VIEW; SHOWN_HBAR, TITLE_VIEW
+           CLIP_VIEW, CLIP_TOP; CLIP_SHOWN_HBAR, CLIP_VIEW; CLIP_HIDDEN_HBAR, CLIP_VIEW ]
+// The rectangles of the windows (a scroll bar of no height: ZERO_BAR; one out of its parent:
+// OUT_HBAR)
+let private windowRects =
+    dict [ LIST_VIEW, (0, 0, 300, 200); LIST_SINK, (0, 180, 300, 200); LIST_HBAR, (0, 180, 300, 200)
+           CONTENT_HBAR, (0, 300, 300, 320)
+           SPLIT, (0, 100, 300, 320); LEFT_HBAR, (0, 300, 150, 320); RIGHT_HBAR, (150, 300, 300, 320)
+           SINKS, (0, 1500, 300, 1740); UPPER_SINK, (0, 1600, 300, 1620); LOWER_SINK, (0, 1720, 300, 1740)
+           UPPER_SINK_HBAR, (0, 1600, 300, 1620); LOWER_SINK_HBAR, (0, 1720, 300, 1740)
+           DEEP_HBAR, (0, 180, 300, 200)
+           ORPHAN_BAR, (0, 90, 300, 110)
+           ZEROS_VIEW, (0, 0, 300, 200); ZERO_BAR, (0, 200, 300, 200); LIVE_BAR, (0, 180, 300, 200)
+           OUT_VIEW, (0, 1900, 300, 2100); OUT_SINK, (0, 1900, 300, 2000); OUT_HBAR, (0, 2050, 300, 2070)
+           SPAN_VIEW, (0, 2200, 300, 2300); SPAN_SINK, (0, 2400, 300, 2500); SPAN_HBAR, (0, 2290, 300, 2410)
+           TITLE_VIEW, (0, 2600, 300, 2800); TITLE_HBAR, (0, 2605, 300, 2620); SHOWN_HBAR, (0, 2780, 300, 2800)
+           CLIP_TOP, (0, 3000, 300, 3300); CLIP_VIEW, (0, 3000, 300, 3200)
+           CLIP_SHOWN_HBAR, (0, 3080, 300, 3095); CLIP_HIDDEN_HBAR, (0, 3150, 300, 3170) ]
+// The client areas of the windows (TITLE_VIEW: under its title bar; CLIP_TOP: smaller than
+// CLIP_VIEW), as their rectangles if not given
+let private clientRects = dict [ TITLE_VIEW, (0, 2630, 300, 2800); CLIP_TOP, (0, 3000, 300, 3100) ]
+
+// The messages posted (WM_HSCROLL): the window, the request and the scroll bar
+let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
+// The messages that can still be posted (then posting fails, e.g. a queue full): all by default
+let mutable postsLeft = Int32.MaxValue
+let mutable wheelScrollChars = 3u
+// The windows destroyed (destroyWindow): no parent from then on (GetAncestor of no window)
+let private destroyedWindows = HashSet<nativeint>()
 
 // The AUMIDs looked up (of a process or a frame), and the paths of the processes, since the last
 // reset
@@ -96,10 +217,20 @@ let private installHost () =
     Host.callNextKeyboardHook <- (fun _ _ _ _ -> PASSED)
     Host.getCursorPos <- (fun () -> Some(cursor))
     Host.windowFromPoint <- (fun pt ->
-        match pointWindows.TryGetValue((pt.x, pt.y)) with
-        | true, hWnd -> hWnd
-        | _ -> if excludedPoints.Contains((pt.x, pt.y)) then EXCLUDED_WINDOW else OTHER_WINDOW)
-    Host.rootWindow <- (fun hWnd -> if hWnd = APP_CORE then APP_FRAME else hWnd)
+        let found =
+            match pointWindows.TryGetValue((pt.x, pt.y)) with
+            | true, hWnd -> hWnd
+            | _ -> if excludedPoints.Contains((pt.x, pt.y)) then EXCLUDED_WINDOW else OTHER_WINDOW
+        // Another window there from now on (replaceAfterLookup)
+        match replacedAfterLookup.TryGetValue((pt.x, pt.y)) with
+        | true, hWnd ->
+            replacedAfterLookup.Remove((pt.x, pt.y)) |> ignore
+            pointWindows.[(pt.x, pt.y)] <- hWnd
+        | _ -> ()
+        found)
+    Host.rootWindow <- (fun hWnd ->
+        let rec root w = match windowParents.TryGetValue w with | true, p -> root p | _ -> w
+        if hWnd = APP_CORE then APP_FRAME else root hWnd)
     Host.processIdOfWindow <- (fun hWnd -> uint32 hWnd)
     Host.fullPathOfProcess <- (fun pid ->
         pathLookups <- pathLookups + 1
@@ -108,6 +239,7 @@ let private installHost () =
              elif hWnd = APP_FRAME then FRAME_HOST
              elif hWnd = PACKAGED_WINDOW then @"C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe"
              elif hWnd = APP_CORE then @"C:\Program Files\WindowsApps\Microsoft.WindowsCalculator_11.2607.0.0_x64__8wekyb3d8bbwe\CalculatorApp.exe"
+             elif hScrollWindows.Contains hWnd then HSCROLL_PROGRAM
              else OTHER_PROGRAM))
     Host.appIdOfProcess <- (fun pid ->
         appIdLookups <- appIdLookups + 1
@@ -117,6 +249,28 @@ let private installHost () =
         appIdLookups <- appIdLookups + 1
         if hWnd = APP_FRAME then Some(UWP_APP) else None)
     Host.isAdmin <- (fun () -> true)
+    Host.windowStyle <- (fun hWnd -> match windowStyles.TryGetValue hWnd with | true, s -> s | _ -> 0L)
+    Host.isWindowVisible <- (fun _ -> true)
+    Host.className <- (fun hWnd -> if scrollBars.Contains hWnd then "ScrollBar" else "")
+    Host.windowRect <- (fun hWnd -> match windowRects.TryGetValue hWnd with | true, r -> Some r | _ -> None)
+    Host.clientRect <- (fun hWnd ->
+        match clientRects.TryGetValue hWnd with
+        | true, r -> Some r
+        | _ -> Host.windowRect hWnd)
+    Host.parentWindow <- (fun hWnd ->
+        match windowParents.TryGetValue hWnd with
+        | true, p when not (destroyedWindows.Contains hWnd) -> p
+        | _ -> IntPtr.Zero)
+    Host.childWindows <- (fun hWnd ->
+        windowParents |> Seq.filter (fun kv -> kv.Value = hWnd) |> Seq.map (fun kv -> kv.Key) |> List.ofSeq)
+    Host.postMessage <- (fun hWnd msg wParam lParam ->
+        if postsLeft <= 0 || msg <> WinAPI.WM_HSCROLL then
+            false
+        else
+            postsLeft <- postsLeft - 1
+            posted.Enqueue((hWnd, wParam, lParam))
+            true)
+    Host.wheelScrollChars <- (fun () -> wheelScrollChars)
 
 let private deleteFolder (dir: string) =
     try
@@ -157,6 +311,26 @@ let exclude () = Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
 let addAppFramePoint (x: int) (y: int) = pointWindows.[(x, y)] <- APP_FRAME
 let addAppCorePoint (x: int) (y: int) = pointWindows.[(x, y)] <- APP_CORE
 let addPackagedPoint (x: int) (y: int) = pointWindows.[(x, y)] <- PACKAGED_WINDOW
+
+// A point in a window of H-Scroll Compatibility (e.g. LIST_VIEW, TREE_VIEW), or in one of its
+// program with no scroll bar
+let addHScrollPoint (x: int) (y: int) (hWnd: nativeint) = pointWindows.[(x, y)] <- hWnd
+let addNoBarPoint (x: int) (y: int) = pointWindows.[(x, y)] <- NO_BAR_VIEW
+
+// The window at a point replaced by hWnd once it has been looked up (e.g. a popup shown there
+// meanwhile)
+let replaceAfterLookup (x: int) (y: int) (hWnd: nativeint) = replacedAfterLookup.[(x, y)] <- hWnd
+
+// A window destroyed (e.g. a scroll bar made again)
+let destroyWindow (hWnd: nativeint) = destroyedWindows.Add hWnd |> ignore
+
+// The messages posted since the last call
+let takePosted (): (nativeint * nativeint * nativeint) list =
+    let res = List<nativeint * nativeint * nativeint>()
+    let mutable m = Unchecked.defaultof<nativeint * nativeint * nativeint>
+    while posted.TryDequeue(&m) do
+        res.Add m
+    List.ofSeq res
 
 // The inputs sent since the last call, waiting up to timeoutMs for count of them (the sender
 // thread sends them)
@@ -209,15 +383,25 @@ let reset (trigger: string) (targetVK: string) =
     lock keysDown (fun () -> keysDown.Clear())
     excludedPoints.Clear()
     pointWindows.Clear()
+    replacedAfterLookup.Clear()
+    destroyedWindows.Clear()
     appIdLookups <- 0
     pathLookups <- 0
     cursor <- WinAPI.POINT(500, 400)
     rawInputFails <- false
     Ctx.setExcludedPrograms [||]
+    Ctx.setHScrollPrograms [||]
+    posted.Clear()
+    postsLeft <- Int32.MaxValue
+    wheelScrollChars <- 3u
     Ctx.ForTests.setSendMiddleClick false
     Ctx.ForTests.setDraggedLock false
     Ctx.ForTests.setNumber DataID.scrollLocktime 200
     Ctx.ForTests.setNumber DataID.pollTimeout 200
+    Ctx.ForTests.setNumber DataID.horizontalThreshold 75
+    Ctx.ForTests.setBoolean DataID.realWheelMode false
+    Ctx.ForTests.setNumber DataID.wheelDelta 120
+    Ctx.ForTests.setNumber DataID.hWheelMove 60
     Ctx.ForTests.setTrigger trigger
     Ctx.ForTests.setTargetVKCode targetVK
     // Nothing kept of the trigger before (changeTrigger), nor of the presses

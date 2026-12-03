@@ -69,8 +69,8 @@ let ``the entries of the apps are kept as written, once, beside the paths`` () =
     Ctx.setExcludedPrograms [| " AUMID: " + UWP_APP + " "; EXCLUDED_PROGRAM; app.ToUpperInvariant(); "aumid:" |]
     // "aumid:" alone has no AUMID: kept as a path (never matched), as an older version keeps it
     Assert.Equal<string[]>([| app; EXCLUDED_PROGRAM; "aumid:" |], Ctx.getExcludedPrograms ())
-    Assert.True(Ctx.isExcludedApp (UWP_APP.ToLowerInvariant()))
-    Assert.False(Ctx.isExcludedProgram app)
+    Assert.True(Ctx.exclusions.ContainsApp (UWP_APP.ToLowerInvariant()))
+    Assert.False(Ctx.exclusions.ContainsPath app)
 
 [<Fact>]
 let ``an entry is an app's only with its prefix`` () =

@@ -190,28 +190,27 @@ type private Pause() =
     static member toggleMode () =
         Pause.Mode <- not mode
 
-// The programs in whose windows the triggers do nothing (in a file of their own, see
-// loadExclusions): their entries (Apps: the full paths of their .exe, and the apps by their
-// AUMID) in the order they were added (as the settings dialog shows them), and the paths and the
-// AUMIDs looked up without case (as the file system and Windows compare them). All replaced as a
-// whole, never changed: the hooks read the lookups as they are when they read them.
-type private ExclusionLookup = { paths: HashSet<string>; apps: HashSet<string> }
+// A list of programs (e.g. those in whose windows the triggers do nothing), each in a file of its
+// own (see ProgramListFile): their entries (Apps: the full paths of their .exe, and the apps by
+// their AUMID) in the order they were added (as the settings dialog shows them), and the paths and
+// the AUMIDs looked up without case (as the file system and Windows compare them). All replaced as
+// a whole, never changed: the hooks read the lookups as they are when they read them.
+type private ProgramLookup = { paths: HashSet<string>; apps: HashSet<string> }
 
-type private Exclusion() =
-    [<VolatileField>] static let mutable programs: string[] = [||]
-    [<VolatileField>] static let mutable lookup: ExclusionLookup =
-                          { paths = HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                            apps = HashSet<string>(StringComparer.OrdinalIgnoreCase) }
-
-    static member Programs = programs
-    static member Lookup = lookup
+type ProgramList(name: string) =
+    [<VolatileField>]
+    let mutable programs: string[] = [||]
+    [<VolatileField>]
+    let mutable lookup: ProgramLookup =
+        { paths = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+          apps = HashSet<string>(StringComparer.OrdinalIgnoreCase) }
 
     // A full path is written as Windows gives the path of a process (e.g. "/" as "\", "..", the
     // spaces at its ends): a relative one (e.g. written in the file by hand) is kept as it is, it
     // would be taken from the current folder. The empty ones and those already in are dropped. The
     // quotes around a path are dropped (e.g. pasted from Copy as path of Explorer): no path can
     // have one. An app's entry is kept as Apps writes it.
-    static member SetPrograms (entries: string[]) =
+    let setPrograms (entries: string[]) =
         let normalize (entry: string) =
             let p = entry.Trim().Trim('"').Trim()
             match Apps.normalizeAppEntry p with
@@ -228,25 +227,38 @@ type private Exclusion() =
         programs <- es
         lookup <- { paths = paths; apps = apps }
 
-let getExcludedPrograms () = Exclusion.Programs
+    member _.Programs = programs
 
-// On the input thread, which looks them up (InputThread)
-let setExcludedPrograms (entries: string[]) =
-    Debug.WriteLine(sprintf "setExcludedPrograms: %A" entries)
-    InputThread.invoke (fun () -> Exclusion.SetPrograms entries)
+    // On the input thread, which looks them up (InputThread)
+    member _.SetPrograms (entries: string[]) =
+        Debug.WriteLine(sprintf "set %s: %A" name entries)
+        InputThread.invoke (fun () -> setPrograms entries)
 
-// No program excluded (the default): nothing is looked up, the triggers work as before
-let hasExcludedPrograms () = let l = Exclusion.Lookup in l.paths.Count > 0 || l.apps.Count > 0
+    // None (e.g. no program excluded, the default): nothing is looked up
+    member _.HasAny = let l = lookup in l.paths.Count > 0 || l.apps.Count > 0
 
-// No path excluded (only apps): the paths of the windows are not looked up
-let hasExcludedPaths () = Exclusion.Lookup.paths.Count > 0
+    // No path (only apps): the paths of the windows are not looked up
+    member _.HasPaths = lookup.paths.Count > 0
 
-let isExcludedProgram (path: string) = Exclusion.Lookup.paths.Contains path
+    member _.ContainsPath (path: string) = lookup.paths.Contains path
 
-// No app excluded: the AUMIDs of the windows are not looked up (only the paths)
-let hasExcludedApps () = Exclusion.Lookup.apps.Count > 0
+    // No app: the AUMIDs of the windows are not looked up (only the paths)
+    member _.HasApps = lookup.apps.Count > 0
 
-let isExcludedApp (appId: string) = Exclusion.Lookup.apps.Contains appId
+    member _.ContainsApp (appId: string) = lookup.apps.Contains appId
+
+// The programs in whose windows the triggers do nothing
+let exclusions = ProgramList("exclusions")
+
+let getExcludedPrograms () = exclusions.Programs
+let setExcludedPrograms (entries: string[]) = exclusions.SetPrograms entries
+
+// The programs sent the horizontal scroll as WM_HSCROLL (H-Scroll Compatibility), which ignore
+// WM_MOUSEHWHEEL (e.g. Explorer): see Windows.initHScroll
+let hScrollPrograms = ProgramList("hscroll")
+
+let getHScrollPrograms () = hScrollPrograms.Programs
+let setHScrollPrograms (entries: string[]) = hScrollPrograms.SetPrograms entries
 
 // MouseWorks by Kensington (DefaultAccelThreshold, M5, M6, M7, M8, M9)
 // http://www.nanayojapan.co.jp/support/help/tmh00017.htm
@@ -1517,101 +1529,141 @@ let private saveDefaults () =
         setSettings defaultProp
         defaultSaved <- true
 
-// The excluded programs, in a file of their own (Properties.getExclusionsPath), as they were read
-// from it, or last stored: written when they differ (storeExclusions). If the file could not be
-// read (not loaded, e.g. locked by another program): none (kept at a Reload, see loadExclusions),
-// and their changes are not stored (they would replace the file), which the settings dialog tells.
-let private exclusionsFile = { loaded = false; loadError = None; storeError = None }
-let mutable private storedExclusions: string[] = [||]
-// Set by Reset to defaults: the file is written (deleted) even if the list is as it was read, as the
-// properties file is: it may have been edited or made outside W10Wheel since. Reset when it has
-// been, or when other properties are loaded.
-let mutable private exclusionsRewrite = false
-
-// The properties whose excluded programs run (loadExclusions), None before the first load
-let mutable private exclusionsName: string option = None
-
 // Set by EventWaiter (setOfferEW): an LR trigger wait for a down at a point excluded now ends, its
 // down resent (EventWaiter.endIfExcluded)
 let mutable private endWaitIfExcluded: unit -> unit = ignore
 let setEndWaitIfExcluded f = endWaitIfExcluded <- f
 
+// A list of programs of the properties (ProgramList), in a file of its own (Properties.getListPath
+// with ext), as it was read from it, or last stored: written when they differ (storeList). Its file
+// not found: the defaults. If the file could not be read (not loaded, e.g. locked by another
+// program): none (kept at a Reload, see loadList), and its changes are not stored (they would
+// replace the file), which the settings dialog tells (notRead, notSaved).
+type private ProgramListFile =
+    { list: ProgramList
+      ext: string
+      defaults: string[]
+      // Run on the input thread with the list set by a load, in the same step
+      onLoad: unit -> unit
+      notRead: string
+      notSaved: string
+      file: FileState
+      mutable stored: string[]
+      // Set by Reset to defaults: the file is written (deleted) even if the list is as it was read,
+      // as the properties file is: it may have been edited or made outside W10Wheel since. Reset
+      // when it has been, or when other properties are loaded.
+      mutable rewrite: bool
+      // The properties whose list runs (loadList), None before the first load
+      mutable name: string option }
+
+    member self.Path (name: string) = Properties.getListPath self.ext name
+
+    // Its changes are not stored yet (or could not be)
+    member self.Unstored = self.rewrite || self.list.Programs <> self.stored
+
+let private newListFile list ext defaults onLoad notRead notSaved =
+    { list = list; ext = ext; defaults = defaults; onLoad = onLoad; notRead = notRead; notSaved = notSaved
+      file = { loaded = false; loadError = None; storeError = None }
+      stored = [||]; rewrite = false; name = None }
+
+// The excluded programs: none by default. Set by a load with the LR trigger wait ended where
+// excluded now and scroll mode left, as one step on the input thread. applyProperties has left
+// scroll mode, but a trigger pressed since (the input thread runs between the steps of a load) was
+// handled with the list running then: its scroll would go on, and its wait start one, in a program
+// excluded now.
+let private exclusionsFile =
+    newListFile exclusions Properties.EXCLUSIONS_EXT [||]
+                (fun () -> endWaitIfExcluded (); exitScrollMode ())
+                "The exclusions file could not be read: changes are not saved"
+                "The changes could not be saved to the exclusions file"
+
+// The programs sent the horizontal scroll as WM_HSCROLL: Explorer by default (its file not found).
+// An empty list is written (an empty file), not deleted: Explorer removed stays removed. Set as it
+// is: the window scrolled is found when scroll mode starts (Windows.initHScroll).
+let private hScrollFile =
+    newListFile hScrollPrograms Properties.HSCROLL_EXT
+                [| Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe") |]
+                ignore
+                "The H-Scroll Compatibility file could not be read: changes are not saved"
+                "The changes could not be saved to the H-Scroll Compatibility file"
+
+// The lists of the properties, in this order (e.g. the lists written by addProperties)
+let private programListFiles = [ exclusionsFile; hScrollFile ]
+
 // With the properties of name (applyLoaded: they are loaded). If the file cannot be read (e.g.
 // being written by an editor, or scanned), at a Reload (the same properties): the list running is
-// kept, as Reload keeps the settings when the properties file cannot be read (they were excluded
-// until then), and its changes are not stored until the file is read again (as stored: the same).
-// Else none (startup, a switch: those running are of other properties).
+// kept, as Reload keeps the settings when the properties file cannot be read (they were in the
+// list until then), and its changes are not stored until the file is read again (as stored: the
+// same). Else none (startup, a switch: those running are of other properties).
 // written: the list just written in the file (addProperties), taken as it is, not read again.
-let private loadExclusions (name: string) (written: string[] option) =
+let private loadList (f: ProgramListFile) (name: string) (written: string[] option) =
     // Read first, here (the UI thread): the input thread goes on meanwhile, with the list running
     let read =
         try
             Ok(match written with
                | Some ps -> ps
-               | None -> Properties.readExclusions (Properties.getExclusionsPath name))
+               | None -> Properties.readList (f.Path name) f.defaults)
         with e ->
             Error e
-    // The list set, the LR trigger wait ended where excluded now and scroll mode left, as one step on
-    // the input thread. applyProperties has left scroll mode, but a trigger pressed since (the input
-    // thread runs between the steps of a load) was handled with the list running then: its scroll
-    // would go on, and its wait start one, in a program excluded now.
     let apply (paths: string[]) =
         InputThread.invoke (fun () ->
-            setExcludedPrograms paths
-            endWaitIfExcluded ()
-            exitScrollMode ())
+            f.list.SetPrograms paths
+            f.onLoad ())
     match read with
     | Ok paths ->
-        exclusionsFile.storeError <- None
-        exclusionsRewrite <- false
+        f.file.storeError <- None
+        f.rewrite <- false
         apply paths
-        exclusionsFile.loaded <- true
-        exclusionsFile.loadError <- None
-        // As they run (setExcludedPrograms drops the duplicates): not written again until changed
-        storedExclusions <- getExcludedPrograms()
+        f.file.loaded <- true
+        f.file.loadError <- None
+        // As they run (SetPrograms drops the duplicates): not written again until changed
+        f.stored <- f.list.Programs
     | Error e ->
-        Debug.WriteLine("loadExclusions: " + e.Message)
-        exclusionsFile.loaded <- false
-        exclusionsFile.loadError <- Some e
-        if exclusionsName <> Some name then
-            exclusionsFile.storeError <- None
-            exclusionsRewrite <- false
+        Debug.WriteLine(sprintf "loadList (%s): %s" f.ext e.Message)
+        f.file.loaded <- false
+        f.file.loadError <- Some e
+        if f.name <> Some name then
+            f.file.storeError <- None
+            f.rewrite <- false
             apply [||]
-            storedExclusions <- [||]
-    exclusionsName <- Some name
-
-// The changes of the excluded programs are not stored yet (or could not be)
-let private exclusionsUnstored () =
-    exclusionsRewrite || getExcludedPrograms() <> storedExclusions
+            f.stored <- [||]
+    f.name <- Some name
 
 // With the settings (storeProperties), for the properties of name: only if they have been loaded and
-// have changed. The whole file written, or deleted if there is none.
-let private storeExclusions (name: string) =
-    let current = getExcludedPrograms()
-    if exclusionsFile.loaded && exclusionsUnstored () then
+// have changed. The whole file written, or deleted if the list is the defaults.
+let private storeList (f: ProgramListFile) (name: string) =
+    let current = f.list.Programs
+    if f.file.loaded && f.Unstored then
         try
-            Properties.writeExclusions (Properties.getExclusionsPath name) current
-            storedExclusions <- current
-            exclusionsRewrite <- false
-            exclusionsFile.storeError <- None
+            Properties.writeList (f.Path name) f.defaults current
+            f.stored <- current
+            f.rewrite <- false
+            f.file.storeError <- None
         with
             | e ->
-                exclusionsFile.storeError <- Some e
-                Debug.WriteLine("storeExclusions: " + (e.ToString()))
-    elif exclusionsFile.loaded then
+                f.file.storeError <- Some e
+                Debug.WriteLine(sprintf "storeList (%s): %s" f.ext (e.ToString()))
+    elif f.file.loaded then
         // As stored (e.g. a change that could not be stored, undone): nothing is left not stored
-        exclusionsFile.storeError <- None
+        f.file.storeError <- None
+
+// The changes of a list are not stored yet (or could not be)
+let private listsUnstored () =
+    programListFiles |> List.exists (fun f -> f.Unstored)
 
 // The settings of prop applied, and loaded: stored from now on (those changed since, see
-// storeProperties), the errors cleared. The excluded programs of the properties read too.
-let private applyLoaded (writtenExclusions: string[] option) =
+// storeProperties), the errors cleared. The lists of programs of the properties read too
+// (writtenLists: those just written, in the order of programListFiles).
+let private applyLoaded (writtenLists: string[] list option) =
     propertiesFile.loaded <- true
     propertiesFile.loadError <- None
     propertiesFile.storeError <- None
     Debug.WriteLine("Start load")
     applyProperties ()
     storedSettings <- currentSettings ()
-    loadExclusions (getSelectedProperties()) writtenExclusions
+    let name = getSelectedProperties()
+    programListFiles |> List.iteri (fun i f ->
+        loadList f name (writtenLists |> Option.map (fun ls -> List.item i ls)))
 
 // At startup (and before, Program.checkDoubleLaunch): the file of the selected properties read in
 // prop (update false: not again if loadPropertiesFileOnly has read it) and applied. Not loaded if
@@ -1649,13 +1701,13 @@ let private readProperties (path: string) (missingIsDefault: bool): Result<Prope
 
 // The properties of name selected and loaded from what has been read of them (p): in prop (the
 // keys of the previous file not kept, they would be stored in this file), applied
-let private loadReadWith (name: string) (p: Properties.Properties) (writtenExclusions: string[] option) =
+let private loadReadWith (name: string) (p: Properties.Properties) (writtenLists: string[] list option) =
     Debug.WriteLine("loadRead: " + name)
     saveDefaults ()
     setSelectedProperties name
     prop.CopyFrom(p)
     try
-        applyLoaded writtenExclusions
+        applyLoaded writtenLists
     with
         | e -> Debug.WriteLine("load: " + (e.ToString()))
     refreshSettingsDialog()
@@ -1691,8 +1743,8 @@ let private changedSettings (current: Properties.Properties) =
 // come back under the old name, without the comments and the custom table): if settings have
 // changed, they are not stored, which is told (switching and restarting as administrator ask). Not
 // stored if the properties could not be loaded (the settings would be those of other properties, or
-// defaults). The excluded programs are stored too, in their file (storeExclusions), whether the
-// settings could be written or not; not for other properties whose file is not found (their list
+// defaults). The lists of programs are stored too, in their files (storeList), whether the
+// settings could be written or not; not for other properties whose file is not found (their lists
 // would remain without them).
 let storeProperties () =
     try
@@ -1704,12 +1756,13 @@ let storeProperties () =
             let current = currentSettings ()
             let exists = File.Exists(path)
             if exists || name = Properties.DEFAULT_DEF then
-                storeExclusions name
+                for f in programListFiles do storeList f name
             if not exists && name <> Properties.DEFAULT_DEF then
                 let notFound () = FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path)
-                // The excluded programs changed are not stored either (not for these properties):
-                // told as their error, also if only they have changed (none if they are as stored)
-                exclusionsFile.storeError <- if exclusionsUnstored () then Some(notFound ()) else None
+                // The lists changed are not stored either (not for these properties): told as their
+                // error, also if only they have changed (none if they are as stored)
+                for f in programListFiles do
+                    f.file.storeError <- if f.Unstored then Some(notFound ()) else None
                 if not (changedSettings current).IsEmpty then
                     raise (notFound ())
                 Debug.WriteLine("Properties file not found, not changed")
@@ -1813,16 +1866,18 @@ let private addProperties (owner: IWin32Window) =
                     with
                         | Properties.FileExists _ ->
                             raise (IOException(sprintf "%s: %s" (convLang "Properties of this name already exist") name))
-                let exclusions = getExcludedPrograms()
+                let lists = programListFiles |> List.map (fun f -> f.list.Programs)
                 try
-                    // The excluded programs running too (none: the file of earlier properties of
-                    // this name, deleted outside W10Wheel, is deleted)
-                    Properties.writeExclusions (Properties.getExclusionsPath name) exclusions
+                    // The lists of programs running too (the defaults: the file of earlier
+                    // properties of this name, deleted outside W10Wheel, is deleted)
+                    List.iter2 (fun (f: ProgramListFile) l -> Properties.writeList (f.Path name) f.defaults l)
+                               programListFiles lists
                 with
                     | _ ->
-                        // Not left half made (e.g. their excluded programs could not be written):
-                        // the properties file made by this Add is deleted (that file, held since:
-                        // nothing else can be at its path), they can be added again
+                        // Not left half made (e.g. a list could not be written): the properties
+                        // file made by this Add is deleted (that file, held since: nothing else can
+                        // be at its path), they can be added again. A list written is left: it is
+                        // replaced if properties of this name are added again.
                         newFile.Discard()
                         reraise ()
                 newFile.Dispose()
@@ -1830,7 +1885,7 @@ let private addProperties (owner: IWin32Window) =
                 // program could have them open meanwhile, e.g. scanning the exclusions file)
                 let p = Properties.Properties()
                 p.LoadLines(lines)
-                loadReadWith name p (Some exclusions)
+                loadReadWith name p (Some lists)
             else
                 Dialog.errorMessage (sprintf "%s: %s" (convLang "Invalid Name") name) (convLang "Name Error")
         )
@@ -1853,29 +1908,39 @@ let private confirm (owner: IWin32Window) (heading: string) (text: string) (acti
 let private shownPropertiesName name =
     if name = DEFAULT_DEF then convLang name else name
 
+// The files of the lists of programs, whose errors are told: those whose changes are left first
+// (not one only not read, unchanged), each in its order
+let private listFilesUnstoredFirst () =
+    programListFiles |> List.sortBy (fun f -> not f.Unstored)
+
 // Why the changes left are not stored: of the settings first if some are left (settingsUnstored),
-// else of the excluded programs (an error of the properties file may be older, e.g. a Reload that
+// else of the lists of programs (an error of the properties file may be older, e.g. a Reload that
 // failed). The store's error of a file, else its load's.
 let private unstoredReason (settingsUnstored: bool): exn option =
     let ofSettings = propertiesFile.UnstoredReason
-    let ofExclusions = exclusionsFile.UnstoredReason
-    if settingsUnstored then ofSettings |> Option.orElse ofExclusions else ofExclusions |> Option.orElse ofSettings
+    let ofLists = listFilesUnstoredFirst () |> List.tryPick (fun f -> f.file.UnstoredReason)
+    if settingsUnstored then ofSettings |> Option.orElse ofLists else ofLists |> Option.orElse ofSettings
+
+// The warning of a list of programs: its file could not be read, or written
+let private listStatus (f: ProgramListFile): string option =
+    if not f.file.loaded then Some f.notRead
+    elif f.file.storeError.IsSome then Some f.notSaved
+    else None
 
 // What the settings dialog tells (a warning, in English) instead of the hint that the changes are
 // stored: the properties could not be read (Reload again), or written (e.g. a read-only file: tried
 // again at the next change). None if all is stored.
 let private storeStatus (): string option =
+    let ofLists = listFilesUnstoredFirst () |> List.tryPick listStatus
     if not propertiesFile.loaded then
         Some "The properties file could not be read: changes are not saved"
     // Before a Reload that failed: the changes made after it are not stored
     elif propertiesFile.storeError.IsSome then
         Some "The changes could not be saved to the properties file"
-    // The file of the excluded programs: also seen from the other pages (e.g. Reset to defaults).
+    // The files of the lists of programs: also seen from the other pages (e.g. Reset to defaults).
     // Before a Reload that failed too: their changes are not stored.
-    elif not exclusionsFile.loaded then
-        Some "The exclusions file could not be read: changes are not saved"
-    elif exclusionsFile.storeError.IsSome then
-        Some "The changes could not be saved to the exclusions file"
+    elif ofLists.IsSome then
+        ofLists
     elif propertiesFile.loadError.IsSome then
         // Reload: the settings are those before, still stored
         Some "The properties file could not be read"
@@ -1888,7 +1953,7 @@ let private storeStatus (): string option =
 // of the action; modal to owner (the settings dialog).
 let private confirmUnstoredLoss (owner: IWin32Window) (lossText: string) (actionText: string) =
     let settingsUnstored = not (changedSettings (currentSettings ())).IsEmpty
-    if not settingsUnstored && not (exclusionsUnstored ()) then
+    if not settingsUnstored && not (listsUnstored ()) then
         true
     else
         let why = unstoredReason settingsUnstored |> Option.map (fun e -> e.Message + "\n")
@@ -1949,56 +2014,61 @@ let private deleteProperties (owner: IWin32Window) =
             | Error e -> showError owner (convLang "The properties file could not be read") e
             | Ok p ->
                 Properties.delete name
-                // Not an error if it cannot be: a list left without its properties is replaced if
+                // Not an error if one cannot be: a list left without its properties is replaced if
                 // properties of this name are added again (addProperties)
-                try File.Delete(Properties.getExclusionsPath name) with e -> Debug.WriteLine("delete exclusions: " + e.Message)
+                for f in programListFiles do
+                    try File.Delete(f.Path name) with e -> Debug.WriteLine(sprintf "delete %s: %s" f.ext e.Message)
                 loadRead DEFAULT_DEF p
     with
         | e -> Dialog.errorMessageE e
 
 // The settings of the selected properties back to their default values (defaultProp), except the
 // language: written into prop (the keys that are not settings stay, e.g. the custom accel table),
-// applied as a load does, and stored. No program is excluded any more.
+// applied as a load does, and stored. The lists of programs back to their defaults too.
+let private resetToDefaults () =
+    // prop has the values of the last load (storeProperties writes a copy of the file): the
+    // current settings first, or the language changed since would be set back
+    setSettings prop
+    let keys =
+        [DataID.firstTrigger; DataID.accelMultiplier; DataID.processPriority;
+         DataID.targetVKCode; DataID.vhAdjusterMethod]
+        @ List.ofArray BooleanNames @ List.ofArray NumberNames
+    keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
+
+    try
+        applyProperties ()
+    with
+        | e -> Debug.WriteLine("reset: " + (e.ToString()))
+    // All the settings written (not only those changed in W10Wheel: one edited in the file and
+    // not reloaded would stay), the other lines of the file kept
+    // The lists of programs back to their defaults (no program excluded): their files deleted,
+    // also if a list was as its defaults (the file may have been made since it was read)
+    for f in programListFiles do
+        f.list.SetPrograms f.defaults
+        f.rewrite <- true
+    storedSettings <- Properties.Properties()
+    storeProperties()
+    refreshSettingsDialog()
+
 let private resetSettings (owner: IWin32Window) =
     let text = sprintf "%s\n%s: %s" (convLang "The language is kept.") (convLang "Properties")
                                     (shownPropertiesName (getSelectedProperties()))
     if confirm owner (convLang "Reset all the settings to their defaults?") text (convLang "Reset to defaults") then
-        // prop has the values of the last load (storeProperties writes a copy of the file): the
-        // current settings first, or the language changed since would be set back
-        setSettings prop
-        let keys =
-            [DataID.firstTrigger; DataID.accelMultiplier; DataID.processPriority;
-             DataID.targetVKCode; DataID.vhAdjusterMethod]
-            @ List.ofArray BooleanNames @ List.ofArray NumberNames
-        keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
+        resetToDefaults ()
 
-        try
-            applyProperties ()
-        with
-            | e -> Debug.WriteLine("reset: " + (e.ToString()))
-        // All the settings written (not only those changed in W10Wheel: one edited in the file and
-        // not reloaded would stay), the other lines of the file kept
-        // No program excluded, the default: their file deleted, also if the list was empty (the
-        // file may have been made since it was read)
-        setExcludedPrograms [||]
-        exclusionsRewrite <- true
-        storedSettings <- Properties.Properties()
-        storeProperties()
-        refreshSettingsDialog()
-
-// The programs to exclude chosen in a file dialog modal to owner (the settings
+// The programs to add to a list chosen in a file dialog titled title, modal to owner (the settings
 // dialog): their paths, none if canceled. A shortcut is taken for its target (DereferenceLinks).
-let private askExcludedPrograms (owner: IWin32Window) (): string[] =
-    use d = new OpenFileDialog(Title = convLang "Select programs to exclude",
+let private askPrograms (title: string) (owner: IWin32Window) (): string[] =
+    use d = new OpenFileDialog(Title = convLang title,
                                Filter = sprintf "%s (*.exe)|*.exe" (convLang "Programs"),
                                Multiselect = true, DereferenceLinks = true, CheckFileExists = true)
     if d.ShowDialog(owner) = DialogResult.OK then d.FileNames else [||]
 
-// The programs to exclude chosen among the open windows (Apps.openWindows), in a dialog modal to
-// owner (the settings dialog): their entries, an app (UWP, or a packaged program) by its AUMID,
-// none if canceled
-let private askExcludedWindows (owner: IWin32Window) (): string[] =
-    SettingsForm.askWindows owner convLang (convLang "Select windows to exclude") Apps.openWindows
+// The programs to add to a list chosen among the open windows (Apps.openWindows), in a dialog
+// titled title, modal to owner (the settings dialog): their entries, an app (UWP, or a packaged
+// program) by its AUMID, none if canceled
+let private askWindows (title: string) (owner: IWin32Window) (): string[] =
+    SettingsForm.askWindows owner convLang (convLang title) Apps.openWindows
 
 // From the settings dialog (owner). The settings of the selected properties are stored first: if
 // some could not be (e.g. a read-only file, or properties not loaded: then none), switching loses
@@ -2247,13 +2317,25 @@ let private createSettingsDialog () =
         "A move above this switches the direction (Switching)"
     vhAdjuster.AddNote "Used when Horizontal Scroll is enabled"
 
-    let excluded = dialog.AddPage "Excluded Programs"
-    excluded.AddList(getExcludedPrograms, setExcludedPrograms,
-                     [ "Add from Window...", askExcludedWindows dialog.Owner
-                       "Browse...", askExcludedPrograms dialog.Owner ],
-                     "Remove", Apps.describeEntry,
-                     tip = "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)")
-    excluded.AddNote "Scrolling is disabled in these programs"
+    // A page of a list of programs, the same for each list with its texts: a heading (what the list
+    // is for, to tell the pages apart at a glance), the list with Add from Window and Browse (their
+    // dialogs titled windowsTitle and programsTitle) and Remove, tip on the heading and the list
+    let addProgramListPage (title: string) (heading: string) (list: ProgramList) (windowsTitle: string)
+                           (programsTitle: string) (tip: string) =
+        let page = dialog.AddPage title
+        page.AddHeading(heading, tip = tip)
+        page.AddList((fun () -> list.Programs), list.SetPrograms,
+                     [ "Add from Window...", askWindows windowsTitle dialog.Owner
+                       "Browse...", askPrograms programsTitle dialog.Owner ],
+                     "Remove", Apps.describeEntry, tip = tip)
+
+    addProgramListPage "Excluded Programs" "Scrolling Disabled" exclusions
+        "Select windows to exclude" "Select programs to exclude"
+        "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
+
+    addProgramListPage "H-Scroll Compatibility" "Horizontal Scroll by Scroll Bar" hScrollPrograms
+        "Select windows for H-Scroll Compatibility" "Select programs for H-Scroll Compatibility"
+        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)\nJudged by the window under the cursor when scrolling starts\nUsed when Horizontal Scroll is enabled\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
 
     refreshSettingsDialog <- dialog.RefreshAllLater
     refreshSettingsLater <- dialog.RefreshLater
@@ -2454,6 +2536,7 @@ module internal ForTests =
     let setTrigger (name: string) = setTrigger name
     let setTargetVKCode (name: string) = setTargetVKCode name
     let setNumber (name: string) (n: int) = setNumberOfName name n
+    let setBoolean (name: string) (b: bool) = setBooleanOfName name b
     let setSendMiddleClick (b: bool) = Volatile.Write(sendMiddleClick, b)
     let setDraggedLock (b: bool) = Scroll.DraggedLock <- b
     // The keyboard hook removed (setKeyboardHookOf), replaced after Windows removed the old one, or
@@ -2468,6 +2551,8 @@ module internal ForTests =
     let setPaused (b: bool) = Pause.SetModeCore b
     // The properties files (in Properties.USER_DIR)
     let reloadProperties () = tryReloadProperties ()
+    // Reset to defaults, without its confirmation
+    let resetToDefaults () = resetToDefaults ()
     // The remap dialog of the menu (made on first use, as when it is opened)
     let remapDialog () = remapDialog.Value
     let storeStatus () = storeStatus ()

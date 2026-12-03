@@ -343,34 +343,46 @@ type NewFile private (handle: SafeFileHandle, fs: FileStream) =
     // The Add is done: the file is released
     member self.Dispose () = fs.Dispose()
 
-// The excluded programs of the properties of name are in a file of their own, beside theirs:
-// .W10Wheel.exclusions (Default), .W10Wheel.<name>.exclusions. Not a key of the properties: a path
-// can have "#", which starts a comment there. Not a .txt file, which could be edited by mistake.
-let private EXCLUSIONS_EXT = "exclusions"
+// The lists of programs of the properties of name (the excluded programs, and those sent the
+// horizontal scroll as WM_HSCROLL) are in files of their own, beside theirs, one of each extension:
+// .W10Wheel.<ext> (Default), .W10Wheel.<name>.<ext>. Not keys of the properties: a path can have
+// "#", which starts a comment there. Not .txt files, which could be edited by mistake.
+let EXCLUSIONS_EXT = "exclusions"
+let HSCROLL_EXT = "hscroll"
 
-let getExclusionsPath (name:string): string =
+let getListPath (ext:string) (name:string): string =
     if name = DEFAULT_DEF then
-        Path.Combine(USER_DIR, (sprintf "%s.%s" PROP_NAME EXCLUSIONS_EXT))
+        Path.Combine(USER_DIR, (sprintf "%s.%s" PROP_NAME ext))
     else
-        Path.Combine(USER_DIR, (sprintf "%s.%s.%s" PROP_NAME name EXCLUSIONS_EXT))
+        Path.Combine(USER_DIR, (sprintf "%s.%s.%s" PROP_NAME name ext))
+
+let getExclusionsPath (name:string): string = getListPath EXCLUSIONS_EXT name
+
+// The same entries as the defaults (a path without case, as the lists look them up)
+let private isDefaultList (defaults:string[]) (entries:string[]) =
+    entries.Length = defaults.Length
+    && Array.forall2 (fun (e:string) d -> String.Equals(e, d, StringComparison.OrdinalIgnoreCase)) entries defaults
 
 // A path on each line (no comments), the spaces at the ends and the empty lines ignored. Not found:
-// none. Another error (e.g. locked) is thrown.
-let readExclusions (path:string): string[] =
+// the defaults of the list (an empty file: none). Another error (e.g. locked) is thrown.
+let readList (path:string) (defaults:string[]): string[] =
     try
         File.ReadAllLines(path) |> Array.map (fun l -> l.Trim()) |> Array.filter (fun l -> l <> "")
     with
-        | :? FileNotFoundException -> [||]
+        | :? FileNotFoundException -> defaults
 
 // Written whole (as writeLines writes the properties: a write that fails leaves the file as it
-// was), or deleted when there is none (not found: the default, none). A symbolic link (a reparse
-// point) is emptied instead: it stays a link, as writeLines keeps it.
-let writeExclusions (path:string) (paths:string[]): unit =
+// was), or deleted when they are the defaults of the list (not found: the defaults; none for the
+// excluded programs). A symbolic link (a reparse point) is written instead: it stays a link, as
+// writeLines keeps it.
+let writeList (path:string) (defaults:string[]) (paths:string[]): unit =
     let isLink () =
         try File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)
         with :? FileNotFoundException | :? DirectoryNotFoundException -> false
-    if paths.Length = 0 && not (isLink ()) then
+    if isDefaultList defaults paths && not (isLink ()) then
         File.Delete(path)
     else
         writeLines path paths
+
+let writeExclusions (path:string) (paths:string[]): unit = writeList path [||] paths
 
