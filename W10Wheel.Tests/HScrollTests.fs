@@ -70,180 +70,35 @@ let ``a window with its own horizontal scroll bar gets the messages itself`` () 
         Assert.Equal(IntPtr.Zero, bar))
 
 [<Fact>]
-let ``a ScrollBar beside the window under the cursor gets the messages if it is under the cursor`` () =
+let ``the cursor on a horizontal ScrollBar posts to its parent`` () =
     reset DataID.Middle DataID.None
-    // In the content area: over its scroll bar, and right of it (another pane's place)
-    addHScrollPoint 100 200 CONTENT
-    addHScrollPoint 400 200 CONTENT
+    addHScrollPoint 100 190 LIST_HBAR
     Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    scroll 100 200 [ 100 ]
+    scroll 100 190 [ 100 ]
     let posts = takePosted ()
     Assert.NotEmpty(posts)
     Assert.All(posts, fun (hWnd, _, bar) ->
-        Assert.Equal(PANES, hWnd)
-        Assert.Equal(CONTENT_HBAR, bar))
-    deltaOfMove 400 200 100 |> ignore
+        Assert.Equal(LIST_SINK, hWnd)
+        Assert.Equal(LIST_HBAR, bar))
 
 [<Fact>]
-let ``of two panes one above the other, each scrolls its own ScrollBar, and one without none`` () =
+let ``a window with more than one horizontal ScrollBar in it gets WM_MOUSEHWHEEL`` () =
     reset DataID.Middle DataID.None
-    addHScrollPoint 100 450 UPPER
-    addHScrollPoint 100 570 LOWER
-    addHScrollPoint 100 750 TOP
-    addHScrollPoint 100 850 BOTTOM
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    let barsPosted (x: int) (y: int) =
-        scroll x y [ 100 ]
-        takePosted () |> List.map (fun (_, _, bar) -> bar) |> List.distinct
-    Assert.Equal<nativeint list>([ UPPER_HBAR ], barsPosted 100 450)
-    Assert.Equal<nativeint list>([ LOWER_HBAR ], barsPosted 100 570)
-    Assert.Equal<nativeint list>([ BOTTOM_HBAR ], barsPosted 100 850)
-    // The scroll bar under the upper pane is the lower pane's: WM_MOUSEHWHEEL
-    deltaOfMove 100 750 100 |> ignore
-
-[<Fact>]
-let ``a scroll bar under a pane lower than it is that pane's, not the one above`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 1050 TOP_OF_THIN
-    addHScrollPoint 100 1107 THIN
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    deltaOfMove 100 1050 100 |> ignore
-    scroll 100 1107 [ 100 ]
-    let posts = takePosted ()
-    Assert.NotEmpty(posts)
-    Assert.All(posts, fun (_, _, bar) -> Assert.Equal(THIN_HBAR, bar))
-
-[<Fact>]
-let ``a line between a pane and its scroll bar is not taken for another pane`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 1250 DIVIDED_PANE
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    scroll 100 1250 [ 100 ]
-    let posts = takePosted ()
-    Assert.NotEmpty(posts)
-    Assert.All(posts, fun (_, _, bar) -> Assert.Equal(DIVIDED_HBAR, bar))
-
-[<Fact>]
-let ``a ScrollBar of no height under a pane is not its scroll bar`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 1450 FOLDED_PANE
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    deltaOfMove 100 1450 100 |> ignore
-
-// The scroll bars posted to by a scroll at a point
-let private barsPosted (x: int) (y: int) =
-    scroll x y [ 100 ]
-    takePosted () |> List.map (fun (_, _, bar) -> bar) |> List.distinct
-
-[<Fact>]
-let ``of the panes a window draws itself, the one under the cursor scrolls its own ScrollBar`` () =
-    reset DataID.Middle DataID.None
-    // Over the right pane, the left pane's bar found first among the children
-    addHScrollPoint 200 200 SPLIT
-    addHScrollPoint 50 200 SPLIT
-    // Right of the scroll bars: none of them is in the columns of the cursor
-    addHScrollPoint 400 200 SPLIT
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    Assert.Equal<nativeint list>([ RIGHT_HBAR ], barsPosted 200 200)
-    Assert.Equal<nativeint list>([ LEFT_HBAR ], barsPosted 50 200)
-    deltaOfMove 400 200 100 |> ignore
-
-[<Fact>]
-let ``of the bars in the children of a window, the nearest under the cursor, not the first found`` () =
-    reset DataID.Middle DataID.None
-    // In the upper pane, the lower pane's bar found first; in the lower pane
+    // In the window (panes it draws itself), and in its children
+    addHScrollPoint 100 200 SPLIT
     addHScrollPoint 100 1550 SINKS
-    addHScrollPoint 100 1670 SINKS
     Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    scroll 100 1550 [ 100 ]
-    let upper = takePosted ()
-    Assert.NotEmpty(upper)
-    Assert.All(upper, fun (hWnd, _, bar) ->
-        Assert.Equal(UPPER_SINK, hWnd)
-        Assert.Equal(UPPER_SINK_HBAR, bar))
-    Assert.Equal<nativeint list>([ LOWER_SINK_HBAR ], barsPosted 100 1670)
+    deltaOfMove 100 200 100 |> ignore
+    deltaOfMove 100 1550 100 |> ignore
 
 [<Fact>]
-let ``a bar under the cursor in the children's children comes before one above it in the children`` () =
+let ``a ScrollBar beside the window, or deeper in it than its children's children, is not looked for`` () =
     reset DataID.Middle DataID.None
-    // In the lower pane: the upper pane's bar, above, is a child; the lower pane's a grandchild
-    addHScrollPoint 100 2070 MIXED
+    addHScrollPoint 100 200 CONTENT
+    addHScrollPoint 100 100 DEEP
     Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    scroll 100 2070 [ 100 ]
-    let posts = takePosted ()
-    Assert.NotEmpty(posts)
-    Assert.All(posts, fun (hWnd, _, bar) ->
-        Assert.Equal(MIXED_SINK, hWnd)
-        Assert.Equal(MIXED_LOWER_HBAR, bar))
-
-[<Fact>]
-let ``a row with no bar under bars of rows above scrolls none of them`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 2370 ROWS
-    addHScrollPoint 100 2490 ROWS
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    // The middle row: its bar
-    Assert.Equal<nativeint list>([ ROW2_HBAR ], barsPosted 100 2370)
-    // The lowest row: not the bar of the middle one (nor of the upper one)
-    deltaOfMove 100 2490 100 |> ignore
-
-[<Fact>]
-let ``a pane with no bar under the only bar, that of the pane above it, scrolls none`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 2650 UPPER_ONLY
-    addHScrollPoint 100 2770 UPPER_ONLY
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    // The upper pane: its bar
-    Assert.Equal<nativeint list>([ UPPER_ONLY_HBAR ], barsPosted 100 2650)
-    // The lower pane: not the bar of the upper one (not at the top of the window)
-    deltaOfMove 100 2770 100 |> ignore
-
-[<Fact>]
-let ``a pane with no bar under the only bar, in a window at its top only, scrolls none`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 2950 WRAPPED_PANES
-    addHScrollPoint 100 3070 WRAPPED_PANES
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    // The upper pane: its bar
-    Assert.Equal<nativeint list>([ WRAPPED_HBAR ], barsPosted 100 2950)
-    // The lower pane: not the bar of the upper one (at the top of its thin window, not of the
-    // window searched)
-    deltaOfMove 100 3070 100 |> ignore
-
-[<Fact>]
-let ``a window with its only bar above its client area (cut off by it) scrolls none`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 3250 BAR_CUT_OFF
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    deltaOfMove 100 3250 100 |> ignore
-
-[<Fact>]
-let ``a bar out of the client area of its parent (hidden by it) is not under the cursor`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 3580 CLIPPING
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    // Not the bar hidden under the cursor: the one shown at the top of the window
-    Assert.Equal<nativeint list>([ SHOWN_TOP_HBAR ], barsPosted 100 3580)
-
-[<Fact>]
-let ``the bars of the children and of theirs are compared together, the nearest under the cursor taken`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 3800 NEAR_FAR
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    // Not the bar in the window (159 pixels under): the one in its child (54 pixels under)
-    Assert.Equal<nativeint list>([ NEAR_HBAR ], barsPosted 100 3800)
-
-[<Fact>]
-let ``a window with one bar at its top scrolls it, none under the cursor`` () =
-    reset DataID.Middle DataID.None
-    addHScrollPoint 100 1900 TOP_BAR_VIEW
-    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    scroll 100 1900 [ 100 ]
-    let posts = takePosted ()
-    Assert.NotEmpty(posts)
-    Assert.All(posts, fun (hWnd, _, bar) ->
-        Assert.Equal(TOP_BAR_VIEW, hWnd)
-        Assert.Equal(TOP_HBAR, bar))
+    deltaOfMove 100 200 100 |> ignore
+    deltaOfMove 100 100 100 |> ignore
 
 [<Fact>]
 let ``the window found in the list is the one scrolled, not another found there after it`` () =

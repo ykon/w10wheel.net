@@ -78,177 +78,63 @@ let private LIST_VSINK = nativeint 9
 let private LIST_VBAR = nativeint 10
 let TREE_VIEW = nativeint 11
 let private NO_BAR_VIEW = nativeint 12
-// A window (PANES) with a content area (CONTENT, over x 0 to 300) and its horizontal ScrollBar under
-// it (CONTENT_HBAR: 0, 300 to 300, 320) side by side
+// A window (PANES) with a content area (CONTENT) and its horizontal ScrollBar beside it
+// (CONTENT_HBAR), not in it
 let PANES = nativeint 13
 let CONTENT = nativeint 14
 let CONTENT_HBAR = nativeint 15
-// Two panes one above the other in a window (STACK), each with its horizontal ScrollBar under it:
-// UPPER (y 400 to 500) and UPPER_HBAR, LOWER (520 to 620) and LOWER_HBAR (found first). And in
-// another (STACK_NO_UPPER_BAR), the upper pane (TOP: 700 to 800) has none, the lower one
-// (BOTTOM: 800 to 900) has BOTTOM_HBAR.
-let STACK = nativeint 16
-let UPPER = nativeint 17
-let UPPER_HBAR = nativeint 18
-let LOWER = nativeint 19
-let LOWER_HBAR = nativeint 20
-let STACK_NO_UPPER_BAR = nativeint 21
-let TOP = nativeint 22
-let BOTTOM = nativeint 23
-let BOTTOM_HBAR = nativeint 24
-// And one (STACK_THIN) like that, the lower pane lower than its scroll bar: TOP_OF_THIN (1000 to
-// 1100, no bar), THIN (1100 to 1114), THIN_HBAR (1114 to 1131)
-let STACK_THIN = nativeint 25
-let TOP_OF_THIN = nativeint 26
-let THIN = nativeint 27
-let THIN_HBAR = nativeint 28
-// And one (DIVIDED) with a line of 1 pixel between a pane and its scroll bar: DIVIDED_PANE (1200
-// to 1300), DIVIDER (1300 to 1301), DIVIDED_HBAR (1301 to 1318)
-let DIVIDED = nativeint 29
-let DIVIDED_PANE = nativeint 30
-let DIVIDER = nativeint 31
-let DIVIDED_HBAR = nativeint 32
+// A window (SPLIT) with two horizontal ScrollBars (LEFT_HBAR, RIGHT_HBAR: of panes it draws itself)
+let SPLIT = nativeint 16
+let LEFT_HBAR = nativeint 17
+let RIGHT_HBAR = nativeint 18
+// A window (SINKS) with two horizontal ScrollBars in its children (UPPER_SINK_HBAR in UPPER_SINK,
+// LOWER_SINK_HBAR in LOWER_SINK)
+let SINKS = nativeint 19
+let UPPER_SINK = nativeint 20
+let LOWER_SINK = nativeint 21
+let UPPER_SINK_HBAR = nativeint 22
+let LOWER_SINK_HBAR = nativeint 23
+// A window (DEEP) with a horizontal ScrollBar in the child (DEEP_INNER) of its child (DEEP_OUTER):
+// deeper than its children's children
+let DEEP = nativeint 24
+let DEEP_OUTER = nativeint 25
+let DEEP_INNER = nativeint 26
+let DEEP_HBAR = nativeint 27
 // A window (GRIP_VIEW) with a size grip (GRIP: a ScrollBar of SBS_SIZEGRIP), no horizontal scroll bar
 let GRIP_VIEW = nativeint 33
 let GRIP = nativeint 34
 // A ScrollBar with no parent (ORPHAN_BAR: e.g. a top-level one, or one just destroyed)
 let ORPHAN_BAR = nativeint 35
-// A pane (FOLDED_PANE: 1400 to 1500) and a ScrollBar folded to no height under it (FOLDED_HBAR) in a window (FOLDED)
-let FOLDED = nativeint 36
-let FOLDED_PANE = nativeint 37
-let FOLDED_HBAR = nativeint 38
 // A window (ZEROS_VIEW) with two ScrollBars: one of no height (ZERO_BAR, found first), and LIVE_BAR
 let ZEROS_VIEW = nativeint 39
 let ZERO_BAR = nativeint 40
 let LIVE_BAR = nativeint 41
-// A window (SPLIT) that draws left and right panes itself (x 0 to 150, 150 to 300), each with its
-// horizontal ScrollBar under it in the window (LEFT_HBAR, found first, and RIGHT_HBAR)
-let SPLIT = nativeint 42
-let LEFT_HBAR = nativeint 43
-let RIGHT_HBAR = nativeint 44
 // A window of another program (not HSCROLL_PROGRAM) with its own horizontal scroll bar
 let OTHER_TREE = nativeint 45
-// A window (SINKS) whose upper and lower panes (y 1500 to 1600, 1620 to 1720) have each their
-// horizontal ScrollBar under them in a child window of their own: UPPER_SINK_HBAR (1600 to 1620) in
-// UPPER_SINK, LOWER_SINK_HBAR (1720 to 1740) in LOWER_SINK (found first)
-let SINKS = nativeint 46
-let UPPER_SINK = nativeint 47
-let LOWER_SINK = nativeint 48
-let UPPER_SINK_HBAR = nativeint 49
-let LOWER_SINK_HBAR = nativeint 50
-// A window (TOP_BAR_VIEW) with one horizontal ScrollBar at its top (TOP_HBAR: 1800 to 1820)
-let TOP_BAR_VIEW = nativeint 51
-let TOP_HBAR = nativeint 52
-// A window (MIXED) whose upper pane (1900 to 2000) has its ScrollBar in it (MIXED_UPPER_HBAR: 2000
-// to 2020), and its lower pane (2020 to 2120) in a child window (MIXED_SINK: MIXED_LOWER_HBAR, 2120
-// to 2140)
-let MIXED = nativeint 53
-let MIXED_UPPER_HBAR = nativeint 54
-let MIXED_SINK = nativeint 55
-let MIXED_LOWER_HBAR = nativeint 56
-// A window (ROWS) that draws three rows itself, the two upper ones with their ScrollBars under them
-// (ROW1_HBAR: 2300 to 2320, ROW2_HBAR: 2420 to 2440), the lowest one (2440 to 2540) none
-let ROWS = nativeint 57
-let ROW1_HBAR = nativeint 58
-let ROW2_HBAR = nativeint 59
-// A window (UPPER_ONLY: its client area from 2600) that draws an upper pane (2600 to 2700) with its
-// ScrollBar under it (UPPER_ONLY_HBAR: 2700 to 2720) and a lower pane (2720 to 2820) with none
-let UPPER_ONLY = nativeint 60
-let UPPER_ONLY_HBAR = nativeint 61
-// The same, with the ScrollBar of the upper pane (WRAPPED_HBAR: 3000 to 3020) in a thin child window
-// around it (BAR_WRAPPER: its client area from 3000) of the window (WRAPPED_PANES: its client area
-// from 2900)
-let WRAPPED_PANES = nativeint 62
-let BAR_WRAPPER = nativeint 63
-let WRAPPED_HBAR = nativeint 64
-// A window (BAR_CUT_OFF: its client area from 3200) with its ScrollBar above its client area
-// (CUT_OFF_HBAR: 3100 to 3120, e.g. scrolled out of it), not under the cursor
-let BAR_CUT_OFF = nativeint 65
-let CUT_OFF_HBAR = nativeint 66
-// A window (CLIPPING: its client area 3500 to 3700) with a ScrollBar at its top (SHOWN_TOP_HBAR: 3500
-// to 3520), and a child window (CLIPPER: its client area 3550 to 3600) whose ScrollBar
-// (CLIPPED_HBAR: 3650 to 3670) is out of its client area (hidden by it, shown still to
-// IsWindowVisible)
-let CLIPPING = nativeint 67
-let SHOWN_TOP_HBAR = nativeint 68
-let CLIPPER = nativeint 69
-let CLIPPED_HBAR = nativeint 70
-// A window (NEAR_FAR: its client area 3800 to 4000) with a ScrollBar in a child window (NEAR_HBAR:
-// 3854 to 3874, in NEAR_SINK) and one in it (FAR_HBAR: 3959 to 3979)
-let NEAR_FAR = nativeint 71
-let NEAR_SINK = nativeint 72
-let NEAR_HBAR = nativeint 73
-let FAR_HBAR = nativeint 74
 let private hScrollWindows =
     set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR
-          STACK; UPPER; UPPER_HBAR; LOWER; LOWER_HBAR; STACK_NO_UPPER_BAR; TOP; BOTTOM; BOTTOM_HBAR
-          STACK_THIN; TOP_OF_THIN; THIN; THIN_HBAR; DIVIDED; DIVIDED_PANE; DIVIDER; DIVIDED_HBAR
-          GRIP_VIEW; GRIP; ORPHAN_BAR; FOLDED; FOLDED_PANE; FOLDED_HBAR
-          ZEROS_VIEW; ZERO_BAR; LIVE_BAR; SPLIT; LEFT_HBAR; RIGHT_HBAR
-          SINKS; UPPER_SINK; LOWER_SINK; UPPER_SINK_HBAR; LOWER_SINK_HBAR; TOP_BAR_VIEW; TOP_HBAR
-          MIXED; MIXED_UPPER_HBAR; MIXED_SINK; MIXED_LOWER_HBAR; ROWS; ROW1_HBAR; ROW2_HBAR
-          UPPER_ONLY; UPPER_ONLY_HBAR; WRAPPED_PANES; BAR_WRAPPER; WRAPPED_HBAR; BAR_CUT_OFF; CUT_OFF_HBAR
-          CLIPPING; SHOWN_TOP_HBAR; CLIPPER; CLIPPED_HBAR; NEAR_FAR; NEAR_SINK; NEAR_HBAR; FAR_HBAR ]
+          SPLIT; LEFT_HBAR; RIGHT_HBAR; SINKS; UPPER_SINK; LOWER_SINK; UPPER_SINK_HBAR; LOWER_SINK_HBAR
+          DEEP; DEEP_OUTER; DEEP_INNER; DEEP_HBAR; GRIP_VIEW; GRIP; ORPHAN_BAR; ZEROS_VIEW; ZERO_BAR; LIVE_BAR ]
 let private scrollBars =
-    set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; UPPER_HBAR; LOWER_HBAR; BOTTOM_HBAR; THIN_HBAR; DIVIDED_HBAR; GRIP; ORPHAN_BAR
-          FOLDED_HBAR; ZERO_BAR; LIVE_BAR; LEFT_HBAR; RIGHT_HBAR; UPPER_SINK_HBAR; LOWER_SINK_HBAR; TOP_HBAR
-          MIXED_UPPER_HBAR; MIXED_LOWER_HBAR; ROW1_HBAR; ROW2_HBAR; UPPER_ONLY_HBAR; WRAPPED_HBAR; CUT_OFF_HBAR
-          SHOWN_TOP_HBAR; CLIPPED_HBAR; NEAR_HBAR; FAR_HBAR ]
-// The client areas of the windows whose scroll bars are looked for in them (TOP_BAR_VIEW: its bar at
-// its top)
-let private clientRects =
-    dict [ LIST_VIEW, (0, 0, 300, 200); LIST_SINK, (0, 180, 300, 200); ZEROS_VIEW, (0, 0, 300, 200)
-           SPLIT, (0, 100, 300, 320)
-           SINKS, (0, 1500, 300, 1740); UPPER_SINK, (0, 1600, 300, 1620); LOWER_SINK, (0, 1720, 300, 1740)
-           TOP_BAR_VIEW, (0, 1800, 300, 2000)
-           MIXED, (0, 1900, 300, 2140); MIXED_SINK, (0, 2120, 300, 2140)
-           ROWS, (0, 2200, 300, 2540)
-           UPPER_ONLY, (0, 2600, 300, 2820)
-           WRAPPED_PANES, (0, 2900, 300, 3120); BAR_WRAPPER, (0, 3000, 300, 3020)
-           BAR_CUT_OFF, (0, 3200, 300, 3400)
-           CLIPPING, (0, 3500, 300, 3700); CLIPPER, (0, 3550, 300, 3600)
-           NEAR_FAR, (0, 3800, 300, 4000); NEAR_SINK, (0, 3854, 300, 3874) ]
+    set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; LEFT_HBAR; RIGHT_HBAR; UPPER_SINK_HBAR; LOWER_SINK_HBAR; DEEP_HBAR; GRIP
+          ORPHAN_BAR; ZERO_BAR; LIVE_BAR ]
 let private windowStyles =
     dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL; GRIP, WinAPI.SBS_SIZEGRIP; OTHER_TREE, WinAPI.WS_HSCROLL ]
+// In the order of the children of a window (FindWindowEx)
 let private windowParents =
     dict [ LIST_SINK, LIST_VIEW; LIST_HBAR, LIST_SINK; LIST_VSINK, LIST_VIEW; LIST_VBAR, LIST_VSINK
            CONTENT, PANES; CONTENT_HBAR, PANES
-           LOWER_HBAR, STACK; UPPER, STACK; UPPER_HBAR, STACK; LOWER, STACK
-           BOTTOM_HBAR, STACK_NO_UPPER_BAR; TOP, STACK_NO_UPPER_BAR; BOTTOM, STACK_NO_UPPER_BAR
-           THIN_HBAR, STACK_THIN; TOP_OF_THIN, STACK_THIN; THIN, STACK_THIN
-           DIVIDED_HBAR, DIVIDED; DIVIDER, DIVIDED; DIVIDED_PANE, DIVIDED
-           GRIP, GRIP_VIEW; FOLDED_PANE, FOLDED; FOLDED_HBAR, FOLDED
-           ZERO_BAR, ZEROS_VIEW; LIVE_BAR, ZEROS_VIEW
            LEFT_HBAR, SPLIT; RIGHT_HBAR, SPLIT
-           LOWER_SINK, SINKS; UPPER_SINK, SINKS; UPPER_SINK_HBAR, UPPER_SINK; LOWER_SINK_HBAR, LOWER_SINK
-           TOP_HBAR, TOP_BAR_VIEW
-           MIXED_UPPER_HBAR, MIXED; MIXED_SINK, MIXED; MIXED_LOWER_HBAR, MIXED_SINK
-           ROW1_HBAR, ROWS; ROW2_HBAR, ROWS
-           UPPER_ONLY_HBAR, UPPER_ONLY
-           BAR_WRAPPER, WRAPPED_PANES; WRAPPED_HBAR, BAR_WRAPPER
-           CUT_OFF_HBAR, BAR_CUT_OFF
-           SHOWN_TOP_HBAR, CLIPPING; CLIPPER, CLIPPING; CLIPPED_HBAR, CLIPPER
-           FAR_HBAR, NEAR_FAR; NEAR_SINK, NEAR_FAR; NEAR_HBAR, NEAR_SINK ]
+           UPPER_SINK, SINKS; LOWER_SINK, SINKS; UPPER_SINK_HBAR, UPPER_SINK; LOWER_SINK_HBAR, LOWER_SINK
+           DEEP_OUTER, DEEP; DEEP_INNER, DEEP_OUTER; DEEP_HBAR, DEEP_INNER
+           GRIP, GRIP_VIEW
+           ZERO_BAR, ZEROS_VIEW; LIVE_BAR, ZEROS_VIEW ]
+// The rectangles of the scroll bars (one of no height: ZERO_BAR)
 let private windowRects =
-    dict [ CONTENT, (0, 100, 300, 300); CONTENT_HBAR, (0, 300, 300, 320)
-           UPPER, (0, 400, 300, 500); UPPER_HBAR, (0, 500, 300, 520)
-           LOWER, (0, 520, 300, 620); LOWER_HBAR, (0, 620, 300, 640)
-           TOP, (0, 700, 300, 800); BOTTOM, (0, 800, 300, 900); BOTTOM_HBAR, (0, 900, 300, 920)
-           TOP_OF_THIN, (0, 1000, 300, 1100); THIN, (0, 1100, 300, 1114); THIN_HBAR, (0, 1114, 300, 1131)
-           DIVIDED_PANE, (0, 1200, 300, 1300); DIVIDER, (0, 1300, 300, 1301); DIVIDED_HBAR, (0, 1301, 300, 1318)
-           FOLDED_PANE, (0, 1400, 300, 1500); FOLDED_HBAR, (0, 1500, 300, 1500)
-           LIST_HBAR, (0, 180, 300, 200); ORPHAN_BAR, (0, 90, 300, 110)
-           ZERO_BAR, (0, 200, 300, 200); LIVE_BAR, (0, 180, 300, 200)
+    dict [ LIST_HBAR, (0, 180, 300, 200); CONTENT_HBAR, (0, 300, 300, 320)
            LEFT_HBAR, (0, 300, 150, 320); RIGHT_HBAR, (150, 300, 300, 320)
-           UPPER_SINK_HBAR, (0, 1600, 300, 1620); LOWER_SINK_HBAR, (0, 1720, 300, 1740)
-           TOP_HBAR, (0, 1800, 300, 1820)
-           MIXED_UPPER_HBAR, (0, 2000, 300, 2020); MIXED_LOWER_HBAR, (0, 2120, 300, 2140)
-           ROW1_HBAR, (0, 2300, 300, 2320); ROW2_HBAR, (0, 2420, 300, 2440)
-           UPPER_ONLY_HBAR, (0, 2700, 300, 2720)
-           BAR_WRAPPER, (0, 3000, 300, 3020); WRAPPED_HBAR, (0, 3000, 300, 3020)
-           CUT_OFF_HBAR, (0, 3100, 300, 3120)
-           SHOWN_TOP_HBAR, (0, 3500, 300, 3520); CLIPPER, (0, 3550, 300, 3600); CLIPPED_HBAR, (0, 3650, 300, 3670)
-           NEAR_HBAR, (0, 3854, 300, 3874); FAR_HBAR, (0, 3959, 300, 3979) ]
+           UPPER_SINK_HBAR, (0, 1600, 300, 1620); LOWER_SINK_HBAR, (0, 1720, 300, 1740); DEEP_HBAR, (0, 180, 300, 200)
+           ORPHAN_BAR, (0, 90, 300, 110); ZERO_BAR, (0, 200, 300, 200); LIVE_BAR, (0, 180, 300, 200) ]
 
 // The messages posted (WM_HSCROLL): the window, the request and the scroll bar
 let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
@@ -323,7 +209,6 @@ let private installHost () =
     Host.isWindowVisible <- (fun _ -> true)
     Host.className <- (fun hWnd -> if scrollBars.Contains hWnd then "ScrollBar" else "")
     Host.windowRect <- (fun hWnd -> match windowRects.TryGetValue hWnd with | true, r -> Some r | _ -> None)
-    Host.clientRect <- (fun hWnd -> match clientRects.TryGetValue hWnd with | true, r -> Some r | _ -> None)
     Host.parentWindow <- (fun hWnd -> match windowParents.TryGetValue hWnd with | true, p -> p | _ -> IntPtr.Zero)
     Host.childWindows <- (fun hWnd ->
         windowParents |> Seq.filter (fun kv -> kv.Value = hWnd) |> Seq.map (fun kv -> kv.Key) |> List.ofSeq)
