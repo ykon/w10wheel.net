@@ -803,18 +803,25 @@ let mutable private hScrollRest = 0L
 // window, SB_ENDSCROLL not posted, on the input thread)
 let private HSCROLL_LINES_MAX = 100L
 
-// The delta of the horizontal wheel (as WM_MOUSEHWHEEL: positive to the right) sent as the lines
-// it makes, each SB_LINERIGHT or SB_LINELEFT (pages: SB_PAGERIGHT, SB_PAGELEFT), then SB_ENDSCROLL.
-// No more than HSCROLL_LINES_MAX.
+// Deltas of the horizontal wheel as WM_MOUSEHWHEEL, each an input (as Real Wheel Mode sends a notch:
+// the delta of a message is 16 bits)
+let private sendHWheels (pt: WinAPI.POINT) (delta: int) (count: int) =
+    for _ in 1 .. count do
+        sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+
+// The deltas of the horizontal wheel (count of delta, as WM_MOUSEHWHEEL: positive to the right; more
+// than one: the notches of a move in Real Wheel Mode) sent as the lines they make together, each
+// SB_LINERIGHT or SB_LINELEFT (pages: SB_PAGERIGHT, SB_PAGELEFT), no more than HSCROLL_LINES_MAX,
+// then SB_ENDSCROLL.
 // The rest of the other direction is dropped. If a message cannot be posted (e.g. to a program of
 // an administrator, or its queue full), the rest of the scroll is sent as WM_MOUSEHWHEEL, and so is
-// the delta if none of its lines was posted. Not if some were: the window would scroll twice (if it
-// takes WM_MOUSEHWHEEL too), its lines not posted are dropped.
-let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) =
+// the deltas (each an input) if none of their lines was posted. Not if some were: the window would
+// scroll twice (if it takes WM_MOUSEHWHEEL too), the lines not posted are dropped.
+let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) (count: int) =
     Ctx.setScrolled()
     if (hScrollRest > 0L && delta < 0) || (hScrollRest < 0L && delta > 0) then
         hScrollRest <- 0L
-    hScrollRest <- hScrollRest + int64 delta * int64 hScrollChars
+    hScrollRest <- hScrollRest + int64 delta * int64 count * int64 hScrollChars
     let lines = hScrollRest / int64 WinAPI.WHEEL_DELTA
     hScrollRest <- hScrollRest - lines * int64 WinAPI.WHEEL_DELTA
     let lines = max -HSCROLL_LINES_MAX (min HSCROLL_LINES_MAX lines)
@@ -833,7 +840,7 @@ let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) 
             hScrollTarget <- None
             if posted = 0L then
                 Debug.WriteLine("sendHScroll: not posted, WM_MOUSEHWHEEL sent")
-                sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+                sendHWheels pt delta count
             else
                 Debug.WriteLine(sprintf "sendHScroll: %d of %d lines posted" posted (abs lines))
 
@@ -842,16 +849,18 @@ let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) 
 let private isBarGone (target: HScrollTarget) =
     target.bar <> IntPtr.Zero && Host.parentWindow target.bar <> target.hWnd
 
-// A delta of the horizontal wheel: to the scroll bar of H-Scroll Compatibility if there is one (as
-// WM_MOUSEHWHEEL from then on if it is gone)
-let private sendHWheelInput (pt: WinAPI.POINT) (delta: int) =
+// Deltas of the horizontal wheel (count of delta): to the scroll bar of H-Scroll Compatibility if
+// there is one (as WM_MOUSEHWHEEL from then on if it is gone)
+let private sendHWheelInputs (pt: WinAPI.POINT) (delta: int) (count: int) =
     match hScrollTarget with
     | Some(target) when isBarGone target ->
         Debug.WriteLine("sendHWheelInput: the scroll bar is gone, WM_MOUSEHWHEEL sent")
         hScrollTarget <- None
-        sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
-    | Some(target) -> sendHScroll pt target delta
-    | None -> sendInput pt delta MOUSEEVENTF_HWHEEL 0u 0u
+        sendHWheels pt delta count
+    | Some(target) -> sendHScroll pt target delta count
+    | None -> sendHWheels pt delta count
+
+let private sendHWheelInput (pt: WinAPI.POINT) (delta: int) = sendHWheelInputs pt delta 1
 
 let private passInt (d: int) = d
 
@@ -951,26 +960,18 @@ let private sendDirectVWheel (pt:WinAPI.POINT) (d:int) =
     if delta <> 0 then
         sendInput pt delta MOUSEEVENTF_WHEEL 0u 0u
 
+// The notches of a move sent together: each an input of the horizontal wheel, to the scroll bar of
+// H-Scroll Compatibility as one (its lines no more than HSCROLL_LINES_MAX a move, one SB_ENDSCROLL)
 let private sendRealHWheel pt d =
-    let send () = sendHWheelInput pt (getHWheelDelta d)
-
     if isTurnMove hLastMove d then
         hwCount <- if quickTurn then hWheelMove else hWheelMove / 2
 
     hwCount <- hwCount + Math.Abs(d)
 
-    if hScrollTarget.IsSome then
-        // To the scroll bar of H-Scroll Compatibility: the notches of the move as one delta (its
-        // lines no more than HSCROLL_LINES_MAX a move, one SB_ENDSCROLL)
-        if hWheelMove > 0 && hwCount >= hWheelMove then
-            let notches = hwCount / hWheelMove
-            hwCount <- hwCount - notches * hWheelMove
-            let delta = int64 notches * int64 (getHWheelDelta d)
-            sendHWheelInput pt (int (max (int64 Int32.MinValue) (min (int64 Int32.MaxValue) delta)))
-    else
-        while hWheelMove > 0 && hwCount >= hWheelMove do
-            send()
-            hwCount <- hwCount - hWheelMove
+    if hWheelMove > 0 && hwCount >= hWheelMove then
+        let notches = hwCount / hWheelMove
+        hwCount <- hwCount - notches * hWheelMove
+        sendHWheelInputs pt (getHWheelDelta d) notches
 
     hLastMove <- if d > 0 then Plus else Minus
 

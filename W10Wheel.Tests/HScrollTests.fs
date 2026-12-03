@@ -162,7 +162,7 @@ let ``a large delta (e.g. of a large multiplier of the custom table) keeps its d
     Assert.Equal<(nativeint * nativeint * nativeint) list>(expected, takePosted ())
 
 [<Fact>]
-let ``in Real Wheel Mode, the notches of a move are posted as one delta, no more than 100 lines`` () =
+let ``in Real Wheel Mode, the notches of a move are posted as one delta (no more than 100 lines), else sent each as an input`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 LIST_VIEW
     Ctx.ForTests.setBoolean DataID.realWheelMode true
@@ -174,6 +174,27 @@ let ``in Real Wheel Mode, the notches of a move are posted as one delta, no more
     Assert.Equal(100, posts |> List.filter (fun (_, c, _) -> c <> WinAPI.SB_ENDSCROLL) |> List.length)
     Assert.Equal(1, requests WinAPI.SB_ENDSCROLL posts)
     Assert.Equal(WinAPI.SB_ENDSCROLL, (let (_, c, _) = List.last posts in c))
+    Assert.Empty(hWheels (takeSent Int32.MaxValue 100))
+
+    // Not posted: each notch an input of the horizontal wheel (a notch, 120), as out of the list
+    postsLeft <- 0
+    scroll 100 100 [ 400 ]
+    let notches = hWheels (takeSent 40 500)
+    Assert.Equal(40, notches.Length)
+    Assert.All(notches, fun n -> Assert.Equal(WinAPI.WHEEL_DELTA, abs n))
+
+    // The scroll bar gone: the same
+    postsLeft <- Int32.MaxValue
+    down Middle 100 100 100 |> ignore
+    Windows.ForTests.sendWheelRaw 400 0
+    Assert.NotEmpty(takePosted ())
+    destroyWindow LIST_HBAR
+    Windows.ForTests.sendWheelRaw 400 0
+    up Middle 100 100 1000 |> ignore
+    Assert.Empty(takePosted ())
+    let notches = hWheels (takeSent 40 500)
+    Assert.Equal(40, notches.Length)
+    Assert.All(notches, fun n -> Assert.Equal(WinAPI.WHEEL_DELTA, abs n))
 
 [<Fact>]
 let ``a ScrollBar of no size in the window is not taken before one shown`` () =
