@@ -137,6 +137,9 @@ let private JapaneseMessage =
         "Sends the first notch whatever the move (else after half of the move)",
             "移動量に関係なく最初の一回分を送ります (無効の場合は半分の移動量)";
         "Sends a notch at once when the move turns back, whatever the move", "折り返した場合、移動量に関係なく一回分を送ります";
+        "Plays a click for each notch of the vertical wheel", "縦ホイールの一回分ごとにクリック音を鳴らします";
+        "The volume of the notch sound (the volume mixer of Windows also sets it)",
+            "ノッチ音の音量です (Windows の音量ミキサーでも調整できます)";
         "Scrolls in one direction at a time, vertical or horizontal", "縦か横の一方向だけにスクロールします";
         "Fixed: the direction of the larger first move\nSwitching: also switched by a move above the switching threshold",
             "固定: 初回の移動量が多い方向に固定します\n切り替え: さらに切り替え閾値を超える移動で方向を切り替えます";
@@ -187,6 +190,11 @@ let private JapaneseMessage =
         "Horizontal move per notch", "横ホイール移動値";
         "Quick first response", "初回の反応を速くする";
         "Quick turn response", "折り返しの反応を速くする";
+        "Notch Sound", "ノッチ音";
+        "Ratchet", "ラチェット";
+        "Click", "クリック";
+        "Plastic", "プラスチック";
+        "Notch sound volume", "ノッチ音の音量";
         
         "VH Adjuster", "縦/横スクロール調整";
         "Fixed", "固定";

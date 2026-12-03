@@ -888,6 +888,7 @@ let private getBooleanOfName (name: string): bool =
     | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical
     | DataID.pause -> Pause.Mode
     | DataID.adminCheck -> Volatile.Read(&adminCheck.contents)
+    | DataID.notchSound -> NotchSound.isEnabled()
     | e -> raise (ArgumentException(e))
 
 // The settings of the input written on the input thread (InputThread): a computation there (e.g.
@@ -915,6 +916,7 @@ let private setBooleanOfName (name:string) (b:bool) =
             | DataID.vhAdjusterMode -> VHAdjuster.Mode <- b
             | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical <- b
             | DataID.adminCheck -> Volatile.Write(adminCheck, b)
+            | DataID.notchSound -> NotchSound.setEnabled b
             | e -> raise (ArgumentException(e)))
 
 (*
@@ -999,6 +1001,7 @@ let private getNumberOfName (name: string): int =
     | DataID.hWheelMove -> RealWheel.HWheelMove
     | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold
     | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold
+    | DataID.notchSoundVolume -> NotchSound.getVolume()
     | e -> raise (ArgumentException(e))
 
 // On the input thread, as setBooleanOfName
@@ -1015,6 +1018,7 @@ let private setNumberOfName (name: string) (n: int): unit =
         | DataID.hWheelMove -> RealWheel.HWheelMove <- n
         | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold <- n
         | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold <- n
+        | DataID.notchSoundVolume -> NotchSound.setVolume n
         | e -> raise (ArgumentException(e)))
 
 let private getVhAdjusterMethodOfName name =
@@ -1027,6 +1031,10 @@ let private setVhAdjusterMethod name =
     Debug.WriteLine("setVhAdjusterMethod: " + name)
     let m = getVhAdjusterMethodOfName name
     InputThread.invoke (fun () -> VHAdjuster.Method <- m)
+
+let private setNotchSoundType name =
+    Debug.WriteLine("setNotchSoundType: " + name)
+    NotchSound.setKind (NotchSound.getKindOfName name)
 
 // Called with the old trigger key when the key changes (true), or when the keyboard hook is
 // removed (false): see KEventHandler.changeTrigger
@@ -1189,7 +1197,8 @@ let private NumberNames: string[] =
     [|DataID.pollTimeout; DataID.scrollLocktime;
       DataID.verticalThreshold; DataID.horizontalThreshold;
       DataID.wheelDelta; DataID.vWheelMove; DataID.hWheelMove;
-      DataID.firstMinThreshold; DataID.switchingThreshold|]
+      DataID.firstMinThreshold; DataID.switchingThreshold;
+      DataID.notchSoundVolume|]
 
 let private BooleanNames: string[] =
     [|DataID.realWheelMode; DataID.cursorChange;
@@ -1199,7 +1208,7 @@ let private BooleanNames: string[] =
      DataID.draggedLock; DataID.swapScroll;
      DataID.sendMiddleClick; DataID.keyboardHook;
      DataID.vhAdjusterMode; DataID.firstPreferVertical;
-     DataID.adminCheck|]
+     DataID.adminCheck; DataID.notchSound|]
 
 let private isCreatedMenuItems (): bool =
     notifyIcon.ContextMenuStrip <> null
@@ -1232,6 +1241,7 @@ let private setSettings (p: Properties.Properties) =
     set DataID.targetVKCode (Keyboard.getName (getTargetVKCode()))
     set DataID.vhAdjusterMethod (getVhAdjusterMethod().Name)
     set DataID.uiLanguage (getUILanguage())
+    set DataID.notchSoundType (NotchSound.getKind().Name)
 
     BooleanNames |> Array.iter (fun n -> p.SetBool(n, (getBooleanOfName n)))
     NumberNames |> Array.iter (fun n -> p.SetInt(n, (getNumberOfName n)))
@@ -1329,6 +1339,9 @@ let private setVKCodeOfProperty (): unit =
 
 let private setVhAdjusterMethodOfProperty (): unit =
     setStringOfProperty DataID.vhAdjusterMethod setVhAdjusterMethod
+
+let private setNotchSoundTypeOfProperty (): unit =
+    setStringOfProperty DataID.notchSoundType setNotchSoundType
 
 let private setUILanguageOfProperty (): unit =
     setStringOfProperty DataID.uiLanguage (fun lang ->
@@ -1497,6 +1510,7 @@ let private applyProperties () =
     setVKCodeOfProperty()
     setVhAdjusterMethodOfProperty()
     setUILanguageOfProperty()
+    setNotchSoundTypeOfProperty()
 
     BooleanNames |> Array.iter (fun n -> setBooleanOfProperty n)
     setKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
@@ -1514,6 +1528,8 @@ let private applyProperties () =
 
     setNum DataID.firstMinThreshold 1 10
     setNum DataID.switchingThreshold 10 500
+
+    setNum DataID.notchSoundVolume 1 100
 
     // The scroll settings are read when scroll mode starts (Windows.initScroll): a scroll in
     // progress (Reload, switching properties) ends once they are set, so that the new ones
@@ -2031,7 +2047,7 @@ let private resetToDefaults () =
     setSettings prop
     let keys =
         [DataID.firstTrigger; DataID.accelMultiplier; DataID.processPriority;
-         DataID.targetVKCode; DataID.vhAdjusterMethod]
+         DataID.targetVKCode; DataID.vhAdjusterMethod; DataID.notchSoundType]
         @ List.ofArray BooleanNames @ List.ofArray NumberNames
     keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
 
@@ -2151,6 +2167,7 @@ let private createSettingsDialog () =
         | DataID.hWheelMove -> "Horizontal move per notch"
         | DataID.firstMinThreshold -> "First direction threshold"
         | DataID.switchingThreshold -> "Switching threshold"
+        | DataID.notchSoundVolume -> "Notch sound volume"
         | _ -> id
     // The ranges of loadProperties
     let addNumberIf (page: SettingsForm.SettingsPage) id low up enabled tip =
@@ -2296,6 +2313,27 @@ let private createSettingsDialog () =
         "Sends the first notch whatever the move (else after half of the move)"
     addBoolIf realWheel "Quick turn response" DataID.quickTurn isRealWheelMode
         "Sends a notch at once when the move turns back, whatever the move"
+    realWheel.AddGap()
+    // The vertical wheel only (Windows.sendRealVWheel). Checking it, choosing a sound or changing the
+    // volume plays a click (NotchSound.preview).
+    realWheel.AddCheckComboBox("Notch Sound", (fun () -> getBooleanOfName DataID.notchSound),
+                               (fun b ->
+                                   setBooleanOfName DataID.notchSound b
+                                   if b then NotchSound.preview ()),
+                               [DataID.Ratchet, "Ratchet"; DataID.Click, "Click"; DataID.Plastic, "Plastic"],
+                               (fun id -> NotchSound.getKindOfName id = NotchSound.getKind()),
+                               (fun id ->
+                                   setNotchSoundType id
+                                   NotchSound.preview ()),
+                               enabled = isRealWheelMode,
+                               tip = "Plays a click for each notch of the vertical wheel", key = "notchSound, notchSoundType")
+    realWheel.AddNumber(numberLabel DataID.notchSoundVolume, 1, 100, (fun () -> getNumberOfName DataID.notchSoundVolume),
+                        (fun n ->
+                            setNumberOfName DataID.notchSoundVolume n
+                            NotchSound.preview ()),
+                        enabled = (fun () -> isRealWheelMode() && NotchSound.isEnabled()),
+                        tip = "The volume of the notch sound (the volume mixer of Windows also sets it)",
+                        key = DataID.notchSoundVolume)
 
     // Used with Horizontal Scroll only (isVhAdjusterMode)
     let vhAdjuster = dialog.AddPage "VH Adjuster"

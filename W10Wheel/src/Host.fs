@@ -20,6 +20,10 @@ let private MINPUT_SIZE = Marshal.SizeOf(typeof<WinAPI.MINPUT>)
 let mutable sendInput: WinAPI.MINPUT -> bool =
     fun input -> WinAPI.SendInput(1u, [| input |], MINPUT_SIZE) = 1u
 
+// The clicks of the notches sent in Real Wheel Mode, when the notch sound is enabled (NotchSound)
+let mutable playNotches: int -> unit =
+    fun n -> NotchSound.play n
+
 // The state of a key now (GetAsyncKeyState)
 let mutable getAsyncKeyState: int -> int16 =
     fun vk -> WinAPI.GetAsyncKeyState(vk)
