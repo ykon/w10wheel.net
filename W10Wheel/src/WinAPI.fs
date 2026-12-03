@@ -382,10 +382,6 @@ type EnumWindowsProc = delegate of hWnd: nativeint * lParam: nativeint -> bool
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool EnumWindows(EnumWindowsProc lpEnumFunc, nativeint lParam)
 
-// The windows in a window: its children, and theirs
-[<DllImport("user32.dll")>]
-extern [<MarshalAs(UnmanagedType.Bool)>] bool EnumChildWindows(nativeint hWndParent, EnumWindowsProc lpEnumFunc, nativeint lParam)
-
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool IsWindowVisible(nativeint hWnd)
 

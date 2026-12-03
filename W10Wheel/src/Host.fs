@@ -171,15 +171,15 @@ let mutable className: nativeint -> string =
 let mutable parentWindow: nativeint -> nativeint =
     fun hWnd -> WinAPI.GetAncestor(hWnd, 1u) // GA_PARENT
 
+// The children of a window (not theirs): one after another by FindWindowEx (EnumChildWindows goes
+// through all the windows in it), each once (the order may change meanwhile)
 let mutable childWindows: nativeint -> nativeint list =
     fun hWnd ->
-        let children = Collections.Generic.List<nativeint>()
-        let proc = WinAPI.EnumWindowsProc(fun child _ ->
-            if WinAPI.GetAncestor(child, 1u) = hWnd then children.Add(child)
-            true)
-        WinAPI.EnumChildWindows(hWnd, proc, IntPtr.Zero) |> ignore
-        GC.KeepAlive(proc)
-        List.ofSeq children
+        let seen = Collections.Generic.HashSet<nativeint>()
+        let rec loop (after: nativeint) (children: nativeint list) =
+            let child = WinAPI.FindWindowEx(hWnd, after, null, null)
+            if child = IntPtr.Zero || not (seen.Add(child)) then List.rev children else loop child (child :: children)
+        if hWnd = IntPtr.Zero then [] else loop IntPtr.Zero []
 
 // The rectangle of a window on the screen (left, top, right, bottom: right and bottom out of it),
 // None if it cannot be read
