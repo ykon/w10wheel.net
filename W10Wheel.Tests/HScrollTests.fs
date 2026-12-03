@@ -124,6 +124,13 @@ let ``a line between a pane and its scroll bar is not taken for another pane`` (
     Assert.All(posts, fun (_, _, bar) -> Assert.Equal(DIVIDED_HBAR, bar))
 
 [<Fact>]
+let ``a ScrollBar of no height under a pane is not its scroll bar`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 1450 FOLDED_PANE
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    deltaOfMove 100 1450 100 |> ignore
+
+[<Fact>]
 let ``a size grip is not a horizontal scroll bar`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 GRIP_VIEW
