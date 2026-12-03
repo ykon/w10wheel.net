@@ -197,6 +197,24 @@ let ``in Real Wheel Mode, the notches of a move are posted as one delta (no more
     Assert.All(notches, fun n -> Assert.Equal(WinAPI.WHEEL_DELTA, abs n))
 
 [<Fact>]
+let ``in Real Wheel Mode, the notches of a move none of whose lines was posted are sent each as an input`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    Ctx.ForTests.setBoolean DataID.realWheelMode true
+    Ctx.ForTests.setNumber DataID.horizontalThreshold 0
+    Ctx.ForTests.setNumber DataID.hWheelMove 10
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // 4 notches (from half a notch at the start), each 3 lines: posting fails after the first line
+    // (the first notch's), after 4 lines (the second notch's: its others dropped)
+    for postable, sent in [ 1, 3; 4, 2 ] do
+        postsLeft <- postable
+        scroll 100 100 [ 35 ]
+        Assert.Equal(postable, (takePosted ()).Length)
+        let notches = hWheels (takeSent sent 500)
+        Assert.Equal(sent, notches.Length)
+        Assert.All(notches, fun n -> Assert.Equal(WinAPI.WHEEL_DELTA, abs n))
+
+[<Fact>]
 let ``a ScrollBar of no size in the window is not taken before one shown`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 ZEROS_VIEW

@@ -814,13 +814,14 @@ let private sendHWheels (pt: WinAPI.POINT) (delta: int) (count: int) =
 // SB_LINERIGHT or SB_LINELEFT (pages: SB_PAGERIGHT, SB_PAGELEFT), no more than HSCROLL_LINES_MAX,
 // then SB_ENDSCROLL.
 // The rest of the other direction is dropped. If a message cannot be posted (e.g. to a program of
-// an administrator, or its queue full), the rest of the scroll is sent as WM_MOUSEHWHEEL, and so is
-// the deltas (each an input) if none of their lines was posted. Not if some were: the window would
-// scroll twice (if it takes WM_MOUSEHWHEEL too), the lines not posted are dropped.
+// an administrator, or its queue full), the rest of the scroll is sent as WM_MOUSEHWHEEL, and so are
+// the deltas (each an input) none of whose lines was posted. Not a delta some of whose were: the
+// window would scroll twice (if it takes WM_MOUSEHWHEEL too), its lines not posted are dropped.
 let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) (count: int) =
     Ctx.setScrolled()
     if (hScrollRest > 0L && delta < 0) || (hScrollRest < 0L && delta > 0) then
         hScrollRest <- 0L
+    let restBefore = abs hScrollRest
     hScrollRest <- hScrollRest + int64 delta * int64 count * int64 hScrollChars
     let lines = hScrollRest / int64 WinAPI.WHEEL_DELTA
     hScrollRest <- hScrollRest - lines * int64 WinAPI.WHEEL_DELTA
@@ -838,11 +839,18 @@ let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) 
             posted <- posted + 1L
         if posted < abs lines || not (post WinAPI.SB_ENDSCROLL) then
             hScrollTarget <- None
-            if posted = 0L then
-                Debug.WriteLine("sendHScroll: not posted, WM_MOUSEHWHEEL sent")
-                sendHWheels pt delta count
-            else
-                Debug.WriteLine(sprintf "sendHScroll: %d of %d lines posted" posted (abs lines))
+            if posted < abs lines then
+                // The deltas some of whose lines were posted (each making its lines, in 120ths of a
+                // line, after the rest before them), none if none was; the others as WM_MOUSEHWHEEL
+                let ofDelta = abs (int64 delta) * int64 hScrollChars
+                let started =
+                    if posted = 0L then 0L
+                    else (posted * int64 WinAPI.WHEEL_DELTA - restBefore + ofDelta - 1L) / ofDelta
+                let left = int64 count - started
+                Debug.WriteLine(sprintf "sendHScroll: %d of %d lines posted, %d of %d deltas as WM_MOUSEHWHEEL"
+                                    posted (abs lines) left count)
+                if left > 0L then
+                    sendHWheels pt delta (int left)
 
 // A ScrollBar control destroyed (e.g. made again) or moved to another window: its parent still
 // gets the messages (posted), and does nothing with them
