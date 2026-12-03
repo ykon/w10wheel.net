@@ -64,6 +64,8 @@ let private APP_FRAME = nativeint 3
 let private PACKAGED_WINDOW = nativeint 4
 let private APP_CORE = nativeint 5
 let private pointWindows = Dictionary<int * int, nativeint>()
+// The window at a point replaced by another once it has been looked up (replaceAfterLookup)
+let private replacedAfterLookup = Dictionary<int * int, nativeint>()
 
 // The windows of H-Scroll Compatibility, of HSCROLL_PROGRAM: a file list (as that of Explorer) with
 // a horizontal ScrollBar control in a window in it (LIST_SINK), and a vertical one; a tree view with
@@ -119,6 +121,8 @@ let FOLDED_HBAR = nativeint 38
 let ZEROS_VIEW = nativeint 39
 let ZERO_BAR = nativeint 40
 let LIVE_BAR = nativeint 41
+// A window of another program (not HSCROLL_PROGRAM) with its own horizontal scroll bar
+let OTHER_TREE = nativeint 45
 let private hScrollWindows =
     set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR
           STACK; UPPER; UPPER_HBAR; LOWER; LOWER_HBAR; STACK_NO_UPPER_BAR; TOP; BOTTOM; BOTTOM_HBAR
@@ -128,7 +132,8 @@ let private hScrollWindows =
 let private scrollBars =
     set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; UPPER_HBAR; LOWER_HBAR; BOTTOM_HBAR; THIN_HBAR; DIVIDED_HBAR; GRIP; ORPHAN_BAR
           FOLDED_HBAR; ZERO_BAR; LIVE_BAR ]
-let private windowStyles = dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL; GRIP, WinAPI.SBS_SIZEGRIP ]
+let private windowStyles =
+    dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL; GRIP, WinAPI.SBS_SIZEGRIP; OTHER_TREE, WinAPI.WS_HSCROLL ]
 let private windowParents =
     dict [ LIST_SINK, LIST_VIEW; LIST_HBAR, LIST_SINK; LIST_VSINK, LIST_VIEW; LIST_VBAR, LIST_VSINK
            CONTENT, PANES; CONTENT_HBAR, PANES
@@ -186,9 +191,17 @@ let private installHost () =
     Host.callNextKeyboardHook <- (fun _ _ _ _ -> PASSED)
     Host.getCursorPos <- (fun () -> Some(cursor))
     Host.windowFromPoint <- (fun pt ->
-        match pointWindows.TryGetValue((pt.x, pt.y)) with
-        | true, hWnd -> hWnd
-        | _ -> if excludedPoints.Contains((pt.x, pt.y)) then EXCLUDED_WINDOW else OTHER_WINDOW)
+        let found =
+            match pointWindows.TryGetValue((pt.x, pt.y)) with
+            | true, hWnd -> hWnd
+            | _ -> if excludedPoints.Contains((pt.x, pt.y)) then EXCLUDED_WINDOW else OTHER_WINDOW
+        // Another window there from now on (replaceAfterLookup)
+        match replacedAfterLookup.TryGetValue((pt.x, pt.y)) with
+        | true, hWnd ->
+            replacedAfterLookup.Remove((pt.x, pt.y)) |> ignore
+            pointWindows.[(pt.x, pt.y)] <- hWnd
+        | _ -> ()
+        found)
     Host.rootWindow <- (fun hWnd ->
         let rec root w = match windowParents.TryGetValue w with | true, p -> root p | _ -> w
         if hWnd = APP_CORE then APP_FRAME else root hWnd)
@@ -271,6 +284,10 @@ let addPackagedPoint (x: int) (y: int) = pointWindows.[(x, y)] <- PACKAGED_WINDO
 let addHScrollPoint (x: int) (y: int) (hWnd: nativeint) = pointWindows.[(x, y)] <- hWnd
 let addNoBarPoint (x: int) (y: int) = pointWindows.[(x, y)] <- NO_BAR_VIEW
 
+// The window at a point replaced by hWnd once it has been looked up (e.g. a popup shown there
+// meanwhile)
+let replaceAfterLookup (x: int) (y: int) (hWnd: nativeint) = replacedAfterLookup.[(x, y)] <- hWnd
+
 // The messages posted since the last call
 let takePosted (): (nativeint * nativeint * nativeint) list =
     let res = List<nativeint * nativeint * nativeint>()
@@ -330,6 +347,7 @@ let reset (trigger: string) (targetVK: string) =
     lock keysDown (fun () -> keysDown.Clear())
     excludedPoints.Clear()
     pointWindows.Clear()
+    replacedAfterLookup.Clear()
     appIdLookups <- 0
     pathLookups <- 0
     cursor <- WinAPI.POINT(500, 400)

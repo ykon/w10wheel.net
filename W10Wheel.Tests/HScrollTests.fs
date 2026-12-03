@@ -131,6 +131,21 @@ let ``a ScrollBar of no height under a pane is not its scroll bar`` () =
     deltaOfMove 100 1450 100 |> ignore
 
 [<Fact>]
+let ``the window found in the list is the one scrolled, not another found there after it`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // A window of another program with a scroll bar of its own shown there once the window has
+    // been found (e.g. a popup)
+    replaceAfterLookup 100 100 OTHER_TREE
+    scroll 100 100 [ 100 ]
+    let posts = takePosted ()
+    Assert.NotEmpty(posts)
+    Assert.All(posts, fun (hWnd, _, bar) ->
+        Assert.Equal(LIST_SINK, hWnd)
+        Assert.Equal(LIST_HBAR, bar))
+
+[<Fact>]
 let ``a ScrollBar of no size in the window is not taken before one shown`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 ZEROS_VIEW

@@ -1247,30 +1247,31 @@ let private isListedFrame (list: Ctx.ProgramList) (hWnd: nativeint): bool =
     | Some id -> list.ContainsApp id
     | None -> false
 
-// Whether the window at pt (of the hook: physical coordinates, as WindowFromPoint takes them,
-// W10Wheel being per-monitor DPI aware) is of a program in a list (e.g. Ctx.exclusions), the one
-// the input goes to. The program of its top-level window too, if it is another: a child window can
+// Whether a window found at a point (WindowFromPoint, 0 if none; the point of the hook: physical
+// coordinates, as WindowFromPoint takes them, W10Wheel being per-monitor DPI aware) is of a program
+// in a list (e.g. Ctx.exclusions), the one the input goes to. The program of its top-level window too, if it is another: a child window can
 // be of another process, e.g. the content of WebView2 (msedgewebview2.exe) in the window of an app.
 // A UWP app: the window found is often of ApplicationFrameHost.exe (its frame, the top-level
 // window), not of the app: the app of the frame (Host.appIdOfFrame) is looked up then. It runs in
 // the hook (e.g. at a down of a trigger only): with an empty list (e.g. no program excluded, the
 // default), nothing is looked up; with no app in it, only the paths.
-let private isListedWindowAt (list: Ctx.ProgramList) (pt: WinAPI.POINT): bool =
-    if not list.HasAny then
+let private isListedWindow (list: Ctx.ProgramList) (hWnd: nativeint): bool =
+    if hWnd = IntPtr.Zero then
         false
     else
-        let hWnd = Host.windowFromPoint pt
-        if hWnd = IntPtr.Zero then
-            false
+        let pid = Host.processIdOfWindow hWnd
+        if pid <> 0u && isListedProcess list pid then
+            true
         else
-            let pid = Host.processIdOfWindow hWnd
-            if pid <> 0u && isListedProcess list pid then
-                true
-            else
-                let root = Host.rootWindow hWnd
-                let root = if root = IntPtr.Zero then hWnd else root
-                let rootPid = if root = hWnd then pid else Host.processIdOfWindow root
-                (rootPid <> pid && rootPid <> 0u && isListedProcess list rootPid) || isListedFrame list root
+            let root = Host.rootWindow hWnd
+            let root = if root = IntPtr.Zero then hWnd else root
+            let rootPid = if root = hWnd then pid else Host.processIdOfWindow root
+            (rootPid <> pid && rootPid <> 0u && isListedProcess list rootPid) || isListedFrame list root
+
+// The same for the window at pt, found only if the list has any. Not for a window whose scroll bar
+// is looked for then (initHScroll): found again, it could be another meanwhile (e.g. a popup).
+let private isListedWindowAt (list: Ctx.ProgramList) (pt: WinAPI.POINT): bool =
+    list.HasAny && isListedWindow list (Host.windowFromPoint pt)
 
 // The window at pt is of an excluded program (Ctx.exclusions)
 let isExcludedWindowAt (pt: WinAPI.POINT): bool =
@@ -1296,7 +1297,7 @@ let private isHScrollBar (hWnd: nativeint) =
        | Some(left, top, right, bottom) -> left < right && top < bottom
        | None -> false
 
-// The scroll bar that H-Scroll Compatibility scrolls for the window at pt (that it would send
+// The scroll bar that H-Scroll Compatibility scrolls for hWnd, the window at pt (that it would send
 // WM_MOUSEHWHEEL to), None if it has none: the window's own horizontal scroll bar (WS_HSCROLL, e.g.
 // a tree view), or a horizontal ScrollBar control: the window itself (the cursor on it), one of its
 // children or of theirs (e.g. the file list of Explorer: DirectUIHWND > CtrlNotifySink >
@@ -1307,8 +1308,7 @@ let private isHScrollBar (hWnd: nativeint) =
 // a pane under it), or its own horizontal scroll bar. Only the styles, the
 // windows and their places are read: no message is sent (on the input thread, to a program that may
 // not answer).
-let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
-    let hWnd = Host.windowFromPoint pt
+let private hScrollTargetAt (pt: WinAPI.POINT) (hWnd: nativeint): HScrollTarget option =
     let ownBar (w: nativeint) =
         if Host.windowStyle w &&& WinAPI.WS_HSCROLL <> 0L then Some { hWnd = w; bar = IntPtr.Zero } else None
     // Its parent gets the messages: none if it has none (e.g. destroyed: PostMessage to no window
@@ -1374,8 +1374,10 @@ let private initHScroll () =
     hScrollRest <- 0
     hScrollTarget <-
         if Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
+            // The window found once: the one in the list is the one scrolled
             let pt = WinAPI.POINT(fst scrollStartPoint, snd scrollStartPoint)
-            if isListedWindowAt Ctx.hScrollPrograms pt then hScrollTargetAt pt else None
+            let hWnd = Host.windowFromPoint pt
+            if isListedWindow Ctx.hScrollPrograms hWnd then hScrollTargetAt pt hWnd else None
         else
             None
     if hScrollTarget.IsSome then
