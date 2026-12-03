@@ -355,6 +355,10 @@ extern int32 GetPackagePathByFullName(string packageFullName, uint32& pathLength
 [<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
 extern int32 GetClassName(nativeint hWnd, [<Out>]System.Text.StringBuilder lpClassName, int32 nMaxCount)
 
+// The class a window is of (e.g. ScrollBar for a superclass of it: WindowsForms10.ScrollBar...)
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern uint32 RealGetWindowClass(nativeint hwnd, [<Out>]System.Text.StringBuilder ptszClassName, uint32 cchClassNameMax)
+
 [<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
 extern nativeint FindWindowEx(nativeint hWndParent, nativeint hWndChildAfter, string lpszClass, string lpszWindow)
 

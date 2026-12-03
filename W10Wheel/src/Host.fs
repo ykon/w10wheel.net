@@ -153,9 +153,10 @@ let mutable appIdOfFrame: nativeint -> string option =
                     if processId = 0u then None else appIdOfProcess processId
 
 // The windows of H-Scroll Compatibility (Windows.hScrollTargetAt): the style of a window
-// (GWL_STYLE), whether it is visible (its parents too), its class, its parent (GA_PARENT: the
-// desktop for a top-level window), and its children (not theirs). None sends a message to the
-// window (it could wait for a program that does not answer).
+// (GWL_STYLE), whether it is visible (its parents too), its class (the real one: ScrollBar for a
+// superclass of it, e.g. the HScrollBar of WinForms), its parent (GA_PARENT: the desktop for a
+// top-level window), and its children (not theirs). None sends a message to the window (it could
+// wait for a program that does not answer).
 let mutable windowStyle: nativeint -> int64 =
     fun hWnd -> int64 (WinAPI.GetWindowLongPtr(hWnd, -16))
 
@@ -165,7 +166,7 @@ let mutable isWindowVisible: nativeint -> bool =
 let mutable className: nativeint -> string =
     fun hWnd ->
         let name = System.Text.StringBuilder(64)
-        if WinAPI.GetClassName(hWnd, name, name.Capacity) > 0 then name.ToString() else ""
+        if WinAPI.RealGetWindowClass(hWnd, name, uint32 name.Capacity) > 0u then name.ToString() else ""
 
 let mutable parentWindow: nativeint -> nativeint =
     fun hWnd -> WinAPI.GetAncestor(hWnd, 1u) // GA_PARENT
