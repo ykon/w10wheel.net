@@ -145,7 +145,7 @@ let private windowRects =
 let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
 // The messages that can still be posted (then posting fails, e.g. a queue full): all by default
 let mutable postsLeft = Int32.MaxValue
-let mutable wheelScrollChars = 3
+let mutable wheelScrollChars = 3u
 
 // The AUMIDs looked up (of a process or a frame), and the paths of the processes, since the last
 // reset
@@ -330,7 +330,7 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.setHScrollPrograms [||]
     posted.Clear()
     postsLeft <- Int32.MaxValue
-    wheelScrollChars <- 3
+    wheelScrollChars <- 3u
     Ctx.ForTests.setSendMiddleClick false
     Ctx.ForTests.setDraggedLock false
     Ctx.ForTests.setNumber DataID.scrollLocktime 200

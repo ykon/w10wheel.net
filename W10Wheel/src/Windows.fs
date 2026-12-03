@@ -789,13 +789,17 @@ type private HScrollTarget = { hWnd: nativeint; bar: nativeint }
 
 let mutable private hScrollTarget: HScrollTarget option = None
 // The characters (lines) scrolled by a notch (WHEEL_DELTA), as set in Windows, and the delta times
-// them not scrolled yet (less than a line): as a window scrolls for WM_MOUSEHWHEEL
+// them not scrolled yet (less than a line): as a window scrolls for WM_MOUSEHWHEEL. A page a notch
+// instead (hScrollPage) if Windows is set so (WHEEL_PAGESCROLL), and no more than 100 characters
+// (more: many messages posted by a move, on the input thread)
+let private HSCROLL_CHARS_MAX = 100u
 let mutable private hScrollChars = 3
+let mutable private hScrollPage = false
 let mutable private hScrollRest = 0
 
 // The delta of the horizontal wheel (as WM_MOUSEHWHEEL: positive to the right) sent as the lines
-// it makes, each SB_LINERIGHT or SB_LINELEFT, then SB_ENDSCROLL. The rest of the other direction
-// is dropped. If a message cannot be posted (e.g. to a program of an administrator, or its queue
+// it makes, each SB_LINERIGHT or SB_LINELEFT (pages: SB_PAGERIGHT, SB_PAGELEFT), then SB_ENDSCROLL.
+// The rest of the other direction is dropped. If a message cannot be posted (e.g. to a program of an administrator, or its queue
 // full), the rest of the scroll is sent as WM_MOUSEHWHEEL, and so is the delta if none of its lines
 // was posted. Not if some were: the window would scroll twice (if it takes WM_MOUSEHWHEEL too), its
 // lines not posted are dropped.
@@ -808,7 +812,12 @@ let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) 
     hScrollRest <- hScrollRest - lines * WinAPI.WHEEL_DELTA
     if lines <> 0 then
         let post code = Host.postMessage target.hWnd WinAPI.WM_HSCROLL code target.bar
-        let code = if lines > 0 then WinAPI.SB_LINERIGHT else WinAPI.SB_LINELEFT
+        let code =
+            match lines > 0, hScrollPage with
+            | true, false -> WinAPI.SB_LINERIGHT
+            | false, false -> WinAPI.SB_LINELEFT
+            | true, true -> WinAPI.SB_PAGERIGHT
+            | false, true -> WinAPI.SB_PAGELEFT
         let mutable posted = 0
         while posted < abs lines && post code do
             posted <- posted + 1
@@ -1366,8 +1375,10 @@ let private initHScroll () =
         else
             None
     if hScrollTarget.IsSome then
-        hScrollChars <- Host.wheelScrollChars()
-        Debug.WriteLine(sprintf "initHScroll: %A, %d chars" hScrollTarget.Value hScrollChars)
+        let chars = Host.wheelScrollChars()
+        hScrollPage <- (chars = WinAPI.WHEEL_PAGESCROLL)
+        hScrollChars <- if hScrollPage then 1 else int (min chars HSCROLL_CHARS_MAX)
+        Debug.WriteLine(sprintf "initHScroll: %A, %d chars, page: %b" hScrollTarget.Value hScrollChars hScrollPage)
 
 let initScroll () =
     scrollStartPoint <- Ctx.getScrollStartPoint()

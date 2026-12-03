@@ -194,11 +194,11 @@ let mutable postMessage: nativeint -> uint32 -> nativeint -> nativeint -> bool =
     fun hWnd msg wParam lParam -> WinAPI.PostMessage(hWnd, msg, wParam, lParam)
 
 // The characters scrolled by a notch (120) of the horizontal wheel, as set in Windows
-// (SPI_GETWHEELSCROLLCHARS): 3, its default, if it cannot be read
-let mutable wheelScrollChars: unit -> int =
+// (SPI_GETWHEELSCROLLCHARS; WHEEL_PAGESCROLL: a page): 3, its default, if it cannot be read
+let mutable wheelScrollChars: unit -> uint32 =
     fun () ->
         let mutable n = 0u
-        if WinAPI.SystemParametersInfoUInt(WinAPI.SPI_GETWHEELSCROLLCHARS, 0u, &n, 0u) then int n else 3
+        if WinAPI.SystemParametersInfoUInt(WinAPI.SPI_GETWHEELSCROLLCHARS, 0u, &n, 0u) then n else 3u
 
 // The timer of the LR trigger's wait (EventWaiter): started for a time (ms) with what to call when it
 // ticks (once), and stopped. A WinForms timer (SetTimer): it ticks on the thread that starts it, the

@@ -253,8 +253,10 @@ let SPI_SETCURSORS = 0x0057
 [<DllImport("user32.dll", SetLastError = true)>]
 extern bool SystemParametersInfo(uint32 uiAction, uint32 uiParam, nativeint pvParam, uint32 fWinIni)
 
-// SPI_GETWHEELSCROLLCHARS: the characters scrolled by a notch of the horizontal wheel
+// SPI_GETWHEELSCROLLCHARS: the characters scrolled by a notch of the horizontal wheel (WHEEL_PAGESCROLL:
+// a page)
 let SPI_GETWHEELSCROLLCHARS = 0x006Cu
+let WHEEL_PAGESCROLL = 0xFFFFFFFFu
 
 [<DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool SystemParametersInfoUInt(uint32 uiAction, uint32 uiParam, uint32& pvParam, uint32 fWinIni)
@@ -419,10 +421,12 @@ let SBS_VERT = 0x0001L
 let SBS_SIZEBOX = 0x0008L
 let SBS_SIZEGRIP = 0x0010L
 
-// WM_HSCROLL and its requests (SB_LINELEFT, SB_LINERIGHT, SB_ENDSCROLL)
+// WM_HSCROLL and its requests (SB_LINELEFT, SB_LINERIGHT, SB_PAGELEFT, SB_PAGERIGHT, SB_ENDSCROLL)
 let WM_HSCROLL = 0x0114u
 let SB_LINELEFT = 0n
 let SB_LINERIGHT = 1n
+let SB_PAGELEFT = 2n
+let SB_PAGERIGHT = 3n
 let SB_ENDSCROLL = 8n
 
 // DWMWA_CLOAKED (14): not 0 if the window is cloaked (e.g. a suspended UWP app, or on another

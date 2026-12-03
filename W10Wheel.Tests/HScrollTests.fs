@@ -158,12 +158,34 @@ let ``the rest of a line is kept for the next move, and dropped by a turn`` () =
 
     // A character a notch: a move scrolls less than a line
     Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
-    wheelScrollChars <- 1
+    wheelScrollChars <- 1u
     scroll 100 100 [ 30; 30; 30; 30; 30; -30 ]
     let posts = takePosted ()
     let forward, back = if right then WinAPI.SB_LINERIGHT, WinAPI.SB_LINELEFT else WinAPI.SB_LINELEFT, WinAPI.SB_LINERIGHT
     Assert.Equal(5 * d / WinAPI.WHEEL_DELTA, requests forward posts)
     Assert.Equal(d / WinAPI.WHEEL_DELTA, requests back posts)
+
+[<Fact>]
+let ``a page a notch if Windows is set so (WHEEL_PAGESCROLL), and no more than 100 characters`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 100 LIST_VIEW
+    let d = deltaOfMove 100 100 100
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    let expected code (lines: int) =
+        List.replicate lines (LIST_SINK, code, LIST_HBAR) @ [ (LIST_SINK, WinAPI.SB_ENDSCROLL, LIST_HBAR) ]
+
+    wheelScrollChars <- WinAPI.WHEEL_PAGESCROLL
+    scroll 100 100 [ 100 ]
+    let pages = d / WinAPI.WHEEL_DELTA
+    Assert.NotEqual(0, pages)
+    let code = if pages > 0 then WinAPI.SB_PAGERIGHT else WinAPI.SB_PAGELEFT
+    Assert.Equal<(nativeint * nativeint * nativeint) list>(expected code (abs pages), takePosted ())
+
+    wheelScrollChars <- 100000u
+    scroll 100 100 [ 100 ]
+    let lines = d * 100 / WinAPI.WHEEL_DELTA
+    let code = if lines > 0 then WinAPI.SB_LINERIGHT else WinAPI.SB_LINELEFT
+    Assert.Equal<(nativeint * nativeint * nativeint) list>(expected code (abs lines), takePosted ())
 
 [<Fact>]
 let ``a program out of the list, or a window with no horizontal scroll bar, gets WM_MOUSEHWHEEL`` () =
@@ -193,7 +215,7 @@ let ``a delta whose lines were posted in part is not sent again as WM_MOUSEHWHEE
     let d = deltaOfMove 100 100 100
     Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
     // Many lines a move: 2 posted, then posting fails; the next move is sent as WM_MOUSEHWHEEL
-    wheelScrollChars <- 20
+    wheelScrollChars <- 20u
     Assert.True(abs (d * 20 / WinAPI.WHEEL_DELTA) > 2)
     postsLeft <- 2
     scroll 100 100 [ 100; 100 ]
