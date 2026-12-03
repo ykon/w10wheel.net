@@ -1289,7 +1289,8 @@ let private isHScrollBar (hWnd: nativeint) =
 // ScrollBar). Not deeper: a window around panes would find the scroll bar of another pane. Else, in
 // each window around it up to its top-level window: a horizontal ScrollBar control in it (beside
 // the window or one of its parents, e.g. a content area and its scroll bar in one window) under pt
-// (pt over it, as the content it scrolls), or its own horizontal scroll bar. Only the styles, the
+// (pt over it, as the content it scrolls) and at the bottom of the window pt is in (not the bar of
+// a pane under it), or its own horizontal scroll bar. Only the styles, the
 // windows and their places are read: no message is sent (on the input thread, to a program that may
 // not answer).
 let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
@@ -1303,21 +1304,35 @@ let private hScrollTargetAt (pt: WinAPI.POINT): HScrollTarget option =
         let found = found |> Option.orElseWith (fun () ->
                         children |> List.tryPick (fun c -> Host.childWindows c |> List.tryFind isHScrollBar))
         found |> Option.bind barControl
-    let isUnderPt (bar: nativeint) =
+    // The top of a horizontal ScrollBar under pt and at the bottom of inner (its top within its
+    // height of inner's bottom): not a bar further down (e.g. of a pane under inner)
+    let topUnder (innerBottom: int) (bar: nativeint) =
         match Host.windowRect bar with
-        | Some(left, top, right, _) -> left <= pt.x && pt.x < right && pt.y < top
-        | None -> false
-    let barBeside (w: nativeint) =
-        Host.childWindows w |> List.tryFind (fun c -> isHScrollBar c && isUnderPt c) |> Option.bind barControl
+        | Some(left, top, right, bottom) when left <= pt.x && pt.x < right && pt.y < top
+                                              && abs (top - innerBottom) <= bottom - top ->
+            Some(top)
+        | _ -> None
+    // In w, the horizontal ScrollBar at the bottom of inner (the window of w that the window under
+    // the cursor is in, or is), the nearest if more
+    let barBeside (w: nativeint) (inner: nativeint) =
+        match Host.windowRect inner with
+        | Some(_, _, _, innerBottom) ->
+            Host.childWindows w
+            |> List.filter isHScrollBar
+            |> List.choose (fun c -> topUnder innerBottom c |> Option.map (fun top -> top, c))
+            |> List.sortBy fst
+            |> List.tryHead
+            |> Option.bind (snd >> barControl)
+        | None -> None
     let inParents () =
         let root = Host.rootWindow hWnd
-        let rec up (w: nativeint) =
+        let rec up (w: nativeint) (inner: nativeint) =
             if w = IntPtr.Zero then None
             else
-                match barBeside w |> Option.orElseWith (fun () -> ownBar w) with
+                match barBeside w inner |> Option.orElseWith (fun () -> ownBar w) with
                 | Some(t) -> Some(t)
-                | None -> if w = root then None else up (Host.parentWindow w)
-        if hWnd = root then None else up (Host.parentWindow hWnd)
+                | None -> if w = root then None else up (Host.parentWindow w) w
+        if hWnd = root then None else up (Host.parentWindow hWnd) hWnd
     if hWnd = IntPtr.Zero then
         None
     elif isHScrollBar hWnd then

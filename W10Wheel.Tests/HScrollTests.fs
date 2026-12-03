@@ -85,6 +85,23 @@ let ``a ScrollBar beside the window under the cursor gets the messages if it is 
     deltaOfMove 400 200 100 |> ignore
 
 [<Fact>]
+let ``of two panes one above the other, each scrolls its own ScrollBar, and one without none`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 450 UPPER
+    addHScrollPoint 100 570 LOWER
+    addHScrollPoint 100 750 TOP
+    addHScrollPoint 100 850 BOTTOM
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    let barsPosted (x: int) (y: int) =
+        scroll x y [ 100 ]
+        takePosted () |> List.map (fun (_, _, bar) -> bar) |> List.distinct
+    Assert.Equal<nativeint list>([ UPPER_HBAR ], barsPosted 100 450)
+    Assert.Equal<nativeint list>([ LOWER_HBAR ], barsPosted 100 570)
+    Assert.Equal<nativeint list>([ BOTTOM_HBAR ], barsPosted 100 850)
+    // The scroll bar under the upper pane is the lower pane's: WM_MOUSEHWHEEL
+    deltaOfMove 100 750 100 |> ignore
+
+[<Fact>]
 let ``the rest of a line is kept for the next move, and dropped by a turn`` () =
     reset DataID.Middle DataID.None
     // Small moves scroll (not under the threshold of the horizontal scroll)

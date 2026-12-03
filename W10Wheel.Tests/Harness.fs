@@ -81,14 +81,34 @@ let private NO_BAR_VIEW = nativeint 12
 let PANES = nativeint 13
 let CONTENT = nativeint 14
 let CONTENT_HBAR = nativeint 15
+// Two panes one above the other in a window (STACK), each with its horizontal ScrollBar under it:
+// UPPER (y 400 to 500) and UPPER_HBAR, LOWER (520 to 620) and LOWER_HBAR (found first). And in
+// another (STACK_NO_UPPER_BAR), the upper pane (TOP: 700 to 800) has none, the lower one
+// (BOTTOM: 800 to 900) has BOTTOM_HBAR.
+let STACK = nativeint 16
+let UPPER = nativeint 17
+let UPPER_HBAR = nativeint 18
+let LOWER = nativeint 19
+let LOWER_HBAR = nativeint 20
+let STACK_NO_UPPER_BAR = nativeint 21
+let TOP = nativeint 22
+let BOTTOM = nativeint 23
+let BOTTOM_HBAR = nativeint 24
 let private hScrollWindows =
-    set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR ]
-let private scrollBars = set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR ]
+    set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR
+          STACK; UPPER; UPPER_HBAR; LOWER; LOWER_HBAR; STACK_NO_UPPER_BAR; TOP; BOTTOM; BOTTOM_HBAR ]
+let private scrollBars = set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; UPPER_HBAR; LOWER_HBAR; BOTTOM_HBAR ]
 let private windowStyles = dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL ]
 let private windowParents =
     dict [ LIST_SINK, LIST_VIEW; LIST_HBAR, LIST_SINK; LIST_VSINK, LIST_VIEW; LIST_VBAR, LIST_VSINK
-           CONTENT, PANES; CONTENT_HBAR, PANES ]
-let private windowRects = dict [ CONTENT_HBAR, (0, 300, 300, 320) ]
+           CONTENT, PANES; CONTENT_HBAR, PANES
+           LOWER_HBAR, STACK; UPPER, STACK; UPPER_HBAR, STACK; LOWER, STACK
+           BOTTOM_HBAR, STACK_NO_UPPER_BAR; TOP, STACK_NO_UPPER_BAR; BOTTOM, STACK_NO_UPPER_BAR ]
+let private windowRects =
+    dict [ CONTENT, (0, 100, 300, 300); CONTENT_HBAR, (0, 300, 300, 320)
+           UPPER, (0, 400, 300, 500); UPPER_HBAR, (0, 500, 300, 520)
+           LOWER, (0, 520, 300, 620); LOWER_HBAR, (0, 620, 300, 640)
+           TOP, (0, 700, 300, 800); BOTTOM, (0, 800, 300, 900); BOTTOM_HBAR, (0, 900, 300, 920) ]
 
 // The messages posted (WM_HSCROLL): the window, the request and the scroll bar
 let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
