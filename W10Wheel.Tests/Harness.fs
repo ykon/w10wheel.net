@@ -165,6 +165,20 @@ let WRAPPED_HBAR = nativeint 64
 // (CUT_OFF_HBAR: 3100 to 3120, e.g. scrolled out of it), not under the cursor
 let BAR_CUT_OFF = nativeint 65
 let CUT_OFF_HBAR = nativeint 66
+// A window (CLIPPING: its client area 3500 to 3700) with a ScrollBar at its top (SHOWN_TOP_HBAR: 3500
+// to 3520), and a child window (CLIPPER: its client area 3550 to 3600) whose ScrollBar
+// (CLIPPED_HBAR: 3650 to 3670) is out of its client area (hidden by it, shown still to
+// IsWindowVisible)
+let CLIPPING = nativeint 67
+let SHOWN_TOP_HBAR = nativeint 68
+let CLIPPER = nativeint 69
+let CLIPPED_HBAR = nativeint 70
+// A window (NEAR_FAR: its client area 3800 to 4000) with a ScrollBar in a child window (NEAR_HBAR:
+// 3854 to 3874, in NEAR_SINK) and one in it (FAR_HBAR: 3959 to 3979)
+let NEAR_FAR = nativeint 71
+let NEAR_SINK = nativeint 72
+let NEAR_HBAR = nativeint 73
+let FAR_HBAR = nativeint 74
 let private hScrollWindows =
     set [ LIST_VIEW; LIST_SINK; LIST_HBAR; LIST_VSINK; LIST_VBAR; TREE_VIEW; NO_BAR_VIEW; PANES; CONTENT; CONTENT_HBAR
           STACK; UPPER; UPPER_HBAR; LOWER; LOWER_HBAR; STACK_NO_UPPER_BAR; TOP; BOTTOM; BOTTOM_HBAR
@@ -173,14 +187,27 @@ let private hScrollWindows =
           ZEROS_VIEW; ZERO_BAR; LIVE_BAR; SPLIT; LEFT_HBAR; RIGHT_HBAR
           SINKS; UPPER_SINK; LOWER_SINK; UPPER_SINK_HBAR; LOWER_SINK_HBAR; TOP_BAR_VIEW; TOP_HBAR
           MIXED; MIXED_UPPER_HBAR; MIXED_SINK; MIXED_LOWER_HBAR; ROWS; ROW1_HBAR; ROW2_HBAR
-          UPPER_ONLY; UPPER_ONLY_HBAR; WRAPPED_PANES; BAR_WRAPPER; WRAPPED_HBAR; BAR_CUT_OFF; CUT_OFF_HBAR ]
+          UPPER_ONLY; UPPER_ONLY_HBAR; WRAPPED_PANES; BAR_WRAPPER; WRAPPED_HBAR; BAR_CUT_OFF; CUT_OFF_HBAR
+          CLIPPING; SHOWN_TOP_HBAR; CLIPPER; CLIPPED_HBAR; NEAR_FAR; NEAR_SINK; NEAR_HBAR; FAR_HBAR ]
 let private scrollBars =
     set [ LIST_HBAR; LIST_VBAR; CONTENT_HBAR; UPPER_HBAR; LOWER_HBAR; BOTTOM_HBAR; THIN_HBAR; DIVIDED_HBAR; GRIP; ORPHAN_BAR
           FOLDED_HBAR; ZERO_BAR; LIVE_BAR; LEFT_HBAR; RIGHT_HBAR; UPPER_SINK_HBAR; LOWER_SINK_HBAR; TOP_HBAR
-          MIXED_UPPER_HBAR; MIXED_LOWER_HBAR; ROW1_HBAR; ROW2_HBAR; UPPER_ONLY_HBAR; WRAPPED_HBAR; CUT_OFF_HBAR ]
-// The tops of the client areas (TOP_BAR_VIEW: its bar at its top)
-let private clientTops =
-    dict [ TOP_BAR_VIEW, 1800; UPPER_ONLY, 2600; WRAPPED_PANES, 2900; BAR_WRAPPER, 3000; BAR_CUT_OFF, 3200 ]
+          MIXED_UPPER_HBAR; MIXED_LOWER_HBAR; ROW1_HBAR; ROW2_HBAR; UPPER_ONLY_HBAR; WRAPPED_HBAR; CUT_OFF_HBAR
+          SHOWN_TOP_HBAR; CLIPPED_HBAR; NEAR_HBAR; FAR_HBAR ]
+// The client areas of the windows whose scroll bars are looked for in them (TOP_BAR_VIEW: its bar at
+// its top)
+let private clientRects =
+    dict [ LIST_VIEW, (0, 0, 300, 200); LIST_SINK, (0, 180, 300, 200); ZEROS_VIEW, (0, 0, 300, 200)
+           SPLIT, (0, 100, 300, 320)
+           SINKS, (0, 1500, 300, 1740); UPPER_SINK, (0, 1600, 300, 1620); LOWER_SINK, (0, 1720, 300, 1740)
+           TOP_BAR_VIEW, (0, 1800, 300, 2000)
+           MIXED, (0, 1900, 300, 2140); MIXED_SINK, (0, 2120, 300, 2140)
+           ROWS, (0, 2200, 300, 2540)
+           UPPER_ONLY, (0, 2600, 300, 2820)
+           WRAPPED_PANES, (0, 2900, 300, 3120); BAR_WRAPPER, (0, 3000, 300, 3020)
+           BAR_CUT_OFF, (0, 3200, 300, 3400)
+           CLIPPING, (0, 3500, 300, 3700); CLIPPER, (0, 3550, 300, 3600)
+           NEAR_FAR, (0, 3800, 300, 4000); NEAR_SINK, (0, 3854, 300, 3874) ]
 let private windowStyles =
     dict [ LIST_VBAR, WinAPI.SBS_VERT; TREE_VIEW, WinAPI.WS_HSCROLL; GRIP, WinAPI.SBS_SIZEGRIP; OTHER_TREE, WinAPI.WS_HSCROLL ]
 let private windowParents =
@@ -199,7 +226,9 @@ let private windowParents =
            ROW1_HBAR, ROWS; ROW2_HBAR, ROWS
            UPPER_ONLY_HBAR, UPPER_ONLY
            BAR_WRAPPER, WRAPPED_PANES; WRAPPED_HBAR, BAR_WRAPPER
-           CUT_OFF_HBAR, BAR_CUT_OFF ]
+           CUT_OFF_HBAR, BAR_CUT_OFF
+           SHOWN_TOP_HBAR, CLIPPING; CLIPPER, CLIPPING; CLIPPED_HBAR, CLIPPER
+           FAR_HBAR, NEAR_FAR; NEAR_SINK, NEAR_FAR; NEAR_HBAR, NEAR_SINK ]
 let private windowRects =
     dict [ CONTENT, (0, 100, 300, 300); CONTENT_HBAR, (0, 300, 300, 320)
            UPPER, (0, 400, 300, 500); UPPER_HBAR, (0, 500, 300, 520)
@@ -217,7 +246,9 @@ let private windowRects =
            ROW1_HBAR, (0, 2300, 300, 2320); ROW2_HBAR, (0, 2420, 300, 2440)
            UPPER_ONLY_HBAR, (0, 2700, 300, 2720)
            BAR_WRAPPER, (0, 3000, 300, 3020); WRAPPED_HBAR, (0, 3000, 300, 3020)
-           CUT_OFF_HBAR, (0, 3100, 300, 3120) ]
+           CUT_OFF_HBAR, (0, 3100, 300, 3120)
+           SHOWN_TOP_HBAR, (0, 3500, 300, 3520); CLIPPER, (0, 3550, 300, 3600); CLIPPED_HBAR, (0, 3650, 300, 3670)
+           NEAR_HBAR, (0, 3854, 300, 3874); FAR_HBAR, (0, 3959, 300, 3979) ]
 
 // The messages posted (WM_HSCROLL): the window, the request and the scroll bar
 let private posted = ConcurrentQueue<nativeint * nativeint * nativeint>()
@@ -292,7 +323,7 @@ let private installHost () =
     Host.isWindowVisible <- (fun _ -> true)
     Host.className <- (fun hWnd -> if scrollBars.Contains hWnd then "ScrollBar" else "")
     Host.windowRect <- (fun hWnd -> match windowRects.TryGetValue hWnd with | true, r -> Some r | _ -> None)
-    Host.clientTop <- (fun hWnd -> match clientTops.TryGetValue hWnd with | true, t -> Some t | _ -> None)
+    Host.clientRect <- (fun hWnd -> match clientRects.TryGetValue hWnd with | true, r -> Some r | _ -> None)
     Host.parentWindow <- (fun hWnd -> match windowParents.TryGetValue hWnd with | true, p -> p | _ -> IntPtr.Zero)
     Host.childWindows <- (fun hWnd ->
         windowParents |> Seq.filter (fun kv -> kv.Value = hWnd) |> Seq.map (fun kv -> kv.Key) |> List.ofSeq)

@@ -412,6 +412,10 @@ let WS_EX_APPWINDOW = 0x40000L
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool GetWindowRect(nativeint hWnd, RECT& lpRect)
 
+// The client area of a window (left and top 0: of the window's client area)
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool GetClientRect(nativeint hWnd, RECT& lpRect)
+
 // A point of the client area of a window to the screen, in place
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool ClientToScreen(nativeint hWnd, POINT& lpPoint)

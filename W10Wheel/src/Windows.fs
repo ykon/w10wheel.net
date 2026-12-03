@@ -1319,14 +1319,25 @@ let private hScrollTargetAt (pt: WinAPI.POINT) (hWnd: nativeint): HScrollTarget 
     let barControl (bar: nativeint) =
         let parent = Host.parentWindow bar
         if parent = IntPtr.Zero || Host.rootWindow bar = bar then None else Some { hWnd = parent; bar = bar }
-    // The horizontal ScrollBars of ws in the columns of pt (not those of other panes of the window,
-    // e.g. left and right panes drawn by the window itself, each with its scroll bar): their tops
-    // and bottoms
-    let barsInColumns (ws: nativeint list) =
+    // The part of a bar shown: its rectangle in the client areas of the windows it is in (clips, up
+    // to hWnd), None if none (e.g. out of its parent's client area, hidden by it, shown still to
+    // IsWindowVisible) or if one cannot be read
+    let shownRect (bar: nativeint) (clips: nativeint list) =
+        let clip rect (w: nativeint) =
+            match rect, Host.clientRect w with
+            | Some(left, top, right, bottom), Some(cLeft, cTop, cRight, cBottom) ->
+                let left, top, right, bottom = max left cLeft, max top cTop, min right cRight, min bottom cBottom
+                if left < right && top < bottom then Some(left, top, right, bottom) else None
+            | _ -> None
+        clips |> List.fold clip (Host.windowRect bar)
+    // The horizontal ScrollBars of ws, in the windows clips, in the columns of pt (not those of
+    // other panes of the window, e.g. left and right panes drawn by the window itself, each with its
+    // scroll bar): the tops and bottoms of their parts shown
+    let barsInColumns (ws: nativeint list) (clips: nativeint list) =
         ws
         |> List.filter isHScrollBar
         |> List.choose (fun c ->
-            match Host.windowRect c with
+            match shownRect c clips with
             | Some(left, top, right, bottom) when left <= pt.x && pt.x < right -> Some(top, bottom, c)
             | _ -> None)
     // Of them, the nearest under pt (pt over it, as the content it scrolls): that of the pane pt is
@@ -1343,8 +1354,8 @@ let private hScrollTargetAt (pt: WinAPI.POINT) (hWnd: nativeint): HScrollTarget 
     // only (e.g. a thin window around the bar of the pane above), nor one above the client area
     // (cut off by it, shown still to IsWindowVisible).
     let isAtTop (top: int) (bottom: int) =
-        match Host.clientTop hWnd with
-        | Some(t) -> abs (top - t) < bottom - top
+        match Host.clientRect hWnd with
+        | Some(_, clientTop, _, _) -> abs (top - clientTop) < bottom - top
         | None -> false
     // In the children, else in theirs, the bar under pt; none under it in both: the bar above it if
     // it is the only one, at the top of the window (e.g. a bar at the top of a list). Not one of
@@ -1352,8 +1363,8 @@ let private hScrollTargetAt (pt: WinAPI.POINT) (hWnd: nativeint): HScrollTarget 
     // pt's (the pane's).
     let inChildren () =
         let children = Host.childWindows hWnd
-        let bars = barsInColumns children
-        let inner = lazy (barsInColumns (children |> List.collect Host.childWindows))
+        let bars = barsInColumns children [ hWnd ]
+        let inner = lazy (children |> List.collect (fun c -> barsInColumns (Host.childWindows c) [ c; hWnd ]))
         nearestBelow bars
         |> Option.orElseWith (fun () -> nearestBelow inner.Value)
         |> Option.orElseWith (fun () ->

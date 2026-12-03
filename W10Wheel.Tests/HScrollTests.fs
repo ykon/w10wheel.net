@@ -218,6 +218,14 @@ let ``a window with its only bar above its client area (cut off by it) scrolls n
     deltaOfMove 100 3250 100 |> ignore
 
 [<Fact>]
+let ``a bar out of the client area of its parent (hidden by it) is not under the cursor`` () =
+    reset DataID.Middle DataID.None
+    addHScrollPoint 100 3580 CLIPPING
+    Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+    // Not the bar hidden under the cursor: the one shown at the top of the window
+    Assert.Equal<nativeint list>([ SHOWN_TOP_HBAR ], barsPosted 100 3580)
+
+[<Fact>]
 let ``a window with one bar at its top scrolls it, none under the cursor`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 1900 TOP_BAR_VIEW

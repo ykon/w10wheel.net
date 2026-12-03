@@ -188,12 +188,17 @@ let mutable windowRect: nativeint -> (int * int * int * int) option =
         let mutable r = WinAPI.RECT()
         if WinAPI.GetWindowRect(hWnd, &r) then Some(r.left, r.top, r.right, r.bottom) else None
 
-// The top of the client area of a window on the screen (under its title bar, its menu and its
-// border), None if it cannot be read
-let mutable clientTop: nativeint -> int option =
+// The client area of a window on the screen (left, top, right, bottom: right and bottom out of it;
+// under its title bar, its menu and its border: what its children are shown in), None if it cannot
+// be read
+let mutable clientRect: nativeint -> (int * int * int * int) option =
     fun hWnd ->
+        let mutable r = WinAPI.RECT()
         let mutable p = WinAPI.POINT(0, 0)
-        if WinAPI.ClientToScreen(hWnd, &p) then Some(p.y) else None
+        if WinAPI.GetClientRect(hWnd, &r) && WinAPI.ClientToScreen(hWnd, &p) then
+            Some(p.x, p.y, p.x + r.right, p.y + r.bottom)
+        else
+            None
 
 // A message posted to a window (WM_HSCROLL): false if it could not be (e.g. to a program of an
 // administrator, W10Wheel not being one)
