@@ -345,7 +345,8 @@ URL:
                 縦スクロール閾値 (verticalThreshold)、横スクロール閾値 (horizontalThreshold):
                         数値をセット (設定項目を参照)
         「加速テーブル」ページ: 加速を有効にするか、どのテーブルを使うか # 1.0は1.0倍を表す
-        「リアルホイールモード」ページ: 実際のホイールに近いスクロール (設定項目を参照)
+        「リアルホイールモード」ページ: 実際のホイールに近いスクロール、ノッチ音 (設定項目を参照)
+                ノッチ音: チェック、種類の選択、音量の変更でその音を一度鳴らします
         「縦/横スクロール調整」ページ: 縦、横の方向固定、切り替え機能
         「除外リスト」ページ: スクロール機能を無効にするプログラム (設定項目の除外リストを参照)
         「横スクロール互換」ページ: 横ホイールで横スクロールしないプログラム (設定項目の横スクロール互換を参照)
@@ -450,6 +451,17 @@ URL:
         quickTurn: bool (default: false)  # RealWheelMode
                 折り返しの反応を速くするか
                 移動量に関係なくホイールを送ります。
+        notchSound: bool (default: false) # RealWheelMode
+                ノッチ音を鳴らすか
+                縦ホイールの一回分ごとにクリック音を鳴らします。(横ホイールでは鳴りません)
+        notchSoundType: string (default: Ratchet) # RealWheelMode
+                ノッチ音の種類
+                Ratchet: ラチェット (二段のクリック)
+                Click: クリック
+                Plastic: プラスチック (余韻のあるクリック)
+        notchSoundVolume: 1-100 (default: 50) # RealWheelMode
+                ノッチ音の音量
+                Windows の音量ミキサーでも調整できます。
 
         accelTable: bool (default: true) # AccelTable
                 AccelTableを有効にするか
