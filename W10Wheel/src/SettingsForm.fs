@@ -609,6 +609,27 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         tipOn [b] tip None
         addRow [b :> Control, 3]
 
+    // Buttons of actions side by side (e.g. Register and Unregister), each as AddButton without an
+    // icon: its text, its action and whether it is enabled. tip: on all of them.
+    member _.AddButtons (buttons: (string * (unit -> unit) * (unit -> bool)) list, ?tip: string) =
+        // The margins of a control of a row (3), the buttons spaced by theirs
+        let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                        WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding.Empty)
+        let made =
+            [ for (engText, onClick, enabled) in buttons ->
+                let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
+                                   Padding = Padding(8, 2, 8, 2))
+                b.Click.Add(fun _ ->
+                    flushChanged ()
+                    onClick ())
+                register {
+                    refresh = (fun () -> b.Enabled <- enabled())
+                    retext = (fun () -> b.Text <- conv engText) }
+                panel.Controls.Add(b)
+                b :> Control ]
+        tipOn made tip None
+        addRow [panel :> Control, 3]
+
     // A short note (e.g. what a setting of the page depends on): Info if no kind
     member _.AddNote (engText: string, ?kind: NoteKind) =
         let kind = defaultArg kind NoteKind.Info
