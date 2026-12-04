@@ -308,24 +308,26 @@ let internal definitionOfXml (xml: string) =
 type Status =
     | NotRegistered
     | Registered
-    // The task runs another program (e.g. W10Wheel moved, or a copy in another folder): its command
+    // The task runs another W10Wheel.exe alone (e.g. the Java version, a copy in another folder, or
+    // W10Wheel moved): its program. Registering replaces it.
     | OtherProgram of string
     // For this program, but not started at sign-in: the task or its logon triggers disabled (e.g. in
     // Task Scheduler). Registering again repairs it.
     | Disabled
-    // For this program, but changed so that it does not start W10Wheel as administrator when this
-    // user signs in (e.g. in Task Scheduler): to a command (e.g. --sendPause true), not with the
-    // highest privileges, as another user or whether the user is signed in or not, no logon trigger
-    // of this user, or its logon triggers expired (or not active yet). Registering again repairs it.
-    // Other changes (e.g. its delay, or not on battery) are left as they are: it still does what it
-    // is for.
+    // Changed so that it does not start W10Wheel as administrator when this user signs in (e.g. in
+    // Task Scheduler): to run another program than W10Wheel.exe, none or more than one (who
+    // registered it cannot be told: maybe this program), or, for this program, to a command (e.g.
+    // --sendPause true), not with the highest privileges, as another user or whether the user is
+    // signed in or not, no logon trigger of this user, or its logon triggers expired (or not active
+    // yet). Registering again repairs it. Other changes (e.g. its delay, or not on battery) are left
+    // as they are: it still does what it is for.
     | Changed
 
 // The state of a task of W10Wheel registered (enabled: the task; definition: its definition) for
 // this program (exePath). (Internal: the tests check definitions made in memory, not registered.)
 let internal statusOf (enabled: bool) (definition: obj) (exePath: string) =
-    match actionPrograms definition |> List.choose id with
-    | [program, args] when isSameProgram program exePath ->
+    match actionPrograms definition with
+    | [Some(program, args)] when isSameProgram program exePath ->
         // The logon triggers of this user or of any user
         let signIn = items (prop definition "Triggers") |> List.filter isSignInTrigger
         if isCommandArguments args || not (runsAsAdminOfThisUser definition) || signIn.IsEmpty then Changed
@@ -334,8 +336,9 @@ let internal statusOf (enabled: bool) (definition: obj) (exePath: string) =
             if not enabled || on.IsEmpty then Disabled
             elif on |> List.exists isActive then Registered
             else Changed
-    // Without quotes, as the program is shown (Program); "" if it runs none
-    | actions -> OtherProgram (String.Join(", ", actions |> List.map (fun (p, _) -> p.Trim().Trim('"'))))
+    // Without quotes, as the program is shown (Program)
+    | [Some(program, _)] when isW10WheelProgram program -> OtherProgram (program.Trim().Trim('"'))
+    | _ -> Changed
 
 // The state of the task of W10Wheel for this program (exePath). Throws if Task Scheduler cannot be
 // read (e.g. access denied).
