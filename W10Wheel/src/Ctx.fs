@@ -2127,7 +2127,7 @@ let private registerAutoStart (owner: IWin32Window) =
         try AutoStart.register exe
         with e -> showError owner (convLang "The auto start could not be registered") e
         readAutoStartStatus ()
-        refreshSettingsDialog ()
+        refreshSettingsLater ()
 
 // The task of W10Wheel deleted after a confirmation (the other auto starts are left as they are)
 let private unregisterAutoStart (owner: IWin32Window) =
@@ -2137,7 +2137,7 @@ let private unregisterAutoStart (owner: IWin32Window) =
         try AutoStart.unregister ()
         with e -> showError owner (convLang "The auto start could not be unregistered") e
         readAutoStartStatus ()
-        refreshSettingsDialog ()
+        refreshSettingsLater ()
 
 // The selected properties (not Default), then Default is selected
 let private deleteProperties (owner: IWin32Window) =
