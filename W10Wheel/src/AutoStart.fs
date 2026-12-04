@@ -46,6 +46,7 @@ let private TASK_ENUM_HIDDEN = 1
 let private TASK_CREATE_OR_UPDATE = 6
 let private TASK_LOGON_INTERACTIVE_TOKEN = 3
 let private TASK_ACTION_EXEC = 0
+let private TASK_TRIGGER_LOGON = 9
 // The task (or its folder) does not exist
 let private isNotFound (e: exn) =
     e.HResult = 0x80070002 || e.HResult = 0x80070003
@@ -129,12 +130,38 @@ let internal taskXml (user: string) (exePath: string) =
                     v "WorkingDirectory" (Path.GetDirectoryName(exePath)) ]))
     task.ToString()
 
+// The actions of a task: the program of each, None for one that runs none (e.g. a message)
+let private actionPrograms (task: obj) =
+    items (prop (prop task "Definition") "Actions")
+    |> List.map (fun a -> if (prop a "Type" :?> int) = TASK_ACTION_EXEC then Some(prop a "Path" :?> string) else None)
+
 // The programs of the actions of a task (those that run a program)
 let private execCommands (task: obj) =
-    let definition = prop task "Definition"
-    items (prop definition "Actions")
-    |> List.filter (fun a -> (prop a "Type" :?> int) = TASK_ACTION_EXEC)
-    |> List.map (fun a -> prop a "Path" :?> string)
+    actionPrograms task |> List.choose id
+
+// Whether the user of a trigger (a name, with the domain or not, or a SID; none: any user) is the
+// user who runs W10Wheel. Compared by SID: the same name can be of another account (e.g. a local
+// and a domain account); by name if it cannot be resolved.
+let private isCurrentUser (userId: string) =
+    if String.IsNullOrWhiteSpace(userId) then true
+    else
+        let current = WindowsIdentity.GetCurrent().User
+        try
+            let sid =
+                if userId.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase) then SecurityIdentifier(userId)
+                else NTAccount(userId).Translate(typeof<SecurityIdentifier>) :?> SecurityIdentifier
+            sid = current
+        with _ ->
+            String.Equals(userId, userName (), StringComparison.OrdinalIgnoreCase)
+
+// Started when this user signs in: the task enabled, with an enabled logon trigger for this user or
+// any user
+let private startsAtSignIn (task: obj) =
+    (prop task "Enabled" :?> bool) &&
+    items (prop (prop task "Definition") "Triggers")
+    |> List.exists (fun t ->
+        (prop t "Type" :?> int) = TASK_TRIGGER_LOGON && (prop t "Enabled" :?> bool) &&
+        isCurrentUser (prop t "UserId" :?> string))
 
 type Status =
     | NotRegistered
@@ -193,7 +220,9 @@ let command (found: Found) =
     match found with
     | ScheduledTask(_, c) | Shortcut(_, c) | RunValue(_, _, _, c) -> c
 
-// The tasks in all the folders (the hidden ones too) but the task of W10Wheel. A task or a folder
+// The tasks in all the folders (the hidden ones too) but the task of W10Wheel that start a
+// W10Wheel.exe when this user signs in, and run nothing else: deleting a task deletes all its
+// actions and triggers (not a task run at other times, nor one of another user). A task or a folder
 // that cannot be read is skipped.
 let private findTasks () =
     let own = "\\" + taskName ()
@@ -203,10 +232,15 @@ let private findTasks () =
               let found =
                   try
                       let path = prop t "Path" :?> string
-                      if String.Equals(path, own, StringComparison.OrdinalIgnoreCase) then []
-                      else execCommands t |> List.filter isW10WheelCommand |> List.map (fun c -> ScheduledTask(path, c))
-                  with _ -> []
-              yield! found
+                      let programs = actionPrograms t
+                      if String.Equals(path, own, StringComparison.OrdinalIgnoreCase) then None
+                      elif not programs.IsEmpty
+                           && programs |> List.forall (Option.exists isW10WheelCommand)
+                           && startsAtSignIn t then
+                          Some(ScheduledTask(path, String.Join(", ", List.choose id programs)))
+                      else None
+                  with _ -> None
+              yield! Option.toList found
           let folders = try items (invoke folder "GetFolders" [| box 0 |]) with _ -> []
           for f in folders do yield! walk f ]
     walk (rootFolder ())
