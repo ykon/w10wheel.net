@@ -358,13 +358,17 @@ let private findRunValues () =
 let findOthers () =
     (try findTasks () with _ -> []) @ findShortcuts () @ findRunValues ()
 
-// A shortcut is moved to the Recycle Bin (it can be put back); a task or a Run value is deleted
+// A shortcut is moved to the Recycle Bin (it can be put back); a task or a Run value is deleted.
+// Nothing if it is already gone (e.g. deleted by hand after it was found), as a Run value.
 let delete (found: Found) =
     match found with
     | ScheduledTask(path, _) ->
         let i = path.LastIndexOf('\\')
-        let folder = invoke (connect ()) "GetFolder" [| box (if i <= 0 then "\\" else path.Substring(0, i)) |]
-        invoke folder "DeleteTask" [| box (path.Substring(i + 1)); box 0 |] |> ignore
+        try
+            let folder = invoke (connect ()) "GetFolder" [| box (if i <= 0 then "\\" else path.Substring(0, i)) |]
+            invoke folder "DeleteTask" [| box (path.Substring(i + 1)); box 0 |] |> ignore
+        with e when isNotFound e -> ()
+    | Shortcut(file, _) when not (File.Exists(file)) -> ()
     | Shortcut(file, _) ->
         Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
             file, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,

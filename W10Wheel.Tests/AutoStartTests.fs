@@ -138,6 +138,13 @@ let ``the auto starts of all users are told apart`` () =
     Assert.False(AutoStart.isForAllUsers (shortcut Environment.SpecialFolder.Startup))
     Assert.False(AutoStart.isForAllUsers (AutoStart.ScheduledTask(@"\W10Wheel", "W10Wheel.exe")))
 
+// Gone after it was found (e.g. deleted by hand while the confirmation was shown): nothing to do
+[<Fact>]
+let ``an auto start already gone is deleted without an error`` () =
+    let folder = "W10Wheel Tests " + Guid.NewGuid().ToString("N")
+    AutoStart.delete (AutoStart.ScheduledTask(@"\" + folder + @"\W10Wheel", "W10Wheel.exe"))
+    AutoStart.delete (AutoStart.Shortcut(IO.Path.Combine(IO.Path.GetTempPath(), folder, "W10Wheel.lnk"), "W10Wheel.exe"))
+
 // The other tasks offered to be deleted: definitions made in memory (not registered), from the
 // definition of the task of W10Wheel changed
 let private taskNs = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
