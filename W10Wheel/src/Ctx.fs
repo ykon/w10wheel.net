@@ -2045,7 +2045,7 @@ let private autoStartNote () =
     let note =
         match autoStartStatus with
         | Some(Ok(AutoStart.OtherProgram _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
-        | Some(Ok AutoStart.Disabled) -> Some(SettingsForm.NoteKind.Warning, "Disabled in Task Scheduler")
+        | Some(Ok AutoStart.Disabled) -> Some(SettingsForm.NoteKind.Warning, "Disabled in Task Scheduler (Register enables it)")
         | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "The task could not be read")
         | _ when not (isAdmin()) -> Some(SettingsForm.NoteKind.Info, "Available when W10Wheel is running as administrator")
         | _ -> None

@@ -20,7 +20,7 @@ let private JapaneseMessage =
 
         "Auto start", "自動起動";
         "Registered for another W10Wheel.exe", "別の W10Wheel.exe で登録済み";
-        "Disabled in Task Scheduler", "タスクスケジューラーで無効になっています";
+        "Disabled in Task Scheduler (Register enables it)", "タスクスケジューラーで無効になっています (「登録」で有効化)";
         "The task could not be read", "タスクを読み取れません";
         "Register", "登録";
         "Unregister", "解除";
