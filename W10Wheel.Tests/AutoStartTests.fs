@@ -281,6 +281,29 @@ let ``a task run as a group without this user is not`` () =
         asGroup "S-1-5-21-1-2-3-513" root
         (child ["Triggers"; "LogonTrigger"; "UserId"] root).Remove()))
 
+// The state of the task of W10Wheel: its definition made in memory (not registered)
+let private statusOf (exe: string) (change: XElement -> unit) =
+    let doc = XDocument.Parse(AutoStart.taskXml (AutoStart.userSid ()) @"C:\Tools\W10Wheel.exe")
+    change doc.Root
+    AutoStart.statusOf true (AutoStart.definitionOfXml (doc.ToString())) exe
+
+let private withArguments (args: string) (root: XElement) =
+    (child ["Actions"; "Exec"] root).Add(XElement(taskNs.GetName("Arguments"), args))
+
+[<Fact>]
+let ``the task of W10Wheel is registered for this program`` () =
+    Assert.Equal(AutoStart.Registered, statusOf @"C:\Tools\W10Wheel.exe" ignore)
+    Assert.Equal(AutoStart.Registered, statusOf @"C:\Tools\W10Wheel.exe" (withArguments "Left"))
+    Assert.Equal(AutoStart.Disabled, statusOf @"C:\Tools\W10Wheel.exe" (fun root ->
+        (child ["Triggers"; "LogonTrigger"; "Enabled"] root).Value <- "false"))
+    Assert.Equal(AutoStart.OtherProgram @"C:\Tools\W10Wheel.exe", statusOf @"C:\Other\W10Wheel.exe" ignore)
+
+// Changed to a command (e.g. in Task Scheduler): W10Wheel is not started, Register repairs it
+[<Fact>]
+let ``the task of W10Wheel changed to a command is not registered`` () =
+    Assert.Equal(AutoStart.Changed, statusOf @"C:\Tools\W10Wheel.exe" (withArguments "--sendPause true"))
+    Assert.Equal(AutoStart.Registered, statusOf @"C:\Tools\W10Wheel.exe" (withArguments "--restartAdmin"))
+
 // Disabled: it would start W10Wheel twice once enabled again
 [<Fact>]
 let ``a disabled task or logon trigger is offered too`` () =

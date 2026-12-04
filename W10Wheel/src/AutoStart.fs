@@ -193,17 +193,13 @@ let internal taskXml (user: string) (exePath: string) =
     task.ToString()
 
 // The actions of a task: the program of each and its arguments ("" if none), None for one that runs
-// none (e.g. a message)
-let private actionPrograms (task: obj) =
-    items (prop (prop task "Definition") "Actions")
+// none (e.g. a message) (definition: of the task)
+let private actionPrograms (definition: obj) =
+    items (prop definition "Actions")
     |> List.map (fun a ->
         if (prop a "Type" :?> int) = TASK_ACTION_EXEC then
             Some(prop a "Path" :?> string, prop a "Arguments" |> Option.ofObj |> Option.map string |> Option.defaultValue "")
         else None)
-
-// The programs of the actions of a task (those that run a program)
-let private execCommands (task: obj) =
-    actionPrograms task |> List.choose (Option.map fst)
 
 // The actions of a task (actionPrograms) run W10Wheel.exe only, and one starts it (not only commands
 // to the W10Wheel running, e.g. --sendPause true: they do not start it twice)
@@ -243,9 +239,6 @@ let private startsAtSignInOf (enabled: bool) (definition: obj) =
     enabled &&
     items (prop definition "Triggers")
     |> List.exists (fun t -> isSignInTrigger t && (prop t "Enabled" :?> bool))
-
-let private startsAtSignIn (task: obj) =
-    startsAtSignInOf (prop task "Enabled" :?> bool) (prop task "Definition")
 
 // Whether this user is in a group of Task Scheduler (a name or a SID), as the token of W10Wheel tells
 // it (e.g. Users, or Administrators: W10Wheel is running as administrator then)
@@ -298,6 +291,20 @@ type Status =
     // For this program, but not started at sign-in: the task or its logon trigger disabled (e.g. in
     // Task Scheduler). Registering again repairs it.
     | Disabled
+    // For this program, but changed to a command (e.g. --sendPause true, in Task Scheduler): it does
+    // not start W10Wheel. Registering again repairs it.
+    | Changed
+
+// The state of a task of W10Wheel registered (enabled: the task; definition: its definition) for
+// this program (exePath). (Internal: the tests check definitions made in memory, not registered.)
+let internal statusOf (enabled: bool) (definition: obj) (exePath: string) =
+    match actionPrograms definition |> List.choose id with
+    | [program, args] when isSameProgram program exePath ->
+        if isCommandArguments args then Changed
+        elif startsAtSignInOf enabled definition then Registered
+        else Disabled
+    // Without quotes, as the program is shown (Program); "" if it runs none
+    | actions -> OtherProgram (String.Join(", ", actions |> List.map (fun (p, _) -> p.Trim().Trim('"'))))
 
 // The state of the task of W10Wheel for this program (exePath). Throws if Task Scheduler cannot be
 // read (e.g. access denied).
@@ -307,11 +314,7 @@ let getStatus (exePath: string) =
         with e when isNotFound e -> None
     match task with
     | None -> NotRegistered
-    | Some t ->
-        match execCommands t with
-        | [command] when isSameProgram command exePath -> if startsAtSignIn t then Registered else Disabled
-        // Without quotes, as the program is shown (Program); "" if it runs none
-        | commands -> OtherProgram (String.Join(", ", commands |> List.map (fun c -> c.Trim().Trim('"'))))
+    | Some t -> statusOf (prop t "Enabled" :?> bool) (prop t "Definition") exePath
 
 // Registered for this user, or updated (e.g. for another path). Needs W10Wheel running as
 // administrator (the highest privileges).
@@ -374,7 +377,7 @@ let private findTasks () =
               let found =
                   try
                       let path = prop t "Path" :?> string
-                      let programs = actionPrograms t
+                      let programs = actionPrograms (prop t "Definition")
                       if String.Equals(path, own, StringComparison.OrdinalIgnoreCase) then None
                       elif startsW10WheelOnly programs then
                           signInScope (prop t "Definition")

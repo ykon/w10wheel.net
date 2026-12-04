@@ -2050,10 +2050,11 @@ let private isAutoStartHere () =
     | Some(Ok AutoStart.Registered) -> true
     | _ -> false
 
-// Registered, maybe for another program or disabled (Unregister deletes it)
+// Registered, maybe for another program, disabled or changed (Unregister deletes it)
 let private isAutoStartRegistered () =
     match autoStartStatus with
-    | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherProgram _)) | Some(Ok AutoStart.Disabled) -> true
+    | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherProgram _)) | Some(Ok AutoStart.Disabled)
+    | Some(Ok AutoStart.Changed) -> true
     | _ -> false
 
 // The note under the buttons, only when needed: the state is told by the buttons (Register grayed
@@ -2067,6 +2068,7 @@ let private autoStartNote () =
         | _ when not (isAdmin()) -> Some(SettingsForm.NoteKind.Info, "Available when W10Wheel is running as administrator")
         | Some(Ok(AutoStart.OtherProgram _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
         | Some(Ok AutoStart.Disabled) -> Some(SettingsForm.NoteKind.Warning, "Disabled in Task Scheduler (Register enables it)")
+        | Some(Ok AutoStart.Changed) -> Some(SettingsForm.NoteKind.Warning, "Changed in Task Scheduler (Register repairs it)")
         | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "The task could not be read")
         | _ -> None
     note |> Option.map (fun (kind, text) -> kind, convLang text)
