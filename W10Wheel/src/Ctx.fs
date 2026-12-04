@@ -2114,11 +2114,11 @@ let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) 
 // The confirmation of registerAutoStart, once the other auto starts are found (others)
 let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list) =
     let exe = Environment.ProcessPath
-    // Registered for another program (e.g. the Java version, a copy in another folder, or changed
-    // in Task Scheduler to another program or to none): the task is the same (taskName),
-    // replaced by the registration. Said as a replacement, whatever it runs now, with that
-    // before this program (not among the existing ones to be deleted: nothing is left to
-    // start W10Wheel twice).
+    // Registered for another W10Wheel.exe (e.g. the Java version, or a copy in another folder):
+    // the task is the same (taskName), replaced by the registration. Said as a replacement, with
+    // what it runs now before this program (not among the existing ones to be deleted: nothing is
+    // left to start W10Wheel twice). A task changed to run another program is Changed: repaired,
+    // as a registration.
     let replaced =
         match autoStartStatus with
         | Some(Ok(AutoStart.OtherProgram command)) -> Some command
@@ -2129,7 +2129,7 @@ let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list)
         | _ -> ""
     let intro =
         if replaced.IsSome then
-            convLang "The auto start registered now is replaced with this program." + "\n"
+            convLang "The auto start registered for another W10Wheel.exe is replaced with this program." + "\n"
         else ""
     let text =
         sprintf "%s%s\n\n%s%s: %s\n%s: %s\n\n%s"
