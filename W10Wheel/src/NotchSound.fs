@@ -220,11 +220,11 @@ let private playerLoop () =
             // Not to end the thread (which would end W10Wheel): the next notches are played
             | e -> Debug.WriteLine("NotchSound: " + e.ToString())
 
-// Started at the first sound
+// Started at the first sound. Of the normal priority, as the threads of the hooks and of the sender:
+// never above them.
 let private player =
     lazy (
-        let t = Thread(playerLoop, IsBackground = true, Name = "NotchSound",
-                       Priority = ThreadPriority.AboveNormal)
+        let t = Thread(playerLoop, IsBackground = true, Name = "NotchSound")
         t.Start()
         t)
 
