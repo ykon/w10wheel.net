@@ -97,7 +97,7 @@ let ``the task runs the program as administrator at sign-in, unlike the defaults
 let ``the task is named for the user, without the domain, and the SID of the account`` () =
     let name = AutoStart.taskName ()
     let sid = Security.Principal.WindowsIdentity.GetCurrent().User.Value
-    Assert.Equal(sprintf "W10Wheel.NET (%s, %s)" (AutoStart.shortUserName ()) sid, name)
+    Assert.Equal(sprintf "W10Wheel (%s, %s)" (AutoStart.shortUserName ()) sid, name)
     Assert.DoesNotContain(@"\", name)
 
 [<Fact>]
