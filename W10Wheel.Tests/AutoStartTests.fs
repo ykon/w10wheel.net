@@ -126,6 +126,18 @@ let ``the locations of the Run values are shown as in the Registry Editor`` () =
                                    "W10Wheel", "W10Wheel.exe")
     Assert.Equal(@"HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run\W10Wheel", AutoStart.location found)
 
+// Deleting them changes the sign-in of the other users too: told in the confirmation
+[<Fact>]
+let ``the auto starts of all users are told apart`` () =
+    let run hive = AutoStart.RunValue(hive, Microsoft.Win32.RegistryView.Default, "W10Wheel", "W10Wheel.exe")
+    let shortcut folder =
+        AutoStart.Shortcut(IO.Path.Combine(Environment.GetFolderPath(folder), "W10Wheel.lnk"), "W10Wheel.exe")
+    Assert.True(AutoStart.isForAllUsers (run Microsoft.Win32.RegistryHive.LocalMachine))
+    Assert.False(AutoStart.isForAllUsers (run Microsoft.Win32.RegistryHive.CurrentUser))
+    Assert.True(AutoStart.isForAllUsers (shortcut Environment.SpecialFolder.CommonStartup))
+    Assert.False(AutoStart.isForAllUsers (shortcut Environment.SpecialFolder.Startup))
+    Assert.False(AutoStart.isForAllUsers (AutoStart.ScheduledTask(@"\W10Wheel", "W10Wheel.exe")))
+
 // The other tasks offered to be deleted: definitions made in memory (not registered), from the
 // definition of the task of W10Wheel changed
 let private taskNs = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")

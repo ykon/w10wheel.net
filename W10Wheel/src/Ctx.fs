@@ -2086,7 +2086,9 @@ let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) 
     let kind (found: AutoStart.Found) =
         match found with
         | AutoStart.ScheduledTask _ -> "Task Scheduler"
+        | AutoStart.Shortcut _ when AutoStart.isForAllUsers found -> "Startup folder (all users)"
         | AutoStart.Shortcut _ -> "Startup folder"
+        | AutoStart.RunValue _ when AutoStart.isForAllUsers found -> "Registry (Run, all users)"
         | AutoStart.RunValue _ -> "Registry (Run)"
     let lines =
         others |> List.map (fun f ->

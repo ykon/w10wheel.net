@@ -286,6 +286,16 @@ let command (found: Found) =
     match found with
     | ScheduledTask(_, c) | Shortcut(_, c) | RunValue(_, _, _, c) -> c
 
+// For all the users of the computer (the Startup folder of all users, a Run value of HKLM): deleting
+// it changes their sign-in too
+let isForAllUsers (found: Found) =
+    match found with
+    | ScheduledTask _ -> false
+    | Shortcut(file, _) ->
+        String.Equals(Path.GetDirectoryName(file), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
+                      StringComparison.OrdinalIgnoreCase)
+    | RunValue(hive, _, _, _) -> hive = RegistryHive.LocalMachine
+
 // The tasks in all the folders (the hidden ones too) but the task of W10Wheel that start a
 // W10Wheel.exe at the sign-in of this user (enabled or not), and run nothing else: deleting a task
 // deletes all its actions and triggers (not a task run at other times, nor one of another user). A
