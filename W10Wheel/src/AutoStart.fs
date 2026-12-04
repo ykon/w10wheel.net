@@ -85,7 +85,10 @@ let internal isSameProgram (command: string) (exePath: string) =
 // started on battery too (DisallowStartIfOnBatteries is true by default), never stopped (the
 // default ExecutionTimeLimit of 72 hours would end W10Wheel), at the normal priority (7 by default:
 // a lower I/O and memory priority; W10Wheel sets its CPU priority itself), and not started again if
-// it is running. No arguments: the Default properties, as W10Wheel started by hand.
+// it is running. No arguments: the Default properties, as W10Wheel started by hand. Started 10
+// seconds after sign-in (about when Windows starts the Startup and Run items): its hooks installed
+// after those of the programs started at sign-in, they are called first (the last installed low
+// level hook is called first), and the taskbar is ready for the tray icon.
 let internal taskXml (user: string) (exePath: string) =
     let ns = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
     let e (name: string) (content: obj list) = XElement(ns.GetName(name), Array.ofList content)
@@ -96,7 +99,7 @@ let internal taskXml (user: string) (exePath: string) =
                 v "Author" AppDef.PROGRAM_NAME_NET
                 v "Description" "Starts W10Wheel.NET as administrator at sign-in (registered from its settings dialog)" ],
             e "Triggers" [
-                e "LogonTrigger" [ v "Enabled" "true"; v "UserId" user ] ],
+                e "LogonTrigger" [ v "Enabled" "true"; v "UserId" user; v "Delay" "PT10S" ] ],
             e "Principals" [
                 XElement(ns.GetName("Principal"), XAttribute(XName.Get("id"), "Author"),
                     v "UserId" user, v "LogonType" "InteractiveToken", v "RunLevel" "HighestAvailable") ],

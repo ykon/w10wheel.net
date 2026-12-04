@@ -55,6 +55,7 @@ let ``the task runs the program as administrator at sign-in, unlike the defaults
         let element = path |> List.fold (fun (e: XElement) name -> e.Element(ns.GetName(name))) doc.Root
         element.Value
     Assert.Equal(@"PC\user", value ["Triggers"; "LogonTrigger"; "UserId"])
+    Assert.Equal("PT10S", value ["Triggers"; "LogonTrigger"; "Delay"])
     Assert.Equal(@"PC\user", value ["Principals"; "Principal"; "UserId"])
     Assert.Equal("HighestAvailable", value ["Principals"; "Principal"; "RunLevel"])
     Assert.Equal("InteractiveToken", value ["Principals"; "Principal"; "LogonType"])
