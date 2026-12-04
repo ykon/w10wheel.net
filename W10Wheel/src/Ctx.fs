@@ -2027,16 +2027,16 @@ let mutable private autoStartStatus: Result<AutoStart.Status, exn> option = None
 let private readAutoStartStatus () =
     autoStartStatus <- Some(try Ok(AutoStart.getStatus Environment.ProcessPath) with e -> Error e)
 
-// Registered for this program
+// Registered for this program and started at sign-in (else Register repairs or updates it)
 let private isAutoStartHere () =
     match autoStartStatus with
     | Some(Ok AutoStart.Registered) -> true
     | _ -> false
 
-// Registered, maybe for another program (Unregister deletes it)
+// Registered, maybe for another program or disabled (Unregister deletes it)
 let private isAutoStartRegistered () =
     match autoStartStatus with
-    | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherProgram _)) -> true
+    | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherProgram _)) | Some(Ok AutoStart.Disabled) -> true
     | _ -> false
 
 // The note under the buttons, only when needed: the state is told by the buttons (Register grayed
@@ -2045,6 +2045,7 @@ let private autoStartNote () =
     let note =
         match autoStartStatus with
         | Some(Ok(AutoStart.OtherProgram _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
+        | Some(Ok AutoStart.Disabled) -> Some(SettingsForm.NoteKind.Warning, "Disabled in Task Scheduler")
         | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "The task could not be read")
         | _ when not (isAdmin()) -> Some(SettingsForm.NoteKind.Info, "Available when W10Wheel is running as administrator")
         | _ -> None

@@ -191,6 +191,9 @@ type Status =
     | Registered
     // The task runs another program (e.g. W10Wheel moved, or a copy in another folder): its command
     | OtherProgram of string
+    // For this program, but not started at sign-in: the task or its logon trigger disabled (e.g. in
+    // Task Scheduler). Registering again repairs it.
+    | Disabled
 
 // The state of the task of W10Wheel for this program (exePath). Throws if Task Scheduler cannot be
 // read (e.g. access denied).
@@ -202,7 +205,7 @@ let getStatus (exePath: string) =
     | None -> NotRegistered
     | Some t ->
         match execCommands t with
-        | [command] when isSameProgram command exePath -> Registered
+        | [command] when isSameProgram command exePath -> if startsAtSignIn t then Registered else Disabled
         | commands -> OtherProgram (String.Join(", ", commands))
 
 // Registered for this user, or updated (e.g. for another path). Needs W10Wheel running as
