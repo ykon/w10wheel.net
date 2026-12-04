@@ -58,8 +58,13 @@ let private connect () =
 let private rootFolder () =
     invoke (connect ()) "GetFolder" [| box "\\" |]
 
+// The identity of this process (its user), disposed once read: it holds a token
+let private ofIdentity (f: WindowsIdentity -> 'a) =
+    use identity = WindowsIdentity.GetCurrent()
+    f identity
+
 // The user who signs in: with the domain (or the computer), as Task Scheduler takes it
-let userName () = WindowsIdentity.GetCurrent().Name
+let userName () = ofIdentity (fun i -> i.Name)
 
 // Without the domain (or the computer, maybe long): as shown to the user
 let shortUserName () =
@@ -68,7 +73,7 @@ let shortUserName () =
 
 // The SID of the user (e.g. "S-1-5-21-..."): the user of the task, as the name may not be resolved
 // (e.g. an account of Microsoft Entra ID: 0x80070534) and changes with a rename
-let internal userSid () = WindowsIdentity.GetCurrent().User.Value
+let internal userSid () = ofIdentity (fun i -> i.User.Value)
 
 // The task of W10Wheel in the root folder: one per user (each user of the computer can have one),
 // named W10Wheel, not W10Wheel.NET: the auto start of W10Wheel, whatever its version. With the SID
@@ -178,7 +183,7 @@ let private execCommands (task: obj) =
 let private isCurrentUser (userId: string) =
     if String.IsNullOrWhiteSpace(userId) then false
     else
-        let current = WindowsIdentity.GetCurrent().User
+        let current = ofIdentity (fun i -> i.User)
         try
             let sid =
                 if userId.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase) then SecurityIdentifier(userId)
