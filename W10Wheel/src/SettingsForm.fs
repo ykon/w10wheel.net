@@ -1019,6 +1019,8 @@ type SettingsDialog(conv: string -> string) =
     // Why the changes are not stored (e.g. the properties file could not be written), shown at
     // the bottom instead of the hint that they are (Status)
     let mutable status: unit -> (NoteKind * string) option = (fun () -> None)
+    // Called when the dialog is activated (OnActivated)
+    let mutable activated: unit -> unit = ignore
 
     // A change of a number calls changed 300 ms after the last one (changedLater): changed stores
     // the properties, which a button held on a number box would do many times. Called at once
@@ -1304,12 +1306,18 @@ type SettingsDialog(conv: string -> string) =
             changedTimer.Dispose()
             tips.Dispose())
 
+        form.Activated.Add(fun _ -> activated ())
+
     // Called after a setting has been changed in the dialog (not after a properties switch)
     member _.Changed with set (f: unit -> unit) = changed <- f
 
     // Why the changes are not stored (its kind and its text, converted), None if they are: shown at
     // the bottom when the dialog is refreshed
     member _.Status with set (f: unit -> (NoteKind * string) option) = status <- f
+
+    // Called when the dialog is activated (shown, or back from another window or a message box):
+    // to read again what may have changed outside W10Wheel (e.g. the task of the auto start)
+    member _.OnActivated with set (f: unit -> unit) = activated <- f
 
     member _.AddPage (engText: string) =
         let index = pages.Count

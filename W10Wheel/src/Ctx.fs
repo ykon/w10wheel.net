@@ -2021,7 +2021,7 @@ let private restartAsAdmin (owner: IWin32Window) =
     restartAsAdminWith owner (Some OPEN_SETTINGS_ARG)
 
 // The auto start (AutoStart) as shown in the General page: read when the settings dialog is shown
-// and after a change, not at each refresh (Task Scheduler is asked, some milliseconds)
+// or activated and after a change, not at each refresh (Task Scheduler is asked, some milliseconds)
 let mutable private autoStartStatus: Result<AutoStart.Status, exn> option = None
 
 let private readAutoStartStatus () =
@@ -2312,6 +2312,14 @@ let private createSettingsDialog () =
     // Instead of the hint that the changes are stored (storeStatus)
     dialog.Status <- (fun () ->
         storeStatus () |> Option.map (fun text -> SettingsForm.NoteKind.Warning, convLang text))
+    // The task of the auto start read again (some milliseconds): it may have been changed in Task
+    // Scheduler while the dialog was open (e.g. disabled). Refreshed only if its state has changed
+    // (an error compared as any error: its exception is new each time).
+    dialog.OnActivated <- (fun () ->
+        let key status = status |> Option.map (Result.mapError ignore)
+        let old = key autoStartStatus
+        readAutoStartStatus ()
+        if key autoStartStatus <> old then dialog.RefreshValues())
 
     let general = dialog.AddPage "General"
     general.AddComboBox("Language", [DataID.English, "English"; DataID.Japanese, "Japanese"],
