@@ -253,7 +253,8 @@ let getStatus (exePath: string) =
     | Some t ->
         match execCommands t with
         | [command] when isSameProgram command exePath -> if startsAtSignIn t then Registered else Disabled
-        | commands -> OtherProgram (String.Join(", ", commands))
+        // Without quotes, as the program is shown (Program); "" if it runs none
+        | commands -> OtherProgram (String.Join(", ", commands |> List.map (fun c -> c.Trim().Trim('"'))))
 
 // Registered for this user, or updated (e.g. for another path). Needs W10Wheel running as
 // administrator (the highest privileges).

@@ -2114,7 +2114,8 @@ let private registerAutoStart (owner: IWin32Window) =
     let exe = Environment.ProcessPath
     let current =
         match autoStartStatus with
-        | Some(Ok(AutoStart.OtherProgram command)) -> sprintf "\n%s: %s" (convLang "Registered now") command
+        | Some(Ok(AutoStart.OtherProgram command)) when command <> "" ->
+            sprintf "\n%s: %s" (convLang "Registered now") command
         | _ -> ""
     let text =
         sprintf "%s\n\n%s: %s\n%s: %s%s\n\n%s"
