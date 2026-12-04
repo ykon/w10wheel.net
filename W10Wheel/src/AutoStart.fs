@@ -67,12 +67,16 @@ let shortUserName () =
     let name = userName ()
     name.Substring(name.LastIndexOf('\\') + 1)
 
+// The SID of the user (e.g. "S-1-5-21-..."): the user of the task, as the name may not be resolved
+// (e.g. an account of Microsoft Entra ID: 0x80070534) and changes with a rename
+let internal userSid () = WindowsIdentity.GetCurrent().User.Value
+
 // The task of W10Wheel in the root folder: one per user (each user of the computer can have one),
 // named W10Wheel, not W10Wheel.NET: the auto start of W10Wheel, whatever its version. With the SID
 // of the account, as other programs name their tasks of a user (e.g. "OneDrive Startup
 // Task-S-1-5-21-..."): two accounts can have the same name (e.g. a local and a domain account).
 let taskName () =
-    sprintf "%s-%s" AppDef.PROGRAM_NAME (WindowsIdentity.GetCurrent().User.Value)
+    sprintf "%s-%s" AppDef.PROGRAM_NAME (userSid ())
 
 // Whether a program (a task's program, a shortcut's target) is a W10Wheel.exe: its file name, in
 // any case, quoted or not (e.g. the Java or the Rust version too, or a copy in another folder)
@@ -122,7 +126,8 @@ let internal isSameProgram (command: string) (exePath: string) =
 // it is running. No arguments: the Default properties, as W10Wheel started by hand. Started 10
 // seconds after sign-in (about when Windows starts the Startup and Run items): its hooks installed
 // after those of the programs started at sign-in, they are called first (the last installed low
-// level hook is called first), and the taskbar is ready for the tray icon.
+// level hook is called first), and the taskbar is ready for the tray icon. user: the SID of the user
+// (userSid), for the trigger and the principal.
 let internal taskXml (user: string) (exePath: string) =
     let ns = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
     let e (name: string) (content: obj list) = XElement(ns.GetName(name), Array.ofList content)
@@ -246,7 +251,7 @@ let getStatus (exePath: string) =
 // Registered for this user, or updated (e.g. for another path). Needs W10Wheel running as
 // administrator (the highest privileges).
 let register (exePath: string) =
-    let xml = taskXml (userName ()) exePath
+    let xml = taskXml (userSid ()) exePath
     invoke (rootFolder ()) "RegisterTask"
         [| box (taskName ()); box xml; box TASK_CREATE_OR_UPDATE; null; null; box TASK_LOGON_INTERACTIVE_TOKEN; null |]
     |> ignore

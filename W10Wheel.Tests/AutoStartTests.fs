@@ -92,14 +92,16 @@ let ``the program of a task can have environment variables`` () =
 [<Fact>]
 let ``the task runs the program as administrator at sign-in, unlike the defaults of Task Scheduler`` () =
     let exe = @"C:\Program Files\W10Wheel\W10Wheel.exe"
-    let doc = XDocument.Parse(AutoStart.taskXml @"PC\user" exe)
+    // The user as a SID (userSid)
+    let sid = "S-1-5-21-1-2-3-1001"
+    let doc = XDocument.Parse(AutoStart.taskXml sid exe)
     let ns = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
     let value (path: string list) =
         let element = path |> List.fold (fun (e: XElement) name -> e.Element(ns.GetName(name))) doc.Root
         element.Value
-    Assert.Equal(@"PC\user", value ["Triggers"; "LogonTrigger"; "UserId"])
+    Assert.Equal(sid, value ["Triggers"; "LogonTrigger"; "UserId"])
     Assert.Equal("PT10S", value ["Triggers"; "LogonTrigger"; "Delay"])
-    Assert.Equal(@"PC\user", value ["Principals"; "Principal"; "UserId"])
+    Assert.Equal(sid, value ["Principals"; "Principal"; "UserId"])
     Assert.Equal("HighestAvailable", value ["Principals"; "Principal"; "RunLevel"])
     Assert.Equal("InteractiveToken", value ["Principals"; "Principal"; "LogonType"])
     Assert.Equal("false", value ["Settings"; "DisallowStartIfOnBatteries"])
@@ -115,6 +117,7 @@ let ``the task runs the program as administrator at sign-in, unlike the defaults
 [<Fact>]
 let ``the task is named with the SID of the account`` () =
     let sid = Security.Principal.WindowsIdentity.GetCurrent().User.Value
+    Assert.Equal(sid, AutoStart.userSid ())
     Assert.Equal("W10Wheel-" + sid, AutoStart.taskName ())
 
 [<Fact>]
@@ -128,7 +131,7 @@ let ``the locations of the Run values are shown as in the Registry Editor`` () =
 let private taskNs = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
 
 let private isOwnSignIn (change: XElement -> unit) =
-    let doc = XDocument.Parse(AutoStart.taskXml (AutoStart.userName ()) @"C:\Tools\W10Wheel.exe")
+    let doc = XDocument.Parse(AutoStart.taskXml (AutoStart.userSid ()) @"C:\Tools\W10Wheel.exe")
     change doc.Root
     AutoStart.isOwnSignInDefinition (AutoStart.definitionOfXml (doc.ToString()))
 
