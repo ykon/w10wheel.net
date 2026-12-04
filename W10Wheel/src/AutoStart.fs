@@ -17,7 +17,6 @@ open System.IO
 open System.Reflection
 open System.Runtime.ExceptionServices
 open System.Security.Principal
-open System.Text.RegularExpressions
 open System.Xml.Linq
 open Microsoft.Win32
 
