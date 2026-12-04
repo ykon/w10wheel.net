@@ -2111,9 +2111,8 @@ let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) 
         failed.IsEmpty
     else false
 
-// Registered for this program (a task of Task Scheduler) after a confirmation. The other auto starts
-// of W10Wheel are searched first (a second or so): if any, they are deleted before (deleteExisting).
-let private registerAutoStart (owner: IWin32Window) =
+// The confirmation of registerAutoStart, once the other auto starts are found (others)
+let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list) =
     let exe = Environment.ProcessPath
     // Registered for another program (e.g. the Java version, a copy in another folder, or changed
     // in Task Scheduler to another program or to none): the task is the same (taskName),
@@ -2141,13 +2140,32 @@ let private registerAutoStart (owner: IWin32Window) =
     let heading, action =
         if replaced.IsSome then "Replace the auto start?", "Replace"
         else "Register the auto start?", "Register"
-    let others = withWaitCursor AutoStart.findOthers
     if (others.IsEmpty || deleteExisting owner others)
        && confirmWith TaskDialogIcon.Shield owner (convLang heading) text (convLang action) then
         try AutoStart.register exe
         with e -> showError owner (convLang "The auto start could not be registered") e
         readAutoStartStatus ()
         refreshSettingsLater ()
+
+// Registered for this program (a task of Task Scheduler) after a confirmation. The state is read
+// again first: the confirmation says what it does as it is now (e.g. a replacement, after a read
+// that failed). If it cannot be read, neither what Register would do nor the other auto starts can
+// be told: the error is shown before anything is deleted or confirmed (Register stays enabled, to try
+// again). If it is registered here now (e.g. by another W10Wheel meanwhile), there is nothing to do.
+// Else the other auto starts of W10Wheel are searched (a second or so): if any, they are deleted
+// before (deleteExisting).
+let private registerAutoStart (owner: IWin32Window) =
+    let others =
+        withWaitCursor (fun () ->
+            readAutoStartStatus ()
+            match autoStartStatus with
+            | Some(Ok AutoStart.Registered) | Some(Error _) | None -> []
+            | Some(Ok _) -> AutoStart.findOthers ())
+    refreshSettingsLater ()
+    match autoStartStatus with
+    | Some(Error e) -> showError owner (convLang "The auto start could not be registered") e
+    | Some(Ok AutoStart.Registered) | None -> ()
+    | Some(Ok _) -> confirmRegister owner others
 
 // The task of W10Wheel deleted after a confirmation (the other auto starts are left as they are)
 let private unregisterAutoStart (owner: IWin32Window) =
