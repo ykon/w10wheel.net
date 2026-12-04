@@ -203,10 +203,13 @@ let private playerLoop () =
                     match current with
                     | Some s when s.kind = k && s.volume = v -> s
                     | _ ->
-                        // Made first, ready to be kept: if they cannot be, nothing has changed
-                        let next = makeSounds k v
-                        // The sound playing stopped: its memory may be freed at the next change
+                        // The sound playing stopped (its memory may be freed at the next change),
+                        // before the new sounds are made: nothing can fail between their making
+                        // and their switch (they would not be freed)
                         WinAPI.PlaySound(IntPtr.Zero, IntPtr.Zero, 0u) |> ignore
+                        // Made ready to be kept: if they cannot be, nothing has changed (but the
+                        // sound stopped)
+                        let next = makeSounds k v
                         // Switched with nothing made (current and previous never the same sounds,
                         // freed twice), then the oldest freed
                         let oldest = previous
