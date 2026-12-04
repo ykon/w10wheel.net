@@ -104,6 +104,46 @@ let ``the locations of the Run values are shown as in the Registry Editor`` () =
                                    "W10Wheel", "W10Wheel.exe")
     Assert.Equal(@"HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run\W10Wheel", AutoStart.location found)
 
+// The other tasks offered to be deleted: definitions made in memory (not registered), from the
+// definition of the task of W10Wheel changed
+let private taskNs = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
+
+let private isOwnSignIn (change: XElement -> unit) =
+    let doc = XDocument.Parse(AutoStart.taskXml (AutoStart.userName ()) @"C:\Tools\W10Wheel.exe")
+    change doc.Root
+    AutoStart.isOwnSignInDefinition true (AutoStart.definitionOfXml (doc.ToString()))
+
+let private child (path: string list) (root: XElement) =
+    path |> List.fold (fun (e: XElement) name -> e.Element(taskNs.GetName(name))) root
+
+[<Fact>]
+let ``a task started at the sign-in of this user as this user is offered`` () =
+    Assert.True(isOwnSignIn ignore)
+
+[<Fact>]
+let ``a task started at the sign-in of any user as this user is offered`` () =
+    Assert.True(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "UserId"] root).Remove()))
+
+[<Fact>]
+let ``a task also started at other times is not`` () =
+    Assert.False(isOwnSignIn (fun root ->
+        (child ["Triggers"] root).Add(
+            XElement(taskNs.GetName("TimeTrigger"),
+                     XElement(taskNs.GetName("StartBoundary"), "2026-01-01T00:00:00"),
+                     XElement(taskNs.GetName("Enabled"), "true")))))
+
+[<Fact>]
+let ``a task started at the sign-in of another user is not`` () =
+    Assert.False(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "UserId"] root).Value <- "S-1-5-18"))
+
+[<Fact>]
+let ``a task run as another user is not`` () =
+    Assert.False(isOwnSignIn (fun root -> (child ["Principals"; "Principal"; "UserId"] root).Value <- "S-1-5-18"))
+
+[<Fact>]
+let ``a task whose logon trigger is disabled is not`` () =
+    Assert.False(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "Enabled"] root).Value <- "false"))
+
 // Only read: the state of the task and the other auto starts of this computer, whatever they are
 [<Fact>]
 let ``Task Scheduler and the other places can be read`` () =

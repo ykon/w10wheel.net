@@ -165,11 +165,11 @@ let private actionPrograms (task: obj) =
 let private execCommands (task: obj) =
     actionPrograms task |> List.choose id
 
-// Whether the user of a trigger (a name, with the domain or not, or a SID; none: any user) is the
-// user who runs W10Wheel. Compared by SID: the same name can be of another account (e.g. a local
-// and a domain account); by name if it cannot be resolved.
+// Whether a user of Task Scheduler (a name, with the domain or not, or a SID) is the user who runs
+// W10Wheel. Compared by SID: the same name can be of another account (e.g. a local and a domain
+// account); by name if it cannot be resolved. None (e.g. a principal that is a group): not.
 let private isCurrentUser (userId: string) =
-    if String.IsNullOrWhiteSpace(userId) then true
+    if String.IsNullOrWhiteSpace(userId) then false
     else
         let current = WindowsIdentity.GetCurrent().User
         try
@@ -180,14 +180,41 @@ let private isCurrentUser (userId: string) =
         with _ ->
             String.Equals(userId, userName (), StringComparison.OrdinalIgnoreCase)
 
+// A logon trigger for this user or any user (no user)
+let private isSignInTrigger (trigger: obj) =
+    (prop trigger "Type" :?> int) = TASK_TRIGGER_LOGON &&
+    (let userId = prop trigger "UserId" :?> string
+     String.IsNullOrWhiteSpace(userId) || isCurrentUser userId)
+
 // Started when this user signs in: the task enabled, with an enabled logon trigger for this user or
-// any user
+// any user (definition: of the task)
+let private startsAtSignInOf (enabled: bool) (definition: obj) =
+    enabled &&
+    items (prop definition "Triggers")
+    |> List.exists (fun t -> isSignInTrigger t && (prop t "Enabled" :?> bool))
+
 let private startsAtSignIn (task: obj) =
-    (prop task "Enabled" :?> bool) &&
-    items (prop (prop task "Definition") "Triggers")
-    |> List.exists (fun t ->
-        (prop t "Type" :?> int) = TASK_TRIGGER_LOGON && (prop t "Enabled" :?> bool) &&
-        isCurrentUser (prop t "UserId" :?> string))
+    startsAtSignInOf (prop task "Enabled" :?> bool) (prop task "Definition")
+
+// Started at the sign-in of this user only, as this user: also all its triggers are logon triggers
+// (deleting the task deletes them all: none to start it at other times, nor at the sign-in of
+// another user), and it runs as this user (its principal: not another user nor a group, as whom a
+// trigger for any user would start it for others). (Internal: the tests check definitions made in
+// memory, not registered.)
+let internal isOwnSignInDefinition (enabled: bool) (definition: obj) =
+    startsAtSignInOf enabled definition &&
+    items (prop definition "Triggers") |> List.forall isSignInTrigger &&
+    isCurrentUser (prop (prop definition "Principal") "UserId" :?> string)
+
+let private isOwnSignInTask (task: obj) =
+    isOwnSignInDefinition (prop task "Enabled" :?> bool) (prop task "Definition")
+
+// A definition of a task read from its XML, not registered (for the tests)
+let internal definitionOfXml (xml: string) =
+    let definition = invoke (connect ()) "NewTask" [| box 0 |]
+    call (fun () -> definition.GetType().InvokeMember("XmlText", BindingFlags.SetProperty, null, definition, [| box xml |]))
+    |> ignore
+    definition
 
 type Status =
     | NotRegistered
@@ -265,7 +292,7 @@ let private findTasks () =
                       if String.Equals(path, own, StringComparison.OrdinalIgnoreCase) then None
                       elif not programs.IsEmpty
                            && programs |> List.forall (Option.exists isW10WheelProgram)
-                           && startsAtSignIn t then
+                           && isOwnSignInTask t then
                           Some(ScheduledTask(path, String.Join(", ", List.choose id programs)))
                       else None
                   with _ -> None
