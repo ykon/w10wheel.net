@@ -610,8 +610,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addRow [b :> Control, 3]
 
     // Buttons of actions side by side (e.g. Register and Unregister), each as AddButton without an
-    // icon: its text, its action and whether it is enabled. tip: on all of them.
-    member _.AddButtons (buttons: (string * (unit -> unit) * (unit -> bool)) list, ?tip: string) =
+    // icon: its text, its action and whether it is enabled. labelText: before them, as the label of a
+    // ComboBox (e.g. Auto start); tip: on all of them.
+    member _.AddButtons (buttons: (string * (unit -> unit) * (unit -> bool)) list, ?labelText: string, ?tip: string) =
         // The margins of a control of a row (3), the buttons spaced by theirs
         let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                         WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding.Empty)
@@ -627,8 +628,14 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                     retext = (fun () -> b.Text <- conv engText) }
                 panel.Controls.Add(b)
                 b :> Control ]
-        tipOn made tip None
-        addRow [panel :> Control, 3]
+        match labelText with
+        | Some engText ->
+            let l = label engText
+            tipOn (l :> Control :: made) tip None
+            addRow [l :> Control, 1; panel :> Control, 2]
+        | None ->
+            tipOn made tip None
+            addRow [panel :> Control, 3]
 
     // A short note (e.g. what a setting of the page depends on): Info if no kind
     member _.AddNote (engText: string, ?kind: NoteKind) =

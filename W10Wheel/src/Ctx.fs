@@ -2039,18 +2039,16 @@ let private isAutoStartRegistered () =
     | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherProgram _)) -> true
     | _ -> false
 
-// Without an icon (Plain), as the state of the custom table: a warning only if it needs a look. Not
-// as administrator, the note under the buttons has the only Info icon.
+// The note under the buttons, only when needed: the state is told by the buttons (Register grayed
+// once registered, Unregister while not). A warning first, else why the buttons are grayed.
 let private autoStartNote () =
-    let state =
+    let note =
         match autoStartStatus with
-        | Some(Ok AutoStart.Registered) -> Some(SettingsForm.NoteKind.Plain, "Registered")
-        | Some(Ok AutoStart.NotRegistered) -> Some(SettingsForm.NoteKind.Plain, "Not registered")
         | Some(Ok(AutoStart.OtherProgram _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
-        | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "Could not be read")
-        | None -> None
-    state |> Option.map (fun (kind, text) ->
-        kind, sprintf "%s: %s" (convLang "Auto start at sign-in (as administrator)") (convLang text))
+        | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "The task could not be read")
+        | _ when not (isAdmin()) -> Some(SettingsForm.NoteKind.Info, "Available when W10Wheel is running as administrator")
+        | _ -> None
+    note |> Option.map (fun (kind, text) -> kind, convLang text)
 
 // Reading all the tasks takes a second or so (AutoStart.findOthers)
 let private withWaitCursor (f: unit -> 'a) =
@@ -2333,15 +2331,14 @@ let private createSettingsDialog () =
     // The auto start: registered and unregistered as administrator only (the task runs with the
     // highest privileges)
     general.AddGap()
-    general.AddStatus(autoStartNote)
     general.AddButtons(
         [ "Register", (fun () -> registerAutoStart dialog.Owner),
               (fun () -> isAdmin() && not restarting && not (isAutoStartHere()))
           "Unregister", (fun () -> unregisterAutoStart dialog.Owner),
               (fun () -> isAdmin() && not restarting && isAutoStartRegistered()) ],
+        labelText = "Auto start",
         tip = "A task of Task Scheduler: W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control")
-    if not (isAdmin()) then
-        general.AddNote("Available when W10Wheel is running as administrator")
+    general.AddStatus(autoStartNote)
 
     let trigger = dialog.AddPage "Trigger"
     // A key that starts scroll mode: the hook on and a key (not None, from the properties of 2.8.x

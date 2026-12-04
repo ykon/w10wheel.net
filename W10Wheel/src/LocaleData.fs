@@ -18,11 +18,9 @@ let private JapaneseMessage =
         "Asked when W10Wheel is not running as administrator",
             "W10Wheel が管理者として実行されていない場合に確認します";
 
-        "Auto start at sign-in (as administrator)", "サインイン時の自動起動 (管理者として)";
-        "Registered", "登録済み";
-        "Not registered", "未登録";
+        "Auto start", "自動起動";
         "Registered for another W10Wheel.exe", "別の W10Wheel.exe で登録済み";
-        "Could not be read", "読み取れません";
+        "The task could not be read", "タスクを読み取れません";
         "Register", "登録";
         "Unregister", "解除";
         "A task of Task Scheduler: W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control",
