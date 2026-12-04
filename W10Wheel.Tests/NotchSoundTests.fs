@@ -107,33 +107,45 @@ let ``the notch sound plays nothing when it is disabled, out of Real Wheel Mode,
     Assert.Equal(4, h)
     Assert.Empty(takeNotchesPlayed ())
 
-// The Default properties loaded from a file of these lines (in the folder of the tests, see StoreTests)
-let private loadLines (lines: string list) =
+// The Default properties loaded from the folder of the tests emptied (see StoreTests): the default
+// values
+let private loadEmpty () =
     reset DataID.Middle DataID.None
     for f in IO.Directory.GetFiles(Properties.USER_DIR) do
         IO.File.SetAttributes(f, IO.FileAttributes.Normal)
         IO.File.Delete(f)
     Ctx.setSelectedProperties Properties.DEFAULT_DEF
     Ctx.loadProperties true
+
+// Their file written with these lines, then reloaded (the settings before are not reset)
+let private reloadLines (lines: string list) =
     IO.File.WriteAllText(Properties.getPath Properties.DEFAULT_DEF, String.Join("\r\n", lines) + "\r\n")
     Assert.True(Ctx.ForTests.reloadProperties ())
 
 let private settings () =
     NotchSound.isEnabled (), NotchSound.getKind (), NotchSound.getVolume ()
 
+let private NOT_DEFAULTS = [ "notchSound=true"; "notchSoundType=Plastic"; "notchSoundVolume=80" ]
+
 [<Fact>]
 let ``the notch sound settings are loaded, an invalid one is its default, and Reset sets them back`` () =
-    loadLines [ "notchSound=true"; "notchSoundType=Plastic"; "notchSoundVolume=80" ]
-    Assert.Equal((true, NotchSound.Plastic, 80), settings ())
+    loadEmpty ()
     // The defaults kept at the start (Harness), before the tests changed any setting
     Assert.Equal(Some "False", Ctx.ForTests.defaultSetting DataID.notchSound)
     Assert.Equal(Some DataID.Ratchet, Ctx.ForTests.defaultSetting DataID.notchSoundType)
     Assert.Equal(Some "50", Ctx.ForTests.defaultSetting DataID.notchSoundVolume)
+    Assert.Equal((false, NotchSound.Ratchet, 50), settings ())
 
-    // Out of the range (1-100) or unknown: the default, not the value of the file before
-    loadLines [ "notchSound=true"; "notchSoundType=Bell"; "notchSoundVolume=0" ]
+    reloadLines NOT_DEFAULTS
+    Assert.Equal((true, NotchSound.Plastic, 80), settings ())
+
+    // Out of the range (1-100) or unknown: the default, not the value of the file before (each
+    // reloaded over the values that are not the defaults)
+    reloadLines [ "notchSound=true"; "notchSoundType=Bell"; "notchSoundVolume=0" ]
     Assert.Equal((true, NotchSound.Ratchet, 50), settings ())
-    loadLines [ "notchSound=yes"; "notchSoundType=Click"; "notchSoundVolume=101" ]
+    reloadLines NOT_DEFAULTS
+    Assert.Equal((true, NotchSound.Plastic, 80), settings ())
+    reloadLines [ "notchSound=yes"; "notchSoundType=Click"; "notchSoundVolume=101" ]
     Assert.Equal((false, NotchSound.Click, 50), settings ())
 
     // Stored as set, read back
