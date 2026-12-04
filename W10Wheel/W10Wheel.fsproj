@@ -28,6 +28,7 @@
     <Compile Include="src\WinAPI.fs" />
     <Compile Include="src\NotchSound.fs" />
     <Compile Include="src\Host.fs" />
+    <Compile Include="src\AutoStart.fs" />
     <Compile Include="src\Apps.fs" />
     <Compile Include="src\WinError.fs" />
     <Compile Include="src\InputThread.fs" />

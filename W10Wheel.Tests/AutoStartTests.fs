@@ -1,0 +1,87 @@
+﻿module AutoStartTests
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// The auto start (AutoStart): the commands of the other auto starts, and the definition of the
+// task. Nothing is registered nor deleted (that needs W10Wheel running as administrator and
+// changes Task Scheduler): checked by hand.
+
+open System
+open System.Xml.Linq
+open Xunit
+
+[<Theory>]
+[<InlineData(@"C:\Tools\W10Wheel.exe")>]
+[<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel.exe""")>]
+[<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel.exe"" Left")>]
+[<InlineData(@"C:\Tools\w10wheel.EXE --sendExit")>]
+[<InlineData(@"W10Wheel.exe")>]
+[<InlineData(@"C:/Tools/W10Wheel.exe")>]
+let ``a command of a W10Wheel.exe is found`` (command: string) =
+    Assert.True(AutoStart.isW10WheelCommand command)
+
+[<Theory>]
+[<InlineData(@"C:\Tools\MyW10Wheel.exe")>]
+[<InlineData(@"C:\Tools\W10Wheel.exe.bak")>]
+[<InlineData(@"C:\Tools\W10Wheel.jar")>]
+[<InlineData(@"C:\W10Wheel.exe\other.exe")>]
+[<InlineData("")>]
+[<InlineData(null)>]
+let ``another command is not`` (command: string) =
+    Assert.False(AutoStart.isW10WheelCommand command)
+
+[<Fact>]
+let ``the program of a task is compared as a full path, quoted or not, in any case`` () =
+    let exe = @"C:\Program Files\W10Wheel\W10Wheel.exe"
+    Assert.True(AutoStart.isSameProgram @"""C:\Program Files\W10Wheel\W10Wheel.exe""" exe)
+    Assert.True(AutoStart.isSameProgram @"c:\program files\w10wheel\w10wheel.exe" exe)
+    Assert.True(AutoStart.isSameProgram @"C:\Program Files\W10Wheel\..\W10Wheel\W10Wheel.exe" exe)
+    Assert.False(AutoStart.isSameProgram @"C:\Tools\W10Wheel.exe" exe)
+
+[<Fact>]
+let ``the program of a task can have environment variables`` () =
+    let exe = Environment.ExpandEnvironmentVariables(@"%LOCALAPPDATA%\W10Wheel\W10Wheel.exe")
+    Assert.True(AutoStart.isSameProgram @"%LOCALAPPDATA%\W10Wheel\W10Wheel.exe" exe)
+
+[<Fact>]
+let ``the task runs the program as administrator at sign-in, unlike the defaults of Task Scheduler`` () =
+    let exe = @"C:\Program Files\W10Wheel\W10Wheel.exe"
+    let doc = XDocument.Parse(AutoStart.taskXml @"PC\user" exe)
+    let ns = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
+    let value (path: string list) =
+        let element = path |> List.fold (fun (e: XElement) name -> e.Element(ns.GetName(name))) doc.Root
+        element.Value
+    Assert.Equal(@"PC\user", value ["Triggers"; "LogonTrigger"; "UserId"])
+    Assert.Equal(@"PC\user", value ["Principals"; "Principal"; "UserId"])
+    Assert.Equal("HighestAvailable", value ["Principals"; "Principal"; "RunLevel"])
+    Assert.Equal("InteractiveToken", value ["Principals"; "Principal"; "LogonType"])
+    Assert.Equal("false", value ["Settings"; "DisallowStartIfOnBatteries"])
+    Assert.Equal("false", value ["Settings"; "StopIfGoingOnBatteries"])
+    Assert.Equal("PT0S", value ["Settings"; "ExecutionTimeLimit"])
+    Assert.Equal("4", value ["Settings"; "Priority"])
+    Assert.Equal("IgnoreNew", value ["Settings"; "MultipleInstancesPolicy"])
+    Assert.Equal("\"" + exe + "\"", value ["Actions"; "Exec"; "Command"])
+    Assert.Equal(@"C:\Program Files\W10Wheel", value ["Actions"; "Exec"; "WorkingDirectory"])
+    // No arguments: the Default properties
+    Assert.Null(doc.Root.Element(ns.GetName("Actions")).Element(ns.GetName("Exec")).Element(ns.GetName("Arguments")))
+
+[<Fact>]
+let ``the task is named for the user, without the domain`` () =
+    let name = AutoStart.taskName ()
+    Assert.StartsWith("W10Wheel.NET (", name)
+    Assert.DoesNotContain(@"\", name)
+
+[<Fact>]
+let ``the locations of the Run values are shown as in the Registry Editor`` () =
+    let found = AutoStart.RunValue(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry32,
+                                   "W10Wheel", "W10Wheel.exe")
+    Assert.Equal(@"HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run\W10Wheel", AutoStart.location found)
+
+// Only read: the state of the task and the other auto starts of this computer, whatever they are
+[<Fact>]
+let ``Task Scheduler and the other places can be read`` () =
+    AutoStart.getStatus @"C:\Tools\W10Wheel.exe" |> ignore
+    AutoStart.findOthers () |> ignore

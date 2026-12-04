@@ -1,0 +1,254 @@
+﻿module AutoStart
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// The auto start at sign-in as administrator: a task of Task Scheduler, registered and deleted from
+// the settings dialog (General page). A shortcut in the Startup folder or a Run value, even set to
+// run as administrator, is not started at sign-in: Windows skips the items that need elevation.
+// The task runs with the highest privileges of the user (no UAC prompt). The other auto starts of a
+// W10Wheel.exe (tasks, shortcuts in the Startup folders, Run values) are found, to be deleted: with
+// two, W10Wheel would be started twice (the second exits as a double launch).
+
+open System
+open System.IO
+open System.Reflection
+open System.Runtime.ExceptionServices
+open System.Security.Principal
+open System.Text.RegularExpressions
+open System.Xml.Linq
+open Microsoft.Win32
+
+// Task Scheduler 2.0 (Schedule.Service) and WScript.Shell by late binding (IDispatch): no interop
+// assembly nor package. InvokeMember wraps the errors (COMException) in TargetInvocationException:
+// unwrapped, for their messages.
+let private call (f: unit -> obj) =
+    try f ()
+    with :? TargetInvocationException as e when not (isNull e.InnerException) ->
+        ExceptionDispatchInfo.Capture(e.InnerException).Throw()
+        null
+
+let private invoke (o: obj) (name: string) (args: obj[]) =
+    call (fun () -> o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args))
+
+let private prop (o: obj) (name: string) =
+    call (fun () -> o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, null))
+
+// The items of a collection of Task Scheduler (indexed from 1)
+let private items (collection: obj) =
+    let count = prop collection "Count" :?> int
+    [ for i in 1 .. count ->
+        call (fun () -> collection.GetType().InvokeMember("Item", BindingFlags.GetProperty, null, collection, [| box i |])) ]
+
+let private TASK_ENUM_HIDDEN = 1
+let private TASK_CREATE_OR_UPDATE = 6
+let private TASK_LOGON_INTERACTIVE_TOKEN = 3
+let private TASK_ACTION_EXEC = 0
+// The task (or its folder) does not exist
+let private isNotFound (e: exn) =
+    e.HResult = 0x80070002 || e.HResult = 0x80070003
+
+let private connect () =
+    let service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true))
+    invoke service "Connect" [||] |> ignore
+    service
+
+let private rootFolder () =
+    invoke (connect ()) "GetFolder" [| box "\\" |]
+
+// The user who signs in: with the domain (or the computer), as Task Scheduler takes it
+let userName () = WindowsIdentity.GetCurrent().Name
+
+// The task of W10Wheel in the root folder: one per user (each user of the computer can have one)
+let taskName () =
+    let name = userName ()
+    sprintf "%s (%s)" AppDef.PROGRAM_NAME_NET (name.Substring(name.LastIndexOf('\\') + 1))
+
+// Whether a command (a task's program, a shortcut's target, a Run value) runs a W10Wheel.exe: its
+// file name, in any case, quoted or not, maybe with arguments (e.g. the Java or the Rust version
+// too, or a copy in another folder)
+let internal isW10WheelCommand (command: string) =
+    not (isNull command) &&
+    Regex.IsMatch(command, @"(?:^|[\\/""\s])W10Wheel\.exe(?:$|[""\s])", RegexOptions.IgnoreCase)
+
+// The program of a task's action as a full path (quoted or not, maybe with environment variables)
+let internal programPath (command: string) =
+    let path = Environment.ExpandEnvironmentVariables(command.Trim().Trim('"'))
+    try Path.GetFullPath(path) with _ -> path
+
+let internal isSameProgram (command: string) (exePath: string) =
+    String.Equals(programPath command, programPath exePath, StringComparison.OrdinalIgnoreCase)
+
+// The definition of the task (the XML of Task Scheduler). Not as the defaults of Task Scheduler:
+// started on battery too (DisallowStartIfOnBatteries is true by default), never stopped (the
+// default ExecutionTimeLimit of 72 hours would end W10Wheel), at the normal priority (7 by default:
+// a lower I/O and memory priority; W10Wheel sets its CPU priority itself), and not started again if
+// it is running. No arguments: the Default properties, as W10Wheel started by hand.
+let internal taskXml (user: string) (exePath: string) =
+    let ns = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
+    let e (name: string) (content: obj list) = XElement(ns.GetName(name), Array.ofList content)
+    let v (name: string) (value: string) = XElement(ns.GetName(name), value)
+    let task =
+        XElement(ns.GetName("Task"), XAttribute(XName.Get("version"), "1.2"),
+            e "RegistrationInfo" [
+                v "Author" AppDef.PROGRAM_NAME_NET
+                v "Description" "Starts W10Wheel.NET as administrator at sign-in (registered from its settings dialog)" ],
+            e "Triggers" [
+                e "LogonTrigger" [ v "Enabled" "true"; v "UserId" user ] ],
+            e "Principals" [
+                XElement(ns.GetName("Principal"), XAttribute(XName.Get("id"), "Author"),
+                    v "UserId" user, v "LogonType" "InteractiveToken", v "RunLevel" "HighestAvailable") ],
+            e "Settings" [
+                v "MultipleInstancesPolicy" "IgnoreNew"
+                v "DisallowStartIfOnBatteries" "false"
+                v "StopIfGoingOnBatteries" "false"
+                v "AllowHardTerminate" "true"
+                v "StartWhenAvailable" "false"
+                v "RunOnlyIfNetworkAvailable" "false"
+                e "IdleSettings" [ v "StopOnIdleEnd" "false"; v "RestartOnIdle" "false" ]
+                v "AllowStartOnDemand" "true"
+                v "Enabled" "true"
+                v "Hidden" "false"
+                v "RunOnlyIfIdle" "false"
+                v "WakeToRun" "false"
+                v "ExecutionTimeLimit" "PT0S"
+                v "Priority" "4" ],
+            XElement(ns.GetName("Actions"), XAttribute(XName.Get("Context"), "Author"),
+                e "Exec" [
+                    // Quoted: a path with spaces
+                    v "Command" ("\"" + exePath + "\"")
+                    v "WorkingDirectory" (Path.GetDirectoryName(exePath)) ]))
+    task.ToString()
+
+// The programs of the actions of a task (those that run a program)
+let private execCommands (task: obj) =
+    let definition = prop task "Definition"
+    items (prop definition "Actions")
+    |> List.filter (fun a -> (prop a "Type" :?> int) = TASK_ACTION_EXEC)
+    |> List.map (fun a -> prop a "Path" :?> string)
+
+type Status =
+    | NotRegistered
+    | Registered
+    // The task runs another program (e.g. W10Wheel moved, or a copy in another folder): its command
+    | OtherProgram of string
+
+// The state of the task of W10Wheel for this program (exePath). Throws if Task Scheduler cannot be
+// read (e.g. access denied).
+let getStatus (exePath: string) =
+    let task =
+        try Some(invoke (rootFolder ()) "GetTask" [| box (taskName ()) |])
+        with e when isNotFound e -> None
+    match task with
+    | None -> NotRegistered
+    | Some t ->
+        match execCommands t with
+        | [command] when isSameProgram command exePath -> Registered
+        | commands -> OtherProgram (String.Join(", ", commands))
+
+// Registered for this user, or updated (e.g. for another path). Needs W10Wheel running as
+// administrator (the highest privileges).
+let register (exePath: string) =
+    let xml = taskXml (userName ()) exePath
+    invoke (rootFolder ()) "RegisterTask"
+        [| box (taskName ()); box xml; box TASK_CREATE_OR_UPDATE; null; null; box TASK_LOGON_INTERACTIVE_TOKEN; null |]
+    |> ignore
+
+// Nothing if it is not registered
+let unregister () =
+    try invoke (rootFolder ()) "DeleteTask" [| box (taskName ()); box 0 |] |> ignore
+    with e when isNotFound e -> ()
+
+// Another auto start of a W10Wheel.exe
+type Found =
+    // The path of the task (with its folders) and its command
+    | ScheduledTask of path: string * command: string
+    // A shortcut in a Startup folder and its target
+    | Shortcut of file: string * target: string
+    // A value of a Run key (its hive and view), its name and its command
+    | RunValue of hive: RegistryHive * view: RegistryView * name: string * command: string
+
+let private RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run"
+
+// Where it is, as shown to the user (e.g. "HKLM\Software\WOW6432Node\...\Run\W10Wheel")
+let location (found: Found) =
+    match found with
+    | ScheduledTask(path, _) -> path
+    | Shortcut(file, _) -> file
+    | RunValue(hive, view, name, _) ->
+        let root = if hive = RegistryHive.CurrentUser then "HKCU" else "HKLM"
+        let key = if view = RegistryView.Registry32 then RUN_KEY.Replace(@"Software\", @"Software\WOW6432Node\") else RUN_KEY
+        sprintf @"%s\%s\%s" root key name
+
+let command (found: Found) =
+    match found with
+    | ScheduledTask(_, c) | Shortcut(_, c) | RunValue(_, _, _, c) -> c
+
+// The tasks in all the folders (the hidden ones too) but the task of W10Wheel. A task or a folder
+// that cannot be read is skipped.
+let private findTasks () =
+    let own = "\\" + taskName ()
+    let rec walk (folder: obj) =
+        [ let tasks = try items (invoke folder "GetTasks" [| box TASK_ENUM_HIDDEN |]) with _ -> []
+          for t in tasks do
+              let found =
+                  try
+                      let path = prop t "Path" :?> string
+                      if String.Equals(path, own, StringComparison.OrdinalIgnoreCase) then []
+                      else execCommands t |> List.filter isW10WheelCommand |> List.map (fun c -> ScheduledTask(path, c))
+                  with _ -> []
+              yield! found
+          let folders = try items (invoke folder "GetFolders" [| box 0 |]) with _ -> []
+          for f in folders do yield! walk f ]
+    walk (rootFolder ())
+
+// The shortcuts of the Startup folders (this user's and all users')
+let private findShortcuts () =
+    let shell = lazy (Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)))
+    [ for folder in [Environment.SpecialFolder.Startup; Environment.SpecialFolder.CommonStartup] do
+        let dir = Environment.GetFolderPath(folder)
+        let files = try (if dir <> "" then Directory.GetFiles(dir, "*.lnk") else [||]) with _ -> [||]
+        for file in files do
+            let target = try prop (invoke shell.Value "CreateShortcut" [| box file |]) "TargetPath" :?> string with _ -> null
+            if isW10WheelCommand target then yield Shortcut(file, target) ]
+
+// The Run values of this user and of all users (also those of the 32-bit programs)
+let private findRunValues () =
+    [ for hive, view in [RegistryHive.CurrentUser, RegistryView.Default
+                         RegistryHive.LocalMachine, RegistryView.Registry64
+                         RegistryHive.LocalMachine, RegistryView.Registry32] do
+        let values =
+            try
+                use baseKey = RegistryKey.OpenBaseKey(hive, view)
+                use key = baseKey.OpenSubKey(RUN_KEY)
+                if isNull key then []
+                else
+                    [ for name in key.GetValueNames() do
+                        match key.GetValue(name) with
+                        | :? string as c when isW10WheelCommand c -> yield RunValue(hive, view, name, c)
+                        | _ -> () ]
+            with _ -> []
+        yield! values ]
+
+// The other auto starts of a W10Wheel.exe (the task of W10Wheel left out: it is replaced). Each
+// place that cannot be read is skipped. Reading all the tasks takes a second or so.
+let findOthers () =
+    (try findTasks () with _ -> []) @ findShortcuts () @ findRunValues ()
+
+// A shortcut is moved to the Recycle Bin (it can be put back); a task or a Run value is deleted
+let delete (found: Found) =
+    match found with
+    | ScheduledTask(path, _) ->
+        let i = path.LastIndexOf('\\')
+        let folder = invoke (connect ()) "GetFolder" [| box (if i <= 0 then "\\" else path.Substring(0, i)) |]
+        invoke folder "DeleteTask" [| box (path.Substring(i + 1)); box 0 |] |> ignore
+    | Shortcut(file, _) ->
+        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
+            file, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+            Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin)
+    | RunValue(hive, view, name, _) ->
+        use baseKey = RegistryKey.OpenBaseKey(hive, view)
+        use key = baseKey.OpenSubKey(RUN_KEY, true)
+        if not (isNull key) then key.DeleteValue(name, false)
