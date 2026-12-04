@@ -34,8 +34,8 @@ let private JapaneseMessage =
         "User", "ユーザー";
         "Registered now", "現在の登録";
         "Replace the auto start?", "自動起動を置き換えますか？";
-        "The auto start registered for another W10Wheel.exe is replaced with this program.",
-            "別の W10Wheel.exe で登録済みの自動起動を、このプログラムに置き換えます。";
+        "The auto start registered now is replaced with this program.",
+            "現在の自動起動の登録を、このプログラムに置き換えます。";
         "Replace", "置き換え";
         "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended.",
             "UAC の確認なしで起動するため、Program Files など管理者のみ変更できるフォルダーへの配置を推奨します。";
