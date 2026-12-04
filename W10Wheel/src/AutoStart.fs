@@ -208,9 +208,10 @@ let internal startsW10WheelOnly (actions: (string * string) option list) =
     && actions |> List.forall (Option.exists (fst >> isW10WheelProgram))
     && actions |> List.exists (Option.exists (snd >> isCommandArguments >> not))
 
-// A program and its arguments as shown to the user
+// A program and its arguments as shown to the user (arguments of spaces only: none)
 let private commandLine (program: string, args: string) =
-    if args = "" then program else program + " " + args
+    let a = args.Trim()
+    if a = "" then program else program + " " + a
 
 // Whether a user of Task Scheduler (a name, with the domain or not, or a SID) is the user who runs
 // W10Wheel. Compared by SID: the same name can be of another account (e.g. a local and a domain
