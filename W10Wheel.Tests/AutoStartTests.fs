@@ -39,6 +39,8 @@ let private isW10WheelCommand (command: string) =
 [<Theory>]
 [<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel.exe""")>]
 [<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel.exe"" Left")>]
+// ".exe" added, as Windows does
+[<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel"" Left")>]
 let ``a quoted command line that runs a W10Wheel.exe is found`` (command: string) =
     Assert.True(isW10WheelCommand command)
 

@@ -92,11 +92,14 @@ let internal isW10WheelProgram (program: string) =
 // program is not an auto start of W10Wheel. Quoted; or else, as Windows reads an unquoted path with
 // spaces, the shortest part up to a space or the end that is a file (e.g. cmd in "cmd /c ...").
 // None if no file is found (e.g. moved: it starts nothing, and what it would run cannot be told).
+// Without an extension, ".exe" is added, as Windows does (quoted too: "C:\Tools\W10Wheel" runs
+// C:\Tools\W10Wheel.exe).
 let internal commandProgram (command: string) =
     let c = command.Trim()
     if c.StartsWith("\"") then
         let i = c.IndexOf('"', 1)
-        Some(if i < 0 then c.Substring(1) else c.Substring(1, i - 1))
+        let program = if i < 0 then c.Substring(1) else c.Substring(1, i - 1)
+        Some(if program <> "" && Path.GetExtension(program) = "" then program + ".exe" else program)
     else
         let ends = [ for i in 0 .. c.Length - 1 do if Char.IsWhiteSpace(c.[i]) then yield i
                      yield c.Length ]
