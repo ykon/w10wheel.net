@@ -67,9 +67,11 @@ let shortUserName () =
     let name = userName ()
     name.Substring(name.LastIndexOf('\\') + 1)
 
-// The task of W10Wheel in the root folder: one per user (each user of the computer can have one)
+// The task of W10Wheel in the root folder: one per user (each user of the computer can have one).
+// The name to tell it in Task Scheduler, and the SID: two accounts can have the same name (e.g. a
+// local and a domain account). About 70 characters, far below the limit of a task name.
 let taskName () =
-    sprintf "%s (%s)" AppDef.PROGRAM_NAME_NET (shortUserName ())
+    sprintf "%s (%s, %s)" AppDef.PROGRAM_NAME_NET (shortUserName ()) (WindowsIdentity.GetCurrent().User.Value)
 
 // Whether a program (a task's program, a shortcut's target) is a W10Wheel.exe: its file name, in
 // any case, quoted or not (e.g. the Java or the Rust version too, or a copy in another folder)
