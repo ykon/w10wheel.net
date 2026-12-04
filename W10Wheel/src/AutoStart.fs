@@ -304,45 +304,21 @@ let private findTasks () =
           for f in folders do yield! walk f ]
     walk (rootFolder ())
 
-// The state that the startup apps of Task Manager (or of Settings) keep for a Run value or a shortcut
-// of a Startup folder: in StartupApproved\<list> of the same hive (Run, Run32 for the Run values of
-// the 32-bit programs, StartupFolder), a value of the same name (the file name of a shortcut).
-let private STARTUP_APPROVED_KEY = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved"
-
-// Disabled: the first byte of the value odd (seen: 02 and 06 enabled, 03 disabled). No value: not
-// disabled (an item never changed there).
-let internal isDisabledApproval (data: obj) =
-    match data with
-    | :? (byte[]) as b when b.Length > 0 -> b.[0] &&& 1uy = 1uy
-    | _ -> false
-
-// Not started at sign-in: disabled in the startup apps. Not read: not disabled.
-let private isDisabledAtStartup (hive: RegistryHive) (list: string) (name: string) =
-    try
-        use baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64)
-        use key = baseKey.OpenSubKey(STARTUP_APPROVED_KEY + @"\" + list)
-        not (isNull key) && isDisabledApproval (key.GetValue(name))
-    with _ -> false
-
-// The shortcuts of the Startup folders (this user's and all users') but those disabled in the startup
-// apps: they start nothing
+// The shortcuts of the Startup folders (this user's and all users')
 let private findShortcuts () =
     let shell = lazy (Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)))
-    [ for folder, hive in [Environment.SpecialFolder.Startup, RegistryHive.CurrentUser
-                           Environment.SpecialFolder.CommonStartup, RegistryHive.LocalMachine] do
+    [ for folder in [Environment.SpecialFolder.Startup; Environment.SpecialFolder.CommonStartup] do
         let dir = Environment.GetFolderPath(folder)
         let files = try (if dir <> "" then Directory.GetFiles(dir, "*.lnk") else [||]) with _ -> [||]
         for file in files do
             let target = try prop (invoke shell.Value "CreateShortcut" [| box file |]) "TargetPath" :?> string with _ -> null
-            if isW10WheelProgram target && not (isDisabledAtStartup hive "StartupFolder" (Path.GetFileName(file))) then
-                yield Shortcut(file, target) ]
+            if isW10WheelProgram target then yield Shortcut(file, target) ]
 
-// The Run values of this user and of all users (also those of the 32-bit programs) but those disabled
-// in the startup apps: they start nothing
+// The Run values of this user and of all users (also those of the 32-bit programs)
 let private findRunValues () =
-    [ for hive, view, list in [RegistryHive.CurrentUser, RegistryView.Default, "Run"
-                               RegistryHive.LocalMachine, RegistryView.Registry64, "Run"
-                               RegistryHive.LocalMachine, RegistryView.Registry32, "Run32"] do
+    [ for hive, view in [RegistryHive.CurrentUser, RegistryView.Default
+                         RegistryHive.LocalMachine, RegistryView.Registry64
+                         RegistryHive.LocalMachine, RegistryView.Registry32] do
         let values =
             try
                 use baseKey = RegistryKey.OpenBaseKey(hive, view)
@@ -351,9 +327,7 @@ let private findRunValues () =
                 else
                     [ for name in key.GetValueNames() do
                         match key.GetValue(name) with
-                        | :? string as c when commandProgram c |> Option.exists isW10WheelProgram
-                                             && not (isDisabledAtStartup hive list name) ->
-                            yield RunValue(hive, view, name, c)
+                        | :? string as c when commandProgram c |> Option.exists isW10WheelProgram -> yield RunValue(hive, view, name, c)
                         | _ -> () ]
             with _ -> []
         yield! values ]
