@@ -2095,7 +2095,7 @@ let private registerAutoStart (owner: IWin32Window) =
     let text =
         sprintf "%s\n\n%s: %s\n%s: %s%s\n\n%s"
             (convLang "W10Wheel starts as administrator when this user signs in (a task of Task Scheduler).")
-            (convLang "Program") exe (convLang "User") (AutoStart.userName ()) current
+            (convLang "Program") exe (convLang "User") (AutoStart.shortUserName ()) current
             (convLang "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended.")
     if confirmWith TaskDialogIcon.Shield owner (convLang "Register the auto start?") text (convLang "Register") then
         let others = withWaitCursor AutoStart.findOthers

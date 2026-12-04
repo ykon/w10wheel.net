@@ -61,10 +61,14 @@ let private rootFolder () =
 // The user who signs in: with the domain (or the computer), as Task Scheduler takes it
 let userName () = WindowsIdentity.GetCurrent().Name
 
+// Without the domain (or the computer, maybe long): as shown to the user
+let shortUserName () =
+    let name = userName ()
+    name.Substring(name.LastIndexOf('\\') + 1)
+
 // The task of W10Wheel in the root folder: one per user (each user of the computer can have one)
 let taskName () =
-    let name = userName ()
-    sprintf "%s (%s)" AppDef.PROGRAM_NAME_NET (name.Substring(name.LastIndexOf('\\') + 1))
+    sprintf "%s (%s)" AppDef.PROGRAM_NAME_NET (shortUserName ())
 
 // Whether a command (a task's program, a shortcut's target, a Run value) runs a W10Wheel.exe: its
 // file name, in any case, quoted or not, maybe with arguments (e.g. the Java or the Rust version
