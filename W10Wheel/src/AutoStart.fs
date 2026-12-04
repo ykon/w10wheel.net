@@ -384,6 +384,23 @@ let private findRunValues () =
 let findOthers () =
     (try findTasks () with _ -> []) @ findShortcuts () @ findRunValues ()
 
+// The message of an error of SHFileOperation (its code shown too). Some codes are its own, not Win32
+// errors (the DE_ codes of the old shell, 0x71 to 0x88, 0xB7 and 0x402): read as Win32 errors, they
+// would tell another error (e.g. 0x78, DE_ACCESSDENIEDSRC, is ERROR_CALL_NOT_IMPLEMENTED). Those
+// that can be of a deletion are told as their Win32 errors; the others by their code only.
+let internal shellErrorMessage (code: int) =
+    let win32 =
+        match code with
+        | 0x78 -> Some 5                    // DE_ACCESSDENIEDSRC: ERROR_ACCESS_DENIED
+        | 0x79 | 0x81 | 0xB7 -> Some 206    // DE_PATHTOODEEP, DE_FILENAMETOOLONG, DE_ERROR_MAX: ERROR_FILENAME_EXCED_RANGE
+        | 0x7C -> Some 2                    // DE_INVALIDFILES: ERROR_FILE_NOT_FOUND
+        | 0x75 -> Some 1223                 // DE_OPCANCELLED: ERROR_CANCELLED
+        | c when (c >= 0x71 && c <= 0x88) || c = 0x402 -> None
+        | c -> Some c
+    match win32 with
+    | Some w -> sprintf "%s (0x%X)" (ComponentModel.Win32Exception(w).Message) code
+    | None -> sprintf "SHFileOperation (0x%X)" code
+
 // A shortcut is moved to the Recycle Bin (it can be put back); a task or a Run value is deleted.
 // Nothing if it is already gone (e.g. deleted by hand after it was found), as a Run value.
 let delete (found: Found) =
@@ -404,7 +421,7 @@ let delete (found: Found) =
         op.fFlags <- WinAPI.FOF_ALLOWUNDO ||| WinAPI.FOF_NOCONFIRMATION ||| WinAPI.FOF_NOERRORUI ||| WinAPI.FOF_SILENT
         let result = WinAPI.SHFileOperation(&op)
         if result <> 0 then
-            raise (IOException(sprintf "%s (0x%X)" (ComponentModel.Win32Exception(result).Message) result))
+            raise (IOException(shellErrorMessage result))
     | RunValue(hive, view, name, _) ->
         use baseKey = RegistryKey.OpenBaseKey(hive, view)
         use key = baseKey.OpenSubKey(RUN_KEY, true)

@@ -163,6 +163,19 @@ let ``the structure of a file operation of the shell is laid out as Windows read
         Assert.Equal(48, offset "lpszProgressTitle")
         Assert.Equal(56, Runtime.InteropServices.Marshal.SizeOf<WinAPI.SHFILEOPSTRUCT>())
 
+// The own codes of SHFileOperation are not read as the Win32 errors of the same numbers
+[<Fact>]
+let ``an error of the shell is told as what it is, with its code`` () =
+    let win32 (code: int) = ComponentModel.Win32Exception(code).Message
+    // DE_ACCESSDENIEDSRC: access denied, not ERROR_CALL_NOT_IMPLEMENTED (0x78)
+    Assert.Equal(sprintf "%s (0x78)" (win32 5), AutoStart.shellErrorMessage 0x78)
+    Assert.Equal(sprintf "%s (0x81)" (win32 206), AutoStart.shellErrorMessage 0x81)
+    // An own code that is not of a deletion: by its code only
+    Assert.Equal("SHFileOperation (0x7A)", AutoStart.shellErrorMessage 0x7A)
+    Assert.Equal("SHFileOperation (0x402)", AutoStart.shellErrorMessage 0x402)
+    // A Win32 error (e.g. ERROR_SHARING_VIOLATION)
+    Assert.Equal(sprintf "%s (0x20)" (win32 32), AutoStart.shellErrorMessage 32)
+
 // The other tasks offered to be deleted: definitions made in memory (not registered), from the
 // definition of the task of W10Wheel changed
 let private taskNs = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
