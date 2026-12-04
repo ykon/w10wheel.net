@@ -18,6 +18,8 @@
     let firstMinThreshold = "firstMinThreshold"
     [<Literal>]
     let switchingThreshold = "switchingThreshold"
+    [<Literal>]
+    let notchSoundVolume = "notchSoundVolume"
         
     // Boolean
     [<Literal>]
@@ -52,6 +54,8 @@
     let pause = "pause"
     [<Literal>]
     let adminCheck = "adminCheck"
+    [<Literal>]
+    let notchSound = "notchSound"
     
     // String
     [<Literal>]
@@ -66,6 +70,8 @@
     let vhAdjusterMethod = "vhAdjusterMethod"
     [<Literal>]
     let uiLanguage = "uiLanguage"
+    [<Literal>]
+    let notchSoundType = "notchSoundType"
     
     // Trigger
     [<Literal>]
@@ -172,6 +178,14 @@
     let M8 = "M8"
     [<Literal>]
     let M9 = "M9"
+    
+    // NotchSound
+    [<Literal>]
+    let Ratchet = "Ratchet"
+    [<Literal>]
+    let Click = "Click"
+    [<Literal>]
+    let Plastic = "Plastic"
     
     // Language
     [<Literal>]

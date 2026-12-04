@@ -573,13 +573,18 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addRow [cb :> Control, 3]
 
     // A check box with the ComboBox of its choice on its right, enabled while it is checked (e.g.
-    // the keyboard trigger and its key)
+    // the keyboard trigger and its key). enabled: as AddCheck, for both.
     member _.AddCheckComboBox (engText: string, get: unit -> bool, set: bool -> unit,
                                items: (string * string) list, isCurrent: string -> bool, setItem: string -> unit,
-                               ?tip: string, ?key: string) =
+                               ?enabled: unit -> bool, ?tip: string, ?key: string) =
         let check = checkBox engText get set
         let cb = comboBox items isCurrent setItem
-        register { refresh = (fun () -> cb.Enabled <- check.Checked); retext = ignore }
+        register {
+            refresh = (fun () ->
+                let b = enabled |> Option.forall (fun f -> f())
+                check.Enabled <- b
+                cb.Enabled <- b && check.Checked)
+            retext = ignore }
         tipOn [check; cb] tip key
         addRow [check :> Control, 1; cb :> Control, 2]
 

@@ -12,6 +12,7 @@
     <Compile Include="MouseTests.fs" />
     <Compile Include="ExclusionTests.fs" />
     <Compile Include="HScrollTests.fs" />
+    <Compile Include="NotchSoundTests.fs" />
     <Compile Include="WindowsDialogTests.fs" />
     <Compile Include="StoreTests.fs" />
     <Compile Include="RemapTests.fs" />
