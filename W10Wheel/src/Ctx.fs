@@ -2073,11 +2073,12 @@ let private withWaitCursor (f: unit -> 'a) =
     Cursor.Current <- Cursors.WaitCursor
     try f () finally Cursor.Current <- old
 
-// The confirmation of the registration (registration: what is registered) when other auto starts of
-// W10Wheel are found, in one dialog: they are deleted with the registration, or nothing is done.
+// The other auto starts of W10Wheel found, before the confirmation of the registration (a dialog of
+// its own: a warning, apart from what is registered): true to delete them, else nothing is done.
 // Not registered without deleting them: W10Wheel would be started twice at sign-in (the second one
-// only fails, as a double launch).
-let private confirmRegisterWithExisting (owner: IWin32Window) (registration: string) (others: AutoStart.Found list) =
+// only fails, as a double launch). Deleted once the task is registered (else none would be left,
+// e.g. the registration canceled).
+let private confirmDeleteExisting (owner: IWin32Window) (others: AutoStart.Found list) =
     let kind (found: AutoStart.Found) =
         match found with
         | AutoStart.ScheduledTask _ -> "Task Scheduler"
@@ -2087,13 +2088,13 @@ let private confirmRegisterWithExisting (owner: IWin32Window) (registration: str
         others |> List.map (fun f ->
             sprintf "%s: %s\n    %s" (convLang (kind f)) (AutoStart.location f) (AutoStart.command f))
     confirmWith TaskDialogIcon.Warning owner (convLang "Existing auto starts were found")
-        (convLang "With them, W10Wheel would be started twice at sign-in: they are deleted with the registration. (The shortcuts are moved to the Recycle Bin.)"
-         + "\n\n" + String.Join("\n", lines) + "\n\n" + registration)
-        (convLang "Delete and register")
+        (convLang "With them, W10Wheel would be started twice at sign-in: they are deleted when the auto start is registered. (The shortcuts are moved to the Recycle Bin.)"
+         + "\n\n" + String.Join("\n", lines))
+        (convLang "Delete")
 
 // Registered for this program (a task of Task Scheduler) after a confirmation, the other auto starts
 // of W10Wheel deleted: only once the task is registered (else none would be left). They are
-// searched first (a second or so), to be told in the same confirmation: one in any case.
+// searched first (a second or so): if any, their deletion is confirmed before.
 let private registerAutoStart (owner: IWin32Window) =
     let exe = Environment.ProcessPath
     let current =
@@ -2107,8 +2108,8 @@ let private registerAutoStart (owner: IWin32Window) =
             (convLang "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended.")
     let others = withWaitCursor AutoStart.findOthers
     let confirmed =
-        if not others.IsEmpty then confirmRegisterWithExisting owner text others
-        else confirmWith TaskDialogIcon.Shield owner (convLang "Register the auto start?") text (convLang "Register")
+        (others.IsEmpty || confirmDeleteExisting owner others) &&
+        confirmWith TaskDialogIcon.Shield owner (convLang "Register the auto start?") text (convLang "Register")
     if confirmed then
         let registered =
             try
