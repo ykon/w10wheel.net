@@ -2039,11 +2039,13 @@ let private isAutoStartRegistered () =
     | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherProgram _)) -> true
     | _ -> false
 
+// Without an icon (Plain), as the state of the custom table: a warning only if it needs a look. Not
+// as administrator, the note under the buttons has the only Info icon.
 let private autoStartNote () =
     let state =
         match autoStartStatus with
-        | Some(Ok AutoStart.Registered) -> Some(SettingsForm.NoteKind.Info, "Registered")
-        | Some(Ok AutoStart.NotRegistered) -> Some(SettingsForm.NoteKind.Info, "Not registered")
+        | Some(Ok AutoStart.Registered) -> Some(SettingsForm.NoteKind.Plain, "Registered")
+        | Some(Ok AutoStart.NotRegistered) -> Some(SettingsForm.NoteKind.Plain, "Not registered")
         | Some(Ok(AutoStart.OtherProgram _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
         | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "Could not be read")
         | None -> None
