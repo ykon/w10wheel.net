@@ -2088,7 +2088,7 @@ let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) 
         others |> List.map (fun f ->
             sprintf "%s: %s\n    %s" (convLang (kind f)) (AutoStart.location f) (AutoStart.command f))
     if confirmWith TaskDialogIcon.Warning owner (convLang "Existing auto starts were found")
-           (convLang "With them, W10Wheel would be started twice at sign-in: they are deleted. (The shortcuts are moved to the Recycle Bin.)"
+           (convLang "W10Wheel cannot run twice: the existing ones are deleted."
             + "\n\n" + String.Join("\n", lines))
            (convLang "Delete") then
         let failed =
