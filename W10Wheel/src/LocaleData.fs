@@ -35,13 +35,12 @@ let private JapaneseMessage =
         "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended.",
             "UAC の確認なしで起動するため、Program Files など管理者のみ変更できるフォルダーへの配置を推奨します。";
         "Existing auto starts were found", "既存の自動起動が見つかりました";
-        "With them, W10Wheel would be started twice at sign-in. Delete them? (The shortcuts are moved to the Recycle Bin.)",
-            "残すとサインイン時に W10Wheel が二重に起動します。削除しますか？ (ショートカットはごみ箱に移します)";
+        "With them, W10Wheel would be started twice at sign-in: they are deleted with the registration. (The shortcuts are moved to the Recycle Bin.)",
+            "残すとサインイン時に W10Wheel が二重に起動するため、登録と同時に削除します。(ショートカットはごみ箱に移します)";
         "Task Scheduler", "タスクスケジューラー";
         "Startup folder", "スタートアップフォルダー";
         "Registry (Run)", "レジストリ (Run)";
         "Delete and register", "削除して登録";
-        "Register without deleting", "削除せずに登録";
         "The auto start could not be registered", "自動起動を登録できませんでした";
         "Some auto starts could not be deleted", "削除できなかった自動起動があります";
         "Unregister the auto start?", "自動起動を解除しますか？";
