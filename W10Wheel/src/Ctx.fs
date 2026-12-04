@@ -2021,11 +2021,14 @@ let private restartAsAdmin (owner: IWin32Window) =
     restartAsAdminWith owner (Some OPEN_SETTINGS_ARG)
 
 // The auto start (AutoStart) as shown in the General page: read when the settings dialog is shown
-// or activated and after a change, not at each refresh (Task Scheduler is asked, some milliseconds)
+// or activated and after a change, not at each refresh (Task Scheduler is asked, some
+// milliseconds). Not read when W10Wheel is not running as administrator: nothing can be changed
+// then, and the task may not be readable (access denied).
 let mutable private autoStartStatus: Result<AutoStart.Status, exn> option = None
 
 let private readAutoStartStatus () =
-    autoStartStatus <- Some(try Ok(AutoStart.getStatus Environment.ProcessPath) with e -> Error e)
+    autoStartStatus <-
+        if isAdmin() then Some(try Ok(AutoStart.getStatus Environment.ProcessPath) with e -> Error e) else None
 
 // The state compared: an error as any error (its exception is new each time)
 let private autoStartKey (status: Result<AutoStart.Status, exn> option) =
@@ -2054,16 +2057,17 @@ let private isAutoStartRegistered () =
     | _ -> false
 
 // The note under the buttons, only when needed: the state is told by the buttons (Register grayed
-// once registered, Unregister while not). A warning first, else why the buttons are grayed.
+// once registered, Unregister while not). Why the buttons are grayed first (not administrator: the
+// state is not read), else a warning.
 let private autoStartNote () =
     // Called at each refresh: what the dialog shows now (syncAutoStartStatus)
     autoStartShown <- autoStartKey autoStartStatus
     let note =
         match autoStartStatus with
+        | _ when not (isAdmin()) -> Some(SettingsForm.NoteKind.Info, "Available when W10Wheel is running as administrator")
         | Some(Ok(AutoStart.OtherProgram _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
         | Some(Ok AutoStart.Disabled) -> Some(SettingsForm.NoteKind.Warning, "Disabled in Task Scheduler (Register enables it)")
         | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "The task could not be read")
-        | _ when not (isAdmin()) -> Some(SettingsForm.NoteKind.Info, "Available when W10Wheel is running as administrator")
         | _ -> None
     note |> Option.map (fun (kind, text) -> kind, convLang text)
 

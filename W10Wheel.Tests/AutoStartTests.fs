@@ -165,8 +165,10 @@ let ``a disabled task or logon trigger is offered too`` () =
     Assert.True(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "Enabled"] root).Value <- "false"))
     Assert.True(isOwnSignIn (fun root -> (child ["Settings"; "Enabled"] root).Value <- "false"))
 
-// Only read: the state of the task and the other auto starts of this computer, whatever they are
+// Only read: the state of the task and the other auto starts of this computer, whatever they are.
+// Not as administrator, the task of W10Wheel may not be readable (W10Wheel does not read it then).
 [<Fact>]
 let ``Task Scheduler and the other places can be read`` () =
-    AutoStart.getStatus @"C:\Tools\W10Wheel.exe" |> ignore
+    try AutoStart.getStatus @"C:\Tools\W10Wheel.exe" |> ignore
+    with :? UnauthorizedAccessException -> ()
     AutoStart.findOthers () |> ignore
