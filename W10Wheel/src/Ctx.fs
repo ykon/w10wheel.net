@@ -2115,19 +2115,34 @@ let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) 
 // of W10Wheel are searched first (a second or so): if any, they are deleted before (deleteExisting).
 let private registerAutoStart (owner: IWin32Window) =
     let exe = Environment.ProcessPath
-    let current =
+    // Registered for another W10Wheel.exe (e.g. the Java version, or a copy in another folder):
+    // the task is the same (taskName), replaced by the registration. Said as a replacement,
+    // with what it runs now before this program (not among the existing ones to be deleted:
+    // nothing is left to start W10Wheel twice).
+    let replaced =
         match autoStartStatus with
-        | Some(Ok(AutoStart.OtherProgram command)) when command <> "" ->
-            sprintf "\n%s: %s" (convLang "Registered now") command
+        | Some(Ok(AutoStart.OtherProgram command)) -> Some command
+        | _ -> None
+    let current =
+        match replaced with
+        | Some command when command <> "" -> sprintf "%s: %s\n" (convLang "Registered now") command
         | _ -> ""
+    let intro =
+        if replaced.IsSome then
+            convLang "The auto start registered for another W10Wheel.exe is replaced with this program." + "\n"
+        else ""
     let text =
-        sprintf "%s\n\n%s: %s\n%s: %s%s\n\n%s"
+        sprintf "%s%s\n\n%s%s: %s\n%s: %s\n\n%s"
+            intro
             (convLang "W10Wheel starts as administrator when this user signs in (a task of Task Scheduler).")
-            (convLang "Program") exe (convLang "User") (AutoStart.shortUserName ()) current
+            current (convLang "Program") exe (convLang "User") (AutoStart.shortUserName ())
             (convLang "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended.")
+    let heading, action =
+        if replaced.IsSome then "Replace the auto start?", "Replace"
+        else "Register the auto start?", "Register"
     let others = withWaitCursor AutoStart.findOthers
     if (others.IsEmpty || deleteExisting owner others)
-       && confirmWith TaskDialogIcon.Shield owner (convLang "Register the auto start?") text (convLang "Register") then
+       && confirmWith TaskDialogIcon.Shield owner (convLang heading) text (convLang action) then
         try AutoStart.register exe
         with e -> showError owner (convLang "The auto start could not be registered") e
         readAutoStartStatus ()
