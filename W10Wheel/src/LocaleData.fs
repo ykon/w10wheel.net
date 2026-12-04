@@ -18,6 +18,38 @@ let private JapaneseMessage =
         "Asked when W10Wheel is not running as administrator",
             "W10Wheel が管理者として実行されていない場合に確認します";
 
+        "Auto start at sign-in (as administrator)", "サインイン時の自動起動 (管理者として)";
+        "Registered", "登録済み";
+        "Not registered", "未登録";
+        "Registered for another W10Wheel.exe", "別の W10Wheel.exe で登録済み";
+        "Could not be read", "読み取れません";
+        "Register", "登録";
+        "Unregister", "解除";
+        "A task of Task Scheduler: W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control",
+            "タスクスケジューラーのタスクとして登録し、サインイン時に W10Wheel を管理者として起動します (UAC の確認なし)";
+        "Available when W10Wheel is running as administrator", "管理者として実行中のみ登録・解除できます";
+        "Register the auto start?", "自動起動を登録しますか？";
+        "W10Wheel starts as administrator when this user signs in (a task of Task Scheduler).",
+            "このユーザーがサインインしたときに、W10Wheel を管理者として起動します (タスクスケジューラーのタスク)。";
+        "User", "ユーザー";
+        "Registered now", "現在の登録";
+        "It starts without the confirmation of User Account Control: keep W10Wheel in a folder that only administrators can change (e.g. Program Files). In another folder, another program could replace W10Wheel.exe and be started as administrator.",
+            "UAC の確認なしで起動するため、W10Wheel は管理者だけが変更できるフォルダー (Program Files など) に置いてください。ほかのフォルダーでは、別のプログラムが W10Wheel.exe を置き換えて管理者として起動されるおそれがあります。";
+        "Other auto starts of W10Wheel were found", "ほかの W10Wheel の自動起動が見つかりました";
+        "With them, W10Wheel would be started twice at sign-in. Delete them? (The shortcuts are moved to the Recycle Bin.)",
+            "残すとサインイン時に W10Wheel が二重に起動します。削除しますか？ (ショートカットはごみ箱に移します)";
+        "Task Scheduler", "タスクスケジューラー";
+        "Startup folder", "スタートアップフォルダー";
+        "Registry (Run)", "レジストリ (Run)";
+        "Delete and register", "削除して登録";
+        "Register without deleting", "削除せずに登録";
+        "The auto start could not be registered", "自動起動を登録できませんでした";
+        "Some auto starts could not be deleted", "削除できなかった自動起動があります";
+        "Unregister the auto start?", "自動起動を解除しますか？";
+        "The task of W10Wheel is deleted from Task Scheduler: W10Wheel is no longer started at sign-in.",
+            "タスクスケジューラーから W10Wheel のタスクを削除します。サインイン時に起動しなくなります。";
+        "The auto start could not be unregistered", "自動起動を解除できませんでした";
+
         "Failed mouse hook install", "マウスフックのインストールに失敗しました";
         "Failed keyboard hook install", "キーボードフックのインストールに失敗しました";
         "Properties does not exist", "設定ファイルが存在しません";
