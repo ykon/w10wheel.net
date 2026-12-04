@@ -237,6 +237,10 @@ let play (n: int) =
         wake.Set() |> ignore
 
 // One click of the sound and the volume set, also when the notch sound is disabled (a change of them
-// in the settings dialog)
+// in the settings dialog). Not added to the clicks not played yet: changes faster than the player
+// (e.g. the volume's button held) play one click, not several (those not played yet are played
+// with the sound and the volume set when they are)
 let preview () =
-    play 1
+    Interlocked.CompareExchange(&pending.contents, 1, 0) |> ignore
+    player.Force() |> ignore
+    wake.Set() |> ignore
