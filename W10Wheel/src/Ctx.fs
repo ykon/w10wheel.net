@@ -2085,6 +2085,7 @@ let private withWaitCursor (f: unit -> 'a) =
 let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) =
     let kind (found: AutoStart.Found) =
         match found with
+        | AutoStart.ScheduledTask _ when AutoStart.isForAllUsers found -> "Task Scheduler (all users)"
         | AutoStart.ScheduledTask _ -> "Task Scheduler"
         | AutoStart.Shortcut _ when AutoStart.isForAllUsers found -> "Startup folder (all users)"
         | AutoStart.Shortcut _ -> "Startup folder"

@@ -40,6 +40,7 @@ let private JapaneseMessage =
         "Task Scheduler", "タスクスケジューラー";
         "Startup folder", "スタートアップフォルダー";
         "Registry (Run)", "レジストリ (Run)";
+        "Task Scheduler (all users)", "タスクスケジューラー (全ユーザー)";
         "Startup folder (all users)", "スタートアップフォルダー (全ユーザー)";
         "Registry (Run, all users)", "レジストリ (Run・全ユーザー)";
         "The auto start could not be registered", "自動起動を登録できませんでした";

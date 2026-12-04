@@ -211,20 +211,41 @@ let private startsAtSignInOf (enabled: bool) (definition: obj) =
 let private startsAtSignIn (task: obj) =
     startsAtSignInOf (prop task "Enabled" :?> bool) (prop task "Definition")
 
-// For the sign-in of this user only, as this user: all its triggers are logon triggers of this user
-// or any user (deleting the task deletes them all: none to start it at other times, nor at the
-// sign-in of another user), and it runs as this user (its principal: not another user nor a group,
-// as whom a trigger for any user would start it for others). Enabled or not, the task and its
-// triggers: a disabled one would start W10Wheel twice once enabled again. (Internal: the tests
-// check definitions made in memory, not registered.)
-let internal isOwnSignInDefinition (definition: obj) =
-    let triggers = items (prop definition "Triggers")
-    not triggers.IsEmpty &&
-    triggers |> List.forall isSignInTrigger &&
-    isCurrentUser (prop (prop definition "Principal") "UserId" :?> string)
+// Whether this user is in a group of Task Scheduler (a name or a SID), as the token of W10Wheel tells
+// it (e.g. Users, or Administrators: W10Wheel is running as administrator then)
+let private isInGroup (groupId: string) =
+    not (String.IsNullOrWhiteSpace(groupId)) &&
+    (try
+        let sid =
+            if groupId.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase) then SecurityIdentifier(groupId)
+            else NTAccount(groupId).Translate(typeof<SecurityIdentifier>) :?> SecurityIdentifier
+        ofIdentity (fun i -> WindowsPrincipal(i).IsInRole(sid))
+     with _ -> false)
 
-let private isOwnSignInTask (task: obj) =
-    isOwnSignInDefinition (prop task "Definition")
+// Whom a task started at sign-in is for
+type internal SignInScope =
+    // This user: run as this user
+    | ThisUser
+    // All the users: run as a group of this user (as the user who signs in), at the sign-in of any user
+    | AllUsers
+
+// Started at the sign-in of this user only (all its triggers are logon triggers of this user or of
+// any user: deleting the task deletes them all, none to start it at other times nor at the sign-in
+// of another user alone), and run as this user (ThisUser), or as a group of this user at the sign-in
+// of any user (AllUsers: e.g. a task made for all the users, as the Startup folder of all users);
+// None if not (e.g. run as another user, or as a group this user is not in). Enabled or
+// not, the task and its triggers: a disabled one would start W10Wheel twice once enabled again.
+// (Internal: the tests check definitions made in memory, not registered.)
+let internal signInScope (definition: obj) =
+    let triggers = items (prop definition "Triggers")
+    let principal = prop definition "Principal"
+    if triggers.IsEmpty || not (triggers |> List.forall isSignInTrigger) then None
+    elif isCurrentUser (prop principal "UserId" :?> string) then Some ThisUser
+    elif isInGroup (prop principal "GroupId" :?> string) then
+        // As a group at the sign-in of this user alone: for this user only
+        if triggers |> List.exists (fun t -> String.IsNullOrWhiteSpace(prop t "UserId" :?> string)) then Some AllUsers
+        else Some ThisUser
+    else None
 
 // A definition of a task read from its XML, not registered (for the tests)
 let internal definitionOfXml (xml: string) =
@@ -271,8 +292,8 @@ let unregister () =
 
 // Another auto start of a W10Wheel.exe
 type Found =
-    // The path of the task (with its folders) and its command
-    | ScheduledTask of path: string * command: string
+    // The path of the task (with its folders), its command, and whether it is for all the users
+    | ScheduledTask of path: string * command: string * allUsers: bool
     // A shortcut in a Startup folder and its target
     | Shortcut of file: string * target: string
     // A value of a Run key (its hive and view), its name and its command
@@ -283,7 +304,7 @@ let private RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run"
 // Where it is, as shown to the user (e.g. "HKLM\Software\WOW6432Node\...\Run\W10Wheel")
 let location (found: Found) =
     match found with
-    | ScheduledTask(path, _) -> path
+    | ScheduledTask(path, _, _) -> path
     | Shortcut(file, _) -> file
     | RunValue(hive, view, name, _) ->
         let root = if hive = RegistryHive.CurrentUser then "HKCU" else "HKLM"
@@ -292,13 +313,13 @@ let location (found: Found) =
 
 let command (found: Found) =
     match found with
-    | ScheduledTask(_, c) | Shortcut(_, c) | RunValue(_, _, _, c) -> c
+    | ScheduledTask(_, c, _) | Shortcut(_, c) | RunValue(_, _, _, c) -> c
 
-// For all the users of the computer (the Startup folder of all users, a Run value of HKLM): deleting
-// it changes their sign-in too
+// For all the users of the computer (a task for all the users, the Startup folder of all users, a
+// Run value of HKLM): deleting it changes their sign-in too
 let isForAllUsers (found: Found) =
     match found with
-    | ScheduledTask _ -> false
+    | ScheduledTask(_, _, allUsers) -> allUsers
     | Shortcut(file, _) ->
         String.Equals(Path.GetDirectoryName(file), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
                       StringComparison.OrdinalIgnoreCase)
@@ -306,8 +327,9 @@ let isForAllUsers (found: Found) =
 
 // The tasks in all the folders (the hidden ones too) but the task of W10Wheel that start a
 // W10Wheel.exe at the sign-in of this user (enabled or not), and run nothing else: deleting a task
-// deletes all its actions and triggers (not a task run at other times, nor one of another user). A
-// task or a folder that cannot be read is skipped.
+// deletes all its actions and triggers (not a task run at other times, nor one of another user;
+// one for all the users is, as a Run value of HKLM: signInScope). A task or a folder that cannot be
+// read is skipped.
 let private findTasks () =
     let own = "\\" + taskName ()
     let rec walk (folder: obj) =
@@ -318,10 +340,10 @@ let private findTasks () =
                       let path = prop t "Path" :?> string
                       let programs = actionPrograms t
                       if String.Equals(path, own, StringComparison.OrdinalIgnoreCase) then None
-                      elif not programs.IsEmpty
-                           && programs |> List.forall (Option.exists isW10WheelProgram)
-                           && isOwnSignInTask t then
-                          Some(ScheduledTask(path, String.Join(", ", List.choose id programs)))
+                      elif not programs.IsEmpty && programs |> List.forall (Option.exists isW10WheelProgram) then
+                          signInScope (prop t "Definition")
+                          |> Option.map (fun scope ->
+                              ScheduledTask(path, String.Join(", ", List.choose id programs), (scope = AllUsers)))
                       else None
                   with _ -> None
               yield! Option.toList found
@@ -366,7 +388,7 @@ let findOthers () =
 // Nothing if it is already gone (e.g. deleted by hand after it was found), as a Run value.
 let delete (found: Found) =
     match found with
-    | ScheduledTask(path, _) ->
+    | ScheduledTask(path, _, _) ->
         let i = path.LastIndexOf('\\')
         try
             let folder = invoke (connect ()) "GetFolder" [| box (if i <= 0 then "\\" else path.Substring(0, i)) |]

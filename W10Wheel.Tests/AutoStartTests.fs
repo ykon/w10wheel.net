@@ -138,13 +138,14 @@ let ``the auto starts of all users are told apart`` () =
     Assert.False(AutoStart.isForAllUsers (run Microsoft.Win32.RegistryHive.CurrentUser))
     Assert.True(AutoStart.isForAllUsers (shortcut Environment.SpecialFolder.CommonStartup))
     Assert.False(AutoStart.isForAllUsers (shortcut Environment.SpecialFolder.Startup))
-    Assert.False(AutoStart.isForAllUsers (AutoStart.ScheduledTask(@"\W10Wheel", "W10Wheel.exe")))
+    Assert.False(AutoStart.isForAllUsers (AutoStart.ScheduledTask(@"\W10Wheel", "W10Wheel.exe", false)))
+    Assert.True(AutoStart.isForAllUsers (AutoStart.ScheduledTask(@"\W10Wheel", "W10Wheel.exe", true)))
 
 // Gone after it was found (e.g. deleted by hand while the confirmation was shown): nothing to do
 [<Fact>]
 let ``an auto start already gone is deleted without an error`` () =
     let folder = "W10Wheel Tests " + Guid.NewGuid().ToString("N")
-    AutoStart.delete (AutoStart.ScheduledTask(@"\" + folder + @"\W10Wheel", "W10Wheel.exe"))
+    AutoStart.delete (AutoStart.ScheduledTask(@"\" + folder + @"\W10Wheel", "W10Wheel.exe", false))
     AutoStart.delete (AutoStart.Shortcut(IO.Path.Combine(IO.Path.GetTempPath(), folder, "W10Wheel.lnk"), "W10Wheel.exe"))
 
 // A shortcut is moved to the Recycle Bin by SHFileOperation (not called here: it would change the
@@ -166,25 +167,25 @@ let ``the structure of a file operation of the shell is laid out as Windows read
 // definition of the task of W10Wheel changed
 let private taskNs = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")
 
-let private isOwnSignIn (change: XElement -> unit) =
+let private scopeOf (change: XElement -> unit) =
     let doc = XDocument.Parse(AutoStart.taskXml (AutoStart.userSid ()) @"C:\Tools\W10Wheel.exe")
     change doc.Root
-    AutoStart.isOwnSignInDefinition (AutoStart.definitionOfXml (doc.ToString()))
+    AutoStart.signInScope (AutoStart.definitionOfXml (doc.ToString()))
 
 let private child (path: string list) (root: XElement) =
     path |> List.fold (fun (e: XElement) name -> e.Element(taskNs.GetName(name))) root
 
 [<Fact>]
 let ``a task started at the sign-in of this user as this user is offered`` () =
-    Assert.True(isOwnSignIn ignore)
+    Assert.Equal(Some AutoStart.ThisUser, scopeOf ignore)
 
 [<Fact>]
 let ``a task started at the sign-in of any user as this user is offered`` () =
-    Assert.True(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "UserId"] root).Remove()))
+    Assert.Equal(Some AutoStart.ThisUser, scopeOf (fun root -> (child ["Triggers"; "LogonTrigger"; "UserId"] root).Remove()))
 
 [<Fact>]
 let ``a task also started at other times is not`` () =
-    Assert.False(isOwnSignIn (fun root ->
+    Assert.Equal(None, scopeOf (fun root ->
         (child ["Triggers"] root).Add(
             XElement(taskNs.GetName("TimeTrigger"),
                      XElement(taskNs.GetName("StartBoundary"), "2026-01-01T00:00:00"),
@@ -192,17 +193,42 @@ let ``a task also started at other times is not`` () =
 
 [<Fact>]
 let ``a task started at the sign-in of another user is not`` () =
-    Assert.False(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "UserId"] root).Value <- "S-1-5-18"))
+    Assert.Equal(None, scopeOf (fun root -> (child ["Triggers"; "LogonTrigger"; "UserId"] root).Value <- "S-1-5-18"))
 
 [<Fact>]
 let ``a task run as another user is not`` () =
-    Assert.False(isOwnSignIn (fun root -> (child ["Principals"; "Principal"; "UserId"] root).Value <- "S-1-5-18"))
+    Assert.Equal(None, scopeOf (fun root -> (child ["Principals"; "Principal"; "UserId"] root).Value <- "S-1-5-18"))
+
+// Run as a group (as the user who signs in) instead of this user
+let private asGroup (group: string) (root: XElement) =
+    let principal = child ["Principals"; "Principal"] root
+    principal.Element(taskNs.GetName("UserId")).Remove()
+    principal.Element(taskNs.GetName("LogonType")).Remove()
+    principal.AddFirst(XElement(taskNs.GetName("GroupId"), group))
+
+// Users (S-1-5-32-545): this user is in it
+[<Fact>]
+let ``a task started at the sign-in of any user as a group of this user is offered, for all users`` () =
+    Assert.Equal(Some AutoStart.AllUsers, scopeOf (fun root ->
+        asGroup "S-1-5-32-545" root
+        (child ["Triggers"; "LogonTrigger"; "UserId"] root).Remove()))
+
+[<Fact>]
+let ``a task started at the sign-in of this user as a group of this user is offered, for this user`` () =
+    Assert.Equal(Some AutoStart.ThisUser, scopeOf (asGroup "S-1-5-32-545"))
+
+// A group of another domain: this user is not in it
+[<Fact>]
+let ``a task run as a group without this user is not`` () =
+    Assert.Equal(None, scopeOf (fun root ->
+        asGroup "S-1-5-21-1-2-3-513" root
+        (child ["Triggers"; "LogonTrigger"; "UserId"] root).Remove()))
 
 // Disabled: it would start W10Wheel twice once enabled again
 [<Fact>]
 let ``a disabled task or logon trigger is offered too`` () =
-    Assert.True(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "Enabled"] root).Value <- "false"))
-    Assert.True(isOwnSignIn (fun root -> (child ["Settings"; "Enabled"] root).Value <- "false"))
+    Assert.Equal(Some AutoStart.ThisUser, scopeOf (fun root -> (child ["Triggers"; "LogonTrigger"; "Enabled"] root).Value <- "false"))
+    Assert.Equal(Some AutoStart.ThisUser, scopeOf (fun root -> (child ["Settings"; "Enabled"] root).Value <- "false"))
 
 // Only read: the state of the task and the other auto starts of this computer, whatever they are.
 // Not as administrator, the task of W10Wheel may not be readable (W10Wheel does not read it then).
