@@ -163,6 +163,19 @@ let ``a task run as another user is not`` () =
 let ``a task whose logon trigger is disabled is not`` () =
     Assert.False(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "Enabled"] root).Value <- "false"))
 
+// The state of the startup apps (StartupApproved): a Run value or a shortcut disabled there starts
+// nothing, and is not offered
+[<Fact>]
+let ``an item disabled in the startup apps is told by the first byte`` () =
+    let data (first: byte) = box (Array.append [| first |] (Array.zeroCreate 11))
+    Assert.False(AutoStart.isDisabledApproval (data 0x02uy))
+    Assert.False(AutoStart.isDisabledApproval (data 0x06uy))
+    Assert.True(AutoStart.isDisabledApproval (data 0x03uy))
+    Assert.True(AutoStart.isDisabledApproval (data 0x07uy))
+    // Never changed there: no value
+    Assert.False(AutoStart.isDisabledApproval null)
+    Assert.False(AutoStart.isDisabledApproval (box [||]))
+
 // Only read: the state of the task and the other auto starts of this computer, whatever they are
 [<Fact>]
 let ``Task Scheduler and the other places can be read`` () =
