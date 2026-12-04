@@ -130,7 +130,7 @@ let private taskNs = XNamespace.Get("http://schemas.microsoft.com/windows/2004/0
 let private isOwnSignIn (change: XElement -> unit) =
     let doc = XDocument.Parse(AutoStart.taskXml (AutoStart.userName ()) @"C:\Tools\W10Wheel.exe")
     change doc.Root
-    AutoStart.isOwnSignInDefinition true (AutoStart.definitionOfXml (doc.ToString()))
+    AutoStart.isOwnSignInDefinition (AutoStart.definitionOfXml (doc.ToString()))
 
 let private child (path: string list) (root: XElement) =
     path |> List.fold (fun (e: XElement) name -> e.Element(taskNs.GetName(name))) root
@@ -159,9 +159,11 @@ let ``a task started at the sign-in of another user is not`` () =
 let ``a task run as another user is not`` () =
     Assert.False(isOwnSignIn (fun root -> (child ["Principals"; "Principal"; "UserId"] root).Value <- "S-1-5-18"))
 
+// Disabled: it would start W10Wheel twice once enabled again
 [<Fact>]
-let ``a task whose logon trigger is disabled is not`` () =
-    Assert.False(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "Enabled"] root).Value <- "false"))
+let ``a disabled task or logon trigger is offered too`` () =
+    Assert.True(isOwnSignIn (fun root -> (child ["Triggers"; "LogonTrigger"; "Enabled"] root).Value <- "false"))
+    Assert.True(isOwnSignIn (fun root -> (child ["Settings"; "Enabled"] root).Value <- "false"))
 
 // Only read: the state of the task and the other auto starts of this computer, whatever they are
 [<Fact>]

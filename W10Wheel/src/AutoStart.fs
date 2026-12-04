@@ -199,18 +199,20 @@ let private startsAtSignInOf (enabled: bool) (definition: obj) =
 let private startsAtSignIn (task: obj) =
     startsAtSignInOf (prop task "Enabled" :?> bool) (prop task "Definition")
 
-// Started at the sign-in of this user only, as this user: also all its triggers are logon triggers
-// (deleting the task deletes them all: none to start it at other times, nor at the sign-in of
-// another user), and it runs as this user (its principal: not another user nor a group, as whom a
-// trigger for any user would start it for others). (Internal: the tests check definitions made in
-// memory, not registered.)
-let internal isOwnSignInDefinition (enabled: bool) (definition: obj) =
-    startsAtSignInOf enabled definition &&
-    items (prop definition "Triggers") |> List.forall isSignInTrigger &&
+// For the sign-in of this user only, as this user: all its triggers are logon triggers of this user
+// or any user (deleting the task deletes them all: none to start it at other times, nor at the
+// sign-in of another user), and it runs as this user (its principal: not another user nor a group,
+// as whom a trigger for any user would start it for others). Enabled or not, the task and its
+// triggers: a disabled one would start W10Wheel twice once enabled again. (Internal: the tests
+// check definitions made in memory, not registered.)
+let internal isOwnSignInDefinition (definition: obj) =
+    let triggers = items (prop definition "Triggers")
+    not triggers.IsEmpty &&
+    triggers |> List.forall isSignInTrigger &&
     isCurrentUser (prop (prop definition "Principal") "UserId" :?> string)
 
 let private isOwnSignInTask (task: obj) =
-    isOwnSignInDefinition (prop task "Enabled" :?> bool) (prop task "Definition")
+    isOwnSignInDefinition (prop task "Definition")
 
 // A definition of a task read from its XML, not registered (for the tests)
 let internal definitionOfXml (xml: string) =
@@ -280,9 +282,9 @@ let command (found: Found) =
     | ScheduledTask(_, c) | Shortcut(_, c) | RunValue(_, _, _, c) -> c
 
 // The tasks in all the folders (the hidden ones too) but the task of W10Wheel that start a
-// W10Wheel.exe when this user signs in, and run nothing else: deleting a task deletes all its
-// actions and triggers (not a task run at other times, nor one of another user). A task or a folder
-// that cannot be read is skipped.
+// W10Wheel.exe at the sign-in of this user (enabled or not), and run nothing else: deleting a task
+// deletes all its actions and triggers (not a task run at other times, nor one of another user). A
+// task or a folder that cannot be read is skipped.
 let private findTasks () =
     let own = "\\" + taskName ()
     let rec walk (folder: obj) =
