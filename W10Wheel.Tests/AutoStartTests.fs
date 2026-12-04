@@ -287,8 +287,9 @@ let private statusOf (exe: string) (change: XElement -> unit) =
     change doc.Root
     AutoStart.statusOf true (AutoStart.definitionOfXml (doc.ToString())) exe
 
+// After Command, as the schema orders them (Command, Arguments, WorkingDirectory)
 let private withArguments (args: string) (root: XElement) =
-    (child ["Actions"; "Exec"] root).Add(XElement(taskNs.GetName("Arguments"), args))
+    (child ["Actions"; "Exec"; "Command"] root).AddAfterSelf(XElement(taskNs.GetName("Arguments"), args))
 
 [<Fact>]
 let ``the task of W10Wheel is registered for this program`` () =
