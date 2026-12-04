@@ -16,12 +16,11 @@ open Xunit
 [<Theory>]
 [<InlineData(@"C:\Tools\W10Wheel.exe")>]
 [<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel.exe""")>]
-[<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel.exe"" Left")>]
-[<InlineData(@"C:\Tools\w10wheel.EXE --sendExit")>]
+[<InlineData(@"C:\Tools\w10wheel.EXE")>]
 [<InlineData(@"W10Wheel.exe")>]
 [<InlineData(@"C:/Tools/W10Wheel.exe")>]
-let ``a command of a W10Wheel.exe is found`` (command: string) =
-    Assert.True(AutoStart.isW10WheelCommand command)
+let ``a program of a W10Wheel.exe is found`` (program: string) =
+    Assert.True(AutoStart.isW10WheelProgram program)
 
 [<Theory>]
 [<InlineData(@"C:\Tools\MyW10Wheel.exe")>]
@@ -30,8 +29,33 @@ let ``a command of a W10Wheel.exe is found`` (command: string) =
 [<InlineData(@"C:\W10Wheel.exe\other.exe")>]
 [<InlineData("")>]
 [<InlineData(null)>]
-let ``another command is not`` (command: string) =
-    Assert.False(AutoStart.isW10WheelCommand command)
+let ``another program is not`` (program: string) =
+    Assert.False(AutoStart.isW10WheelProgram program)
+
+let private isW10WheelCommand (command: string) =
+    AutoStart.isW10WheelProgram (AutoStart.commandProgram command)
+
+[<Theory>]
+[<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel.exe"" Left")>]
+[<InlineData(@"C:\Program Files\W10Wheel\W10Wheel.exe")>]
+[<InlineData(@"C:\Program Files\W10Wheel\W10Wheel.exe Left")>]
+[<InlineData(@"C:\Tools\w10wheel.EXE --sendExit")>]
+let ``a command line that runs a W10Wheel.exe is found`` (command: string) =
+    Assert.True(isW10WheelCommand command)
+
+// Given to another program: not an auto start of W10Wheel
+[<Theory>]
+[<InlineData(@"notepad.exe ""C:\Tools\W10Wheel.exe""")>]
+[<InlineData(@"C:\Tools\notepad.exe C:\Tools\W10Wheel.exe")>]
+[<InlineData(@"""C:\Tools\notepad.exe"" C:\Tools\W10Wheel.exe")>]
+let ``a W10Wheel.exe in the arguments is not`` (command: string) =
+    Assert.False(isW10WheelCommand command)
+
+[<Fact>]
+let ``an unquoted program without .exe is read as Windows reads it`` () =
+    let cmd = IO.Path.Combine(Environment.SystemDirectory, "cmd")
+    Assert.Equal(cmd, AutoStart.commandProgram (cmd + @" /c C:\Tools\W10Wheel.exe"))
+    Assert.False(isW10WheelCommand (cmd + @" /c C:\Tools\W10Wheel.exe"))
 
 [<Fact>]
 let ``the program of a task is compared as a full path, quoted or not, in any case`` () =

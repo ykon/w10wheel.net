@@ -71,12 +71,35 @@ let shortUserName () =
 let taskName () =
     sprintf "%s (%s)" AppDef.PROGRAM_NAME_NET (shortUserName ())
 
-// Whether a command (a task's program, a shortcut's target, a Run value) runs a W10Wheel.exe: its
-// file name, in any case, quoted or not, maybe with arguments (e.g. the Java or the Rust version
-// too, or a copy in another folder)
-let internal isW10WheelCommand (command: string) =
-    not (isNull command) &&
-    Regex.IsMatch(command, @"(?:^|[\\/""\s])W10Wheel\.exe(?:$|[""\s])", RegexOptions.IgnoreCase)
+// Whether a program (a task's program, a shortcut's target) is a W10Wheel.exe: its file name, in
+// any case, quoted or not (e.g. the Java or the Rust version too, or a copy in another folder)
+let internal isW10WheelProgram (program: string) =
+    not (String.IsNullOrWhiteSpace(program)) &&
+    String.Equals(Path.GetFileName(program.Trim().Trim('"')), "W10Wheel.exe", StringComparison.OrdinalIgnoreCase)
+
+// The program of a command line (a Run value), not its arguments: a W10Wheel.exe given to another
+// program is not an auto start of W10Wheel. Quoted; or else, as Windows reads an unquoted path with
+// spaces, the shortest part up to a space or the end that is a file (".exe" added if it has no
+// extension, e.g. C:\Windows\System32\cmd /c ...); or else (the file not found, e.g. moved) up to
+// the first ".exe" followed by a space or the end, or up to the first space.
+let internal commandProgram (command: string) =
+    let c = command.Trim()
+    if c.StartsWith("\"") then
+        let i = c.IndexOf('"', 1)
+        if i < 0 then c.Substring(1) else c.Substring(1, i - 1)
+    else
+        let ends = [ for i in 0 .. c.Length - 1 do if Char.IsWhiteSpace(c.[i]) then yield i
+                     yield c.Length ]
+        let isFile (path: string) =
+            try
+                let path = Environment.ExpandEnvironmentVariables(path)
+                File.Exists(path) || (Path.GetExtension(path) = "" && File.Exists(path + ".exe"))
+            with _ -> false
+        match ends |> List.map (fun i -> c.Substring(0, i)) |> List.tryFind (fun p -> p <> "" && isFile p) with
+        | Some program -> program
+        | None ->
+            let m = Regex.Match(c, @"^.*?\.exe(?=\s|$)", RegexOptions.IgnoreCase)
+            if m.Success then m.Value else c.Substring(0, List.head ends)
 
 // The program of a task's action as a full path (quoted or not, maybe with environment variables)
 let internal programPath (command: string) =
@@ -235,7 +258,7 @@ let private findTasks () =
                       let programs = actionPrograms t
                       if String.Equals(path, own, StringComparison.OrdinalIgnoreCase) then None
                       elif not programs.IsEmpty
-                           && programs |> List.forall (Option.exists isW10WheelCommand)
+                           && programs |> List.forall (Option.exists isW10WheelProgram)
                            && startsAtSignIn t then
                           Some(ScheduledTask(path, String.Join(", ", List.choose id programs)))
                       else None
@@ -253,7 +276,7 @@ let private findShortcuts () =
         let files = try (if dir <> "" then Directory.GetFiles(dir, "*.lnk") else [||]) with _ -> [||]
         for file in files do
             let target = try prop (invoke shell.Value "CreateShortcut" [| box file |]) "TargetPath" :?> string with _ -> null
-            if isW10WheelCommand target then yield Shortcut(file, target) ]
+            if isW10WheelProgram target then yield Shortcut(file, target) ]
 
 // The Run values of this user and of all users (also those of the 32-bit programs)
 let private findRunValues () =
@@ -268,7 +291,7 @@ let private findRunValues () =
                 else
                     [ for name in key.GetValueNames() do
                         match key.GetValue(name) with
-                        | :? string as c when isW10WheelCommand c -> yield RunValue(hive, view, name, c)
+                        | :? string as c when isW10WheelProgram (commandProgram c) -> yield RunValue(hive, view, name, c)
                         | _ -> () ]
             with _ -> []
         yield! values ]
