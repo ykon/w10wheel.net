@@ -68,6 +68,46 @@ let ``an unquoted command line that runs a W10Wheel.exe is found`` () =
 let ``a W10Wheel.exe in the arguments is not`` (command: string) =
     Assert.False(isW10WheelCommand command)
 
+// A command to the W10Wheel running (or an unknown one): W10Wheel exits at once, not started twice
+[<Theory>]
+[<InlineData("--sendPause true")>]
+[<InlineData("--sendExit")>]
+[<InlineData("  --sendReloadProp")>]
+[<InlineData(@"""--sendInitState""")>]
+[<InlineData("--unknown")>]
+let ``arguments that make W10Wheel exit at once are a command`` (args: string) =
+    Assert.True(AutoStart.isCommandArguments args)
+
+[<Theory>]
+[<InlineData("")>]
+[<InlineData("Left")>]
+[<InlineData(@"""My Properties""")>]
+[<InlineData(null)>]
+let ``no arguments or properties start W10Wheel`` (args: string) =
+    Assert.False(AutoStart.isCommandArguments args)
+
+[<Fact>]
+let ``the arguments of a command line are read after its program`` () =
+    Assert.Equal(Some(@"C:\Program Files\W10Wheel\W10Wheel.exe", "--sendPause true"),
+                 AutoStart.commandParts @"""C:\Program Files\W10Wheel\W10Wheel.exe""  --sendPause true")
+    Assert.Equal(Some(@"C:\Tools\W10Wheel.exe", ""), AutoStart.commandParts @"""C:\Tools\W10Wheel.exe""")
+    let cmd = IO.Path.Combine(Environment.SystemDirectory, "cmd.exe")
+    Assert.Equal(Some(cmd, "/c echo"), AutoStart.commandParts "cmd /c echo")
+
+[<Fact>]
+let ``a task that only sends commands to W10Wheel is not offered`` () =
+    let exe = @"C:\Tools\W10Wheel.exe"
+    Assert.True(AutoStart.startsW10WheelOnly [Some(exe, "")])
+    Assert.True(AutoStart.startsW10WheelOnly [Some(exe, "Left")])
+    Assert.False(AutoStart.startsW10WheelOnly [Some(exe, "--sendPause true")])
+    Assert.False(AutoStart.startsW10WheelOnly [Some(exe, "--sendPause true"); Some(exe, "--sendExit")])
+    // One starts it: started twice
+    Assert.True(AutoStart.startsW10WheelOnly [Some(exe, "--sendExit"); Some(exe, "")])
+    // Another program or an action that runs none (e.g. a message): not deleted with the task
+    Assert.False(AutoStart.startsW10WheelOnly [Some(exe, ""); Some(@"C:\Tools\notepad.exe", "")])
+    Assert.False(AutoStart.startsW10WheelOnly [Some(exe, ""); None])
+    Assert.False(AutoStart.startsW10WheelOnly [])
+
 [<Fact>]
 let ``a name alone is found in the folders of Windows, as Windows finds it`` () =
     let cmd = IO.Path.Combine(Environment.SystemDirectory, "cmd.exe")

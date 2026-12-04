@@ -94,12 +94,14 @@ let internal isW10WheelProgram (program: string) =
 // None if no file is found (e.g. moved: it starts nothing, and what it would run cannot be told).
 // Without an extension, ".exe" is added, as Windows does (quoted too: "C:\Tools\W10Wheel" runs
 // C:\Tools\W10Wheel.exe).
-let internal commandProgram (command: string) =
+// With its arguments: the rest of the command line, trimmed.
+let internal commandParts (command: string) =
     let c = command.Trim()
     if c.StartsWith("\"") then
         let i = c.IndexOf('"', 1)
         let program = if i < 0 then c.Substring(1) else c.Substring(1, i - 1)
-        Some(if program <> "" && Path.GetExtension(program) = "" then program + ".exe" else program)
+        let args = if i < 0 then "" else c.Substring(i + 1).Trim()
+        Some((if program <> "" && Path.GetExtension(program) = "" then program + ".exe" else program), args)
     else
         let ends = [ for i in 0 .. c.Length - 1 do if Char.IsWhiteSpace(c.[i]) then yield i
                      yield c.Length ]
@@ -116,7 +118,18 @@ let internal commandProgram (command: string) =
                     |> List.filter (fun d -> d.Trim() <> "")
             [ for d in dirs do for n in names -> if d = "" then n else Path.Combine(d.Trim(), n) ]
             |> List.tryFind (fun p -> try File.Exists(p) with _ -> false)
-        ends |> List.map (fun i -> c.Substring(0, i)) |> List.filter (fun p -> p <> "") |> List.tryPick findFile
+        ends |> List.filter (fun i -> i > 0)
+        |> List.tryPick (fun i -> findFile (c.Substring(0, i)) |> Option.map (fun p -> p, c.Substring(i).Trim()))
+
+let internal commandProgram (command: string) =
+    commandParts command |> Option.map fst
+
+// Arguments that make W10Wheel exit at once, without starting: a command (e.g. --sendPause true, to
+// the W10Wheel running), or an unknown one (an error). Not an auto start: it does not start W10Wheel
+// twice. (Quoted or not, as the program reads its arguments.)
+let internal isCommandArguments (args: string) =
+    let a = if isNull args then "" else args.TrimStart().TrimStart('"')
+    a.StartsWith("--")
 
 // The program of a task's action as a full path (quoted or not, maybe with environment variables)
 let internal programPath (command: string) =
@@ -171,14 +184,29 @@ let internal taskXml (user: string) (exePath: string) =
                     v "WorkingDirectory" (Path.GetDirectoryName(exePath)) ]))
     task.ToString()
 
-// The actions of a task: the program of each, None for one that runs none (e.g. a message)
+// The actions of a task: the program of each and its arguments ("" if none), None for one that runs
+// none (e.g. a message)
 let private actionPrograms (task: obj) =
     items (prop (prop task "Definition") "Actions")
-    |> List.map (fun a -> if (prop a "Type" :?> int) = TASK_ACTION_EXEC then Some(prop a "Path" :?> string) else None)
+    |> List.map (fun a ->
+        if (prop a "Type" :?> int) = TASK_ACTION_EXEC then
+            Some(prop a "Path" :?> string, prop a "Arguments" |> Option.ofObj |> Option.map string |> Option.defaultValue "")
+        else None)
 
 // The programs of the actions of a task (those that run a program)
 let private execCommands (task: obj) =
-    actionPrograms task |> List.choose id
+    actionPrograms task |> List.choose (Option.map fst)
+
+// The actions of a task (actionPrograms) run W10Wheel.exe only, and one starts it (not only commands
+// to the W10Wheel running, e.g. --sendPause true: they do not start it twice)
+let internal startsW10WheelOnly (actions: (string * string) option list) =
+    not actions.IsEmpty
+    && actions |> List.forall (Option.exists (fst >> isW10WheelProgram))
+    && actions |> List.exists (Option.exists (snd >> isCommandArguments >> not))
+
+// A program and its arguments as shown to the user
+let private commandLine (program: string, args: string) =
+    if args = "" then program else program + " " + args
 
 // Whether a user of Task Scheduler (a name, with the domain or not, or a SID) is the user who runs
 // W10Wheel. Compared by SID: the same name can be of another account (e.g. a local and a domain
@@ -294,7 +322,7 @@ let unregister () =
 type Found =
     // The path of the task (with its folders), its command, and whether it is for all the users
     | ScheduledTask of path: string * command: string * allUsers: bool
-    // A shortcut in a Startup folder and its target
+    // A shortcut in a Startup folder and its target (with its arguments)
     | Shortcut of file: string * target: string
     // A value of a Run key (its hive and view), its name and its command
     | RunValue of hive: RegistryHive * view: RegistryView * name: string * command: string
@@ -326,10 +354,10 @@ let isForAllUsers (found: Found) =
     | RunValue(hive, _, _, _) -> hive = RegistryHive.LocalMachine
 
 // The tasks in all the folders (the hidden ones too) but the task of W10Wheel that start a
-// W10Wheel.exe at the sign-in of this user (enabled or not), and run nothing else: deleting a task
-// deletes all its actions and triggers (not a task run at other times, nor one of another user;
-// one for all the users is, as a Run value of HKLM: signInScope). A task or a folder that cannot be
-// read is skipped.
+// W10Wheel.exe at the sign-in of this user (enabled or not; not only a command: isCommandArguments),
+// and run nothing else: deleting a task deletes all its actions and triggers (not a task run at
+// other times, nor one of another user; one for all the users is, as a Run value of HKLM:
+// signInScope). A task or a folder that cannot be read is skipped.
 let private findTasks () =
     let own = "\\" + taskName ()
     let rec walk (folder: obj) =
@@ -340,10 +368,11 @@ let private findTasks () =
                       let path = prop t "Path" :?> string
                       let programs = actionPrograms t
                       if String.Equals(path, own, StringComparison.OrdinalIgnoreCase) then None
-                      elif not programs.IsEmpty && programs |> List.forall (Option.exists isW10WheelProgram) then
+                      elif startsW10WheelOnly programs then
                           signInScope (prop t "Definition")
                           |> Option.map (fun scope ->
-                              ScheduledTask(path, String.Join(", ", List.choose id programs), (scope = AllUsers)))
+                              let commands = programs |> List.choose (Option.map commandLine)
+                              ScheduledTask(path, String.Join(", ", commands), (scope = AllUsers)))
                       else None
                   with _ -> None
               yield! Option.toList found
@@ -351,17 +380,26 @@ let private findTasks () =
           for f in folders do yield! walk f ]
     walk (rootFolder ())
 
-// The shortcuts of the Startup folders (this user's and all users')
+// The shortcuts of the Startup folders (this user's and all users') that start W10Wheel (not a
+// command: isCommandArguments)
 let private findShortcuts () =
     let shell = lazy (Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)))
     [ for folder in [Environment.SpecialFolder.Startup; Environment.SpecialFolder.CommonStartup] do
         let dir = Environment.GetFolderPath(folder)
         let files = try (if dir <> "" then Directory.GetFiles(dir, "*.lnk") else [||]) with _ -> [||]
         for file in files do
-            let target = try prop (invoke shell.Value "CreateShortcut" [| box file |]) "TargetPath" :?> string with _ -> null
-            if isW10WheelProgram target then yield Shortcut(file, target) ]
+            let target =
+                try
+                    let link = invoke shell.Value "CreateShortcut" [| box file |]
+                    Some(prop link "TargetPath" :?> string, prop link "Arguments" |> Option.ofObj |> Option.map string |> Option.defaultValue "")
+                with _ -> None
+            match target with
+            | Some(program, args) when isW10WheelProgram program && not (isCommandArguments args) ->
+                yield Shortcut(file, commandLine (program, args))
+            | _ -> () ]
 
-// The Run values of this user and of all users (also those of the 32-bit programs)
+// The Run values of this user and of all users (also those of the 32-bit programs) that start
+// W10Wheel (not a command: isCommandArguments)
 let private findRunValues () =
     [ for hive, view in [RegistryHive.CurrentUser, RegistryView.Default
                          RegistryHive.LocalMachine, RegistryView.Registry64
@@ -374,7 +412,9 @@ let private findRunValues () =
                 else
                     [ for name in key.GetValueNames() do
                         match key.GetValue(name) with
-                        | :? string as c when commandProgram c |> Option.exists isW10WheelProgram -> yield RunValue(hive, view, name, c)
+                        | :? string as c when commandParts c |> Option.exists (fun (program, args) ->
+                                                  isW10WheelProgram program && not (isCommandArguments args)) ->
+                            yield RunValue(hive, view, name, c)
                         | _ -> () ]
             with _ -> []
         yield! values ]
