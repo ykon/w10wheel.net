@@ -1128,7 +1128,7 @@ let private createPauseMenuItem () =
 // The argument of the instance started as administrator by startAsAdmin: it waits for this one
 // to exit (the instance lock, see Program.checkDoubleLaunch)
 [<Literal>]
-let RESTART_ADMIN_ARG = "--restartAdmin"
+let RESTART_ADMIN_ARG = AppDef.RESTART_ADMIN_ARG
 // After RESTART_ADMIN_ARG: the settings dialog is opened again (restarted from it)
 [<Literal>]
 let OPEN_SETTINGS_ARG = "--openSettings"

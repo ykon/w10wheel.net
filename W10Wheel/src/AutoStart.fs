@@ -126,10 +126,18 @@ let internal commandProgram (command: string) =
 
 // Arguments that make W10Wheel exit at once, without starting: a command (e.g. --sendPause true, to
 // the W10Wheel running), or an unknown one (an error). Not an auto start: it does not start W10Wheel
-// twice. (Quoted or not, as the program reads its arguments.)
+// twice. Their first argument (quoted or not, as the program reads it) starts with --, but the
+// argument of a restart as administrator (--restartAdmin: W10Wheel starts, as Program reads it).
 let internal isCommandArguments (args: string) =
-    let a = if isNull args then "" else args.TrimStart().TrimStart('"')
-    a.StartsWith("--")
+    let a = if isNull args then "" else args.TrimStart()
+    let first =
+        if a.StartsWith("\"") then
+            let i = a.IndexOf('"', 1)
+            if i < 0 then a.Substring(1) else a.Substring(1, i - 1)
+        else
+            let i = a.IndexOfAny([| ' '; '\t' |])
+            if i < 0 then a else a.Substring(0, i)
+    first.StartsWith("--") && first <> AppDef.RESTART_ADMIN_ARG
 
 // The program of a task's action as a full path (quoted or not, maybe with environment variables)
 let internal programPath (command: string) =

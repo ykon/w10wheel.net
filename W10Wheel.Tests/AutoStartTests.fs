@@ -83,7 +83,11 @@ let ``arguments that make W10Wheel exit at once are a command`` (args: string) =
 [<InlineData("Left")>]
 [<InlineData(@"""My Properties""")>]
 [<InlineData(null)>]
-let ``no arguments or properties start W10Wheel`` (args: string) =
+// Restarted as administrator: W10Wheel starts (as Program reads it)
+[<InlineData("--restartAdmin")>]
+[<InlineData("--restartAdmin --openSettings Left")>]
+[<InlineData(@"""--restartAdmin"" Left")>]
+let ``no arguments, properties or a restart as administrator start W10Wheel`` (args: string) =
     Assert.False(AutoStart.isCommandArguments args)
 
 [<Fact>]
