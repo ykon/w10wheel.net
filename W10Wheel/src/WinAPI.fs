@@ -607,3 +607,28 @@ let SND_MEMORY = 0x0004u
 
 [<DllImport("winmm.dll", EntryPoint = "PlaySoundW")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool PlaySound(nativeint pszSound, nativeint hmod, uint32 fdwSound)
+
+// A file operation of the shell (SHFileOperation): FO_DELETE with FOF_ALLOWUNDO moves to the Recycle
+// Bin. Declared with the default packing (that of the 64-bit shellapi.h; the 32-bit one is packed
+// on 1 byte): the members after fFlags are left 0, as they are read with either packing.
+let FO_DELETE = 3u
+let FOF_SILENT = 0x0004us
+let FOF_NOCONFIRMATION = 0x0010us
+let FOF_ALLOWUNDO = 0x0040us
+let FOF_NOERRORUI = 0x0400us
+
+[<Struct; StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)>]
+type SHFILEOPSTRUCT =
+    val mutable hwnd: nativeint
+    val mutable wFunc: uint32
+    // Each path ended by a null, the list by another null
+    val mutable pFrom: string
+    val mutable pTo: string
+    val mutable fFlags: uint16
+    val mutable fAnyOperationsAborted: int32
+    val mutable hNameMappings: nativeint
+    val mutable lpszProgressTitle: string
+
+// 0 if it succeeded
+[<DllImport("shell32.dll", EntryPoint = "SHFileOperationW", CharSet = CharSet.Unicode)>]
+extern int32 SHFileOperation(SHFILEOPSTRUCT& lpFileOp)

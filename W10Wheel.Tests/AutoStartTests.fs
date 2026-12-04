@@ -145,6 +145,21 @@ let ``an auto start already gone is deleted without an error`` () =
     AutoStart.delete (AutoStart.ScheduledTask(@"\" + folder + @"\W10Wheel", "W10Wheel.exe"))
     AutoStart.delete (AutoStart.Shortcut(IO.Path.Combine(IO.Path.GetTempPath(), folder, "W10Wheel.lnk"), "W10Wheel.exe"))
 
+// A shortcut is moved to the Recycle Bin by SHFileOperation (not called here: it would change the
+// Recycle Bin, or show nothing to check): its structure as the 64-bit shellapi.h lays it out
+[<Fact>]
+let ``the structure of a file operation of the shell is laid out as Windows reads it`` () =
+    if Environment.Is64BitProcess then
+        let offset name = Runtime.InteropServices.Marshal.OffsetOf<WinAPI.SHFILEOPSTRUCT>(name).ToInt32()
+        Assert.Equal(8, offset "wFunc")
+        Assert.Equal(16, offset "pFrom")
+        Assert.Equal(24, offset "pTo")
+        Assert.Equal(32, offset "fFlags")
+        Assert.Equal(36, offset "fAnyOperationsAborted")
+        Assert.Equal(40, offset "hNameMappings")
+        Assert.Equal(48, offset "lpszProgressTitle")
+        Assert.Equal(56, Runtime.InteropServices.Marshal.SizeOf<WinAPI.SHFILEOPSTRUCT>())
+
 // The other tasks offered to be deleted: definitions made in memory (not registered), from the
 // definition of the task of W10Wheel changed
 let private taskNs = XNamespace.Get("http://schemas.microsoft.com/windows/2004/02/mit/task")

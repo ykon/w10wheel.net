@@ -370,9 +370,15 @@ let delete (found: Found) =
         with e when isNotFound e -> ()
     | Shortcut(file, _) when not (File.Exists(file)) -> ()
     | Shortcut(file, _) ->
-        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
-            file, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-            Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin)
+        // Without the dialogs of the shell, its error dialog too: the error is told by W10Wheel
+        // (else told twice)
+        let mutable op = WinAPI.SHFILEOPSTRUCT()
+        op.wFunc <- WinAPI.FO_DELETE
+        op.pFrom <- Path.GetFullPath(file) + "\000"
+        op.fFlags <- WinAPI.FOF_ALLOWUNDO ||| WinAPI.FOF_NOCONFIRMATION ||| WinAPI.FOF_NOERRORUI ||| WinAPI.FOF_SILENT
+        let result = WinAPI.SHFileOperation(&op)
+        if result <> 0 then
+            raise (IOException(sprintf "%s (0x%X)" (ComponentModel.Win32Exception(result).Message) result))
     | RunValue(hive, view, name, _) ->
         use baseKey = RegistryKey.OpenBaseKey(hive, view)
         use key = baseKey.OpenSubKey(RUN_KEY, true)
