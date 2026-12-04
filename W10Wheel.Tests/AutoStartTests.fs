@@ -94,11 +94,9 @@ let ``the task runs the program as administrator at sign-in, unlike the defaults
     Assert.Null(doc.Root.Element(ns.GetName("Actions")).Element(ns.GetName("Exec")).Element(ns.GetName("Arguments")))
 
 [<Fact>]
-let ``the task is named for the user, without the domain, and the SID of the account`` () =
-    let name = AutoStart.taskName ()
+let ``the task is named with the SID of the account`` () =
     let sid = Security.Principal.WindowsIdentity.GetCurrent().User.Value
-    Assert.Equal(sprintf "W10Wheel (%s, %s)" (AutoStart.shortUserName ()) sid, name)
-    Assert.DoesNotContain(@"\", name)
+    Assert.Equal("W10Wheel-" + sid, AutoStart.taskName ())
 
 [<Fact>]
 let ``the locations of the Run values are shown as in the Registry Editor`` () =
