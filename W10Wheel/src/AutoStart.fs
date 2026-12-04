@@ -82,27 +82,30 @@ let internal isW10WheelProgram (program: string) =
 
 // The program of a command line (a Run value), not its arguments: a W10Wheel.exe given to another
 // program is not an auto start of W10Wheel. Quoted; or else, as Windows reads an unquoted path with
-// spaces, the shortest part up to a space or the end that is a file (".exe" added if it has no
-// extension, e.g. C:\Windows\System32\cmd /c ...); or else (the file not found, e.g. moved) up to
-// the first ".exe" followed by a space or the end, or up to the first space.
+// spaces, the shortest part up to a space or the end that is a file (e.g. cmd in "cmd /c ...").
+// None if no file is found (e.g. moved: it starts nothing, and what it would run cannot be told).
 let internal commandProgram (command: string) =
     let c = command.Trim()
     if c.StartsWith("\"") then
         let i = c.IndexOf('"', 1)
-        if i < 0 then c.Substring(1) else c.Substring(1, i - 1)
+        Some(if i < 0 then c.Substring(1) else c.Substring(1, i - 1))
     else
         let ends = [ for i in 0 .. c.Length - 1 do if Char.IsWhiteSpace(c.[i]) then yield i
                      yield c.Length ]
-        let isFile (path: string) =
-            try
-                let path = Environment.ExpandEnvironmentVariables(path)
-                File.Exists(path) || (Path.GetExtension(path) = "" && File.Exists(path + ".exe"))
-            with _ -> false
-        match ends |> List.map (fun i -> c.Substring(0, i)) |> List.tryFind (fun p -> p <> "" && isFile p) with
-        | Some program -> program
-        | None ->
-            let m = Regex.Match(c, @"^.*?\.exe(?=\s|$)", RegexOptions.IgnoreCase)
-            if m.Success then m.Value else c.Substring(0, List.head ends)
+        // The file of a part, as CreateProcess searches it: ".exe" added if it has no extension; a
+        // name alone in the folders of Windows and of PATH (e.g. cmd)
+        let findFile (part: string) =
+            let path = Environment.ExpandEnvironmentVariables(part)
+            let names = if Path.GetExtension(path) = "" then [path + ".exe"; path] else [path]
+            let dirs =
+                if path.IndexOfAny([| '\\'; '/'; ':' |]) >= 0 then [""]
+                else
+                    Environment.SystemDirectory :: Environment.GetFolderPath(Environment.SpecialFolder.Windows) ::
+                    List.ofArray ((Environment.GetEnvironmentVariable("PATH") |> Option.ofObj |> Option.defaultValue "").Split(';'))
+                    |> List.filter (fun d -> d.Trim() <> "")
+            [ for d in dirs do for n in names -> if d = "" then n else Path.Combine(d.Trim(), n) ]
+            |> List.tryFind (fun p -> try File.Exists(p) with _ -> false)
+        ends |> List.map (fun i -> c.Substring(0, i)) |> List.filter (fun p -> p <> "") |> List.tryPick findFile
 
 // The program of a task's action as a full path (quoted or not, maybe with environment variables)
 let internal programPath (command: string) =
@@ -324,7 +327,7 @@ let private findRunValues () =
                 else
                     [ for name in key.GetValueNames() do
                         match key.GetValue(name) with
-                        | :? string as c when isW10WheelProgram (commandProgram c) -> yield RunValue(hive, view, name, c)
+                        | :? string as c when commandProgram c |> Option.exists isW10WheelProgram -> yield RunValue(hive, view, name, c)
                         | _ -> () ]
             with _ -> []
         yield! values ]

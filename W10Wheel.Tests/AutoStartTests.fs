@@ -33,29 +33,48 @@ let ``another program is not`` (program: string) =
     Assert.False(AutoStart.isW10WheelProgram program)
 
 let private isW10WheelCommand (command: string) =
-    AutoStart.isW10WheelProgram (AutoStart.commandProgram command)
+    AutoStart.commandProgram command |> Option.exists AutoStart.isW10WheelProgram
 
+// A quoted program is read without the file
 [<Theory>]
+[<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel.exe""")>]
 [<InlineData(@"""C:\Program Files\W10Wheel\W10Wheel.exe"" Left")>]
-[<InlineData(@"C:\Program Files\W10Wheel\W10Wheel.exe")>]
-[<InlineData(@"C:\Program Files\W10Wheel\W10Wheel.exe Left")>]
-[<InlineData(@"C:\Tools\w10wheel.EXE --sendExit")>]
-let ``a command line that runs a W10Wheel.exe is found`` (command: string) =
+let ``a quoted command line that runs a W10Wheel.exe is found`` (command: string) =
     Assert.True(isW10WheelCommand command)
+
+// An unquoted program is the file found as Windows finds it (a path with spaces may be unquoted)
+[<Fact>]
+let ``an unquoted command line that runs a W10Wheel.exe is found`` () =
+    let dir = IO.Path.Combine(IO.Path.GetTempPath(), "W10Wheel Tests " + Guid.NewGuid().ToString("N"))
+    IO.Directory.CreateDirectory(dir) |> ignore
+    try
+        let exe = IO.Path.Combine(dir, "W10Wheel.exe")
+        IO.File.WriteAllBytes(exe, [||])
+        Assert.Equal(Some exe, AutoStart.commandProgram exe)
+        Assert.Equal(Some exe, AutoStart.commandProgram (exe + " --sendExit"))
+        Assert.Equal(Some exe, AutoStart.commandProgram (IO.Path.Combine(dir, "W10Wheel") + " Left"))
+        Assert.True(isW10WheelCommand (exe + " Left"))
+    finally
+        IO.Directory.Delete(dir, true)
 
 // Given to another program: not an auto start of W10Wheel
 [<Theory>]
 [<InlineData(@"notepad.exe ""C:\Tools\W10Wheel.exe""")>]
-[<InlineData(@"C:\Tools\notepad.exe C:\Tools\W10Wheel.exe")>]
+[<InlineData(@"notepad C:\Tools\W10Wheel.exe")>]
 [<InlineData(@"""C:\Tools\notepad.exe"" C:\Tools\W10Wheel.exe")>]
+[<InlineData(@"cmd /c echo C:\Tools\W10Wheel.exe")>]
 let ``a W10Wheel.exe in the arguments is not`` (command: string) =
     Assert.False(isW10WheelCommand command)
 
 [<Fact>]
-let ``an unquoted program without .exe is read as Windows reads it`` () =
-    let cmd = IO.Path.Combine(Environment.SystemDirectory, "cmd")
-    Assert.Equal(cmd, AutoStart.commandProgram (cmd + @" /c C:\Tools\W10Wheel.exe"))
-    Assert.False(isW10WheelCommand (cmd + @" /c C:\Tools\W10Wheel.exe"))
+let ``a name alone is found in the folders of Windows, as Windows finds it`` () =
+    let cmd = IO.Path.Combine(Environment.SystemDirectory, "cmd.exe")
+    Assert.Equal(Some cmd, AutoStart.commandProgram @"cmd /c echo C:\Tools\W10Wheel.exe")
+
+// What it would run cannot be told (e.g. W10Wheel moved): it starts nothing, nothing is offered
+[<Fact>]
+let ``an unquoted program not found is none`` () =
+    Assert.Equal(None, AutoStart.commandProgram @"C:\No Such Folder\W10Wheel.exe Left")
 
 [<Fact>]
 let ``the program of a task is compared as a full path, quoted or not, in any case`` () =
