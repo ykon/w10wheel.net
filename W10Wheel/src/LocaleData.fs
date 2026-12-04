@@ -31,8 +31,8 @@ let private JapaneseMessage =
             "このユーザーがサインインしたときに、W10Wheel を管理者として起動します (タスクスケジューラーのタスク)。";
         "User", "ユーザー";
         "Registered now", "現在の登録";
-        "It starts without the confirmation of User Account Control: keep W10Wheel in a folder that only administrators can change (e.g. Program Files). In another folder, another program could replace W10Wheel.exe and be started as administrator.",
-            "UAC の確認なしで起動するため、W10Wheel は管理者だけが変更できるフォルダー (Program Files など) に置いてください。ほかのフォルダーでは、別のプログラムが W10Wheel.exe を置き換えて管理者として起動されるおそれがあります。";
+        "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended.",
+            "UAC の確認なしで起動するため、Program Files など管理者のみ変更できるフォルダーへの配置を推奨します。";
         "Other auto starts of W10Wheel were found", "ほかの W10Wheel の自動起動が見つかりました";
         "With them, W10Wheel would be started twice at sign-in. Delete them? (The shortcuts are moved to the Recycle Bin.)",
             "残すとサインイン時に W10Wheel が二重に起動します。削除しますか？ (ショートカットはごみ箱に移します)";
