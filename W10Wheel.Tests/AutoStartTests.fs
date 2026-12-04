@@ -305,6 +305,52 @@ let ``the task of W10Wheel changed to a command is not registered`` () =
     Assert.Equal(AutoStart.Changed, statusOf @"C:\Tools\W10Wheel.exe" (withArguments "--sendPause true"))
     Assert.Equal(AutoStart.Registered, statusOf @"C:\Tools\W10Wheel.exe" (withArguments "--restartAdmin"))
 
+// Before Enabled, as the schema orders them (StartBoundary, EndBoundary, Enabled)
+let private withBoundary (name: string) (value: string) (root: XElement) =
+    (child ["Triggers"; "LogonTrigger"; "Enabled"] root).AddBeforeSelf(XElement(taskNs.GetName(name), value))
+
+let private principal (name: string) (value: string) (root: XElement) =
+    (child ["Principals"; "Principal"; name] root).Value <- value
+
+// Changed so that it does not start W10Wheel as administrator when this user signs in (e.g. in Task
+// Scheduler): Register repairs it
+[<Fact>]
+let ``the task of W10Wheel changed in how it starts W10Wheel is not registered`` () =
+    let exe = @"C:\Tools\W10Wheel.exe"
+    // Not as administrator
+    Assert.Equal(AutoStart.Changed, statusOf exe (principal "RunLevel" "LeastPrivilege"))
+    // As another user, or without the desktop of the user (whether signed in or not)
+    Assert.Equal(AutoStart.Changed, statusOf exe (principal "UserId" "S-1-5-18"))
+    Assert.Equal(AutoStart.Changed, statusOf exe (principal "LogonType" "S4U"))
+    // At the sign-in of another user only
+    Assert.Equal(AutoStart.Changed, statusOf exe (fun root -> (child ["Triggers"; "LogonTrigger"; "UserId"] root).Value <- "S-1-5-18"))
+    // Its trigger expired, or not active yet
+    Assert.Equal(AutoStart.Changed, statusOf exe (withBoundary "EndBoundary" "2000-01-01T00:00:00"))
+    Assert.Equal(AutoStart.Changed, statusOf exe (withBoundary "StartBoundary" "2999-01-01T00:00:00"))
+
+// It still starts W10Wheel as administrator at sign-in: the user's choice, kept
+[<Fact>]
+let ``the task of W10Wheel changed otherwise is still registered`` () =
+    let exe = @"C:\Tools\W10Wheel.exe"
+    Assert.Equal(AutoStart.Registered, statusOf exe (withBoundary "EndBoundary" "2999-01-01T00:00:00"))
+    Assert.Equal(AutoStart.Registered, statusOf exe (withBoundary "StartBoundary" "2000-01-01T00:00:00"))
+    Assert.Equal(AutoStart.Registered, statusOf exe (fun root -> (child ["Triggers"; "LogonTrigger"; "Delay"] root).Value <- "PT1M"))
+    Assert.Equal(AutoStart.Registered, statusOf exe (fun root -> (child ["Settings"; "DisallowStartIfOnBatteries"] root).Value <- "true"))
+
+[<Fact>]
+let ``the boundaries of a trigger are read with their offset, or in the local time`` () =
+    let now = DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero)
+    Assert.True(AutoStart.isActiveBetween "" "" now)
+    Assert.True(AutoStart.isActiveBetween "2026-12-04T23:00:00Z" "2026-12-05T01:00:00Z" now)
+    Assert.False(AutoStart.isActiveBetween "" "2026-12-05T09:00:00+09:00" now)
+    Assert.True(AutoStart.isActiveBetween "" "2026-12-05T09:00:01+09:00" now)
+    Assert.False(AutoStart.isActiveBetween "2026-12-05T00:00:01Z" "" now)
+    let local = now.ToLocalTime().DateTime
+    Assert.False(AutoStart.isActiveBetween "" (local.ToString("s")) now)
+    Assert.True(AutoStart.isActiveBetween "" (local.AddSeconds(1.0).ToString("s")) now)
+    // Not readable: not told as passed
+    Assert.True(AutoStart.isActiveBetween "soon" "later" now)
+
 // Disabled: it would start W10Wheel twice once enabled again
 [<Fact>]
 let ``a disabled task or logon trigger is offered too`` () =

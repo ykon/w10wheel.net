@@ -13,6 +13,7 @@
 // two, W10Wheel would be started twice (the second exits as a double launch).
 
 open System
+open System.Globalization
 open System.IO
 open System.Reflection
 open System.Runtime.ExceptionServices
@@ -46,6 +47,7 @@ let private TASK_CREATE_OR_UPDATE = 6
 let private TASK_LOGON_INTERACTIVE_TOKEN = 3
 let private TASK_ACTION_EXEC = 0
 let private TASK_TRIGGER_LOGON = 9
+let private TASK_RUNLEVEL_HIGHEST = 1
 // The task (or its folder) does not exist
 let private isNotFound (e: exn) =
     e.HResult = 0x80070002 || e.HResult = 0x80070003
@@ -234,12 +236,31 @@ let private isSignInTrigger (trigger: obj) =
     (let userId = prop trigger "UserId" :?> string
      String.IsNullOrWhiteSpace(userId) || isCurrentUser userId)
 
-// Started when this user signs in: the task enabled, with an enabled logon trigger for this user or
-// any user (definition: of the task)
-let private startsAtSignInOf (enabled: bool) (definition: obj) =
-    enabled &&
-    items (prop definition "Triggers")
-    |> List.exists (fun t -> isSignInTrigger t && (prop t "Enabled" :?> bool))
+// Run as this user, in the session where the user signs in (InteractiveToken: not as another user,
+// nor whether the user is signed in or not, without a desktop), with the highest privileges (as
+// administrator) (definition: of the task)
+let private runsAsAdminOfThisUser (definition: obj) =
+    let principal = prop definition "Principal"
+    isCurrentUser (prop principal "UserId" :?> string) &&
+    (prop principal "LogonType" :?> int) = TASK_LOGON_INTERACTIVE_TOKEN &&
+    (prop principal "RunLevel" :?> int) = TASK_RUNLEVEL_HIGHEST
+
+// A boundary of a trigger (StartBoundary, EndBoundary, as Task Scheduler writes it): with its offset
+// (or Z), else in the local time. None if none, or if it cannot be read (not told as passed).
+let private boundary (text: string) =
+    if String.IsNullOrWhiteSpace(text) then None
+    else
+        match DateTimeOffset.TryParse(text.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal) with
+        | true, time -> Some time
+        | _ -> None
+
+// A trigger that can start the task now: its start reached, its end not
+let internal isActiveBetween (start: string) (``end``: string) (now: DateTimeOffset) =
+    boundary start |> Option.forall (fun s -> s <= now) &&
+    boundary ``end`` |> Option.forall (fun e -> e > now)
+
+let private isActive (trigger: obj) =
+    isActiveBetween (prop trigger "StartBoundary" :?> string) (prop trigger "EndBoundary" :?> string) DateTimeOffset.Now
 
 // Whether this user is in a group of Task Scheduler (a name or a SID), as the token of W10Wheel tells
 // it (e.g. Users, or Administrators: W10Wheel is running as administrator then)
@@ -289,11 +310,15 @@ type Status =
     | Registered
     // The task runs another program (e.g. W10Wheel moved, or a copy in another folder): its command
     | OtherProgram of string
-    // For this program, but not started at sign-in: the task or its logon trigger disabled (e.g. in
+    // For this program, but not started at sign-in: the task or its logon triggers disabled (e.g. in
     // Task Scheduler). Registering again repairs it.
     | Disabled
-    // For this program, but changed to a command (e.g. --sendPause true, in Task Scheduler): it does
-    // not start W10Wheel. Registering again repairs it.
+    // For this program, but changed so that it does not start W10Wheel as administrator when this
+    // user signs in (e.g. in Task Scheduler): to a command (e.g. --sendPause true), not with the
+    // highest privileges, as another user or whether the user is signed in or not, no logon trigger
+    // of this user, or its logon triggers expired (or not active yet). Registering again repairs it.
+    // Other changes (e.g. its delay, or not on battery) are left as they are: it still does what it
+    // is for.
     | Changed
 
 // The state of a task of W10Wheel registered (enabled: the task; definition: its definition) for
@@ -301,9 +326,14 @@ type Status =
 let internal statusOf (enabled: bool) (definition: obj) (exePath: string) =
     match actionPrograms definition |> List.choose id with
     | [program, args] when isSameProgram program exePath ->
-        if isCommandArguments args then Changed
-        elif startsAtSignInOf enabled definition then Registered
-        else Disabled
+        // The logon triggers of this user or of any user
+        let signIn = items (prop definition "Triggers") |> List.filter isSignInTrigger
+        if isCommandArguments args || not (runsAsAdminOfThisUser definition) || signIn.IsEmpty then Changed
+        else
+            let on = signIn |> List.filter (fun t -> prop t "Enabled" :?> bool)
+            if not enabled || on.IsEmpty then Disabled
+            elif on |> List.exists isActive then Registered
+            else Changed
     // Without quotes, as the program is shown (Program); "" if it runs none
     | actions -> OtherProgram (String.Join(", ", actions |> List.map (fun (p, _) -> p.Trim().Trim('"'))))
 
