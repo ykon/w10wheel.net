@@ -36,7 +36,7 @@ let private JapaneseMessage =
             "UAC の確認なしで起動するため、Program Files など管理者のみ変更できるフォルダーへの配置を推奨します。";
         "Existing auto starts were found", "既存の自動起動が見つかりました";
         "With them, W10Wheel would be started twice at sign-in: they are deleted with the registration. (The shortcuts are moved to the Recycle Bin.)",
-            "残すとサインイン時に W10Wheel が二重に起動するため、登録と同時に削除します。(ショートカットはごみ箱に移します)";
+            "残すとサインイン時に W10Wheel が二重に起動するため、登録と同時に削除します。(ショートカットはごみ箱に移動)";
         "Task Scheduler", "タスクスケジューラー";
         "Startup folder", "スタートアップフォルダー";
         "Registry (Run)", "レジストリ (Run)";
