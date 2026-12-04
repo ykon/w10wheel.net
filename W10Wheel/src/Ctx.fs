@@ -2074,11 +2074,11 @@ let private withWaitCursor (f: unit -> 'a) =
     try f () finally Cursor.Current <- old
 
 // The other auto starts of W10Wheel found, before the confirmation of the registration (a dialog of
-// its own: a warning, apart from what is registered): true to delete them, else nothing is done.
-// Not registered without deleting them: W10Wheel would be started twice at sign-in (the second one
-// only fails, as a double launch). Deleted once the task is registered (else none would be left,
-// e.g. the registration canceled).
-let private confirmDeleteExisting (owner: IWin32Window) (others: AutoStart.Found list) =
+// its own: a warning, apart from what is registered), deleted as soon as Delete is pressed (the
+// user has confirmed it). True if they are all deleted. Not registered without deleting them:
+// W10Wheel would be started twice at sign-in (the second one only fails, as a double launch). If
+// some cannot be deleted, it is told and nothing is registered (Register again lists those left).
+let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) =
     let kind (found: AutoStart.Found) =
         match found with
         | AutoStart.ScheduledTask _ -> "Task Scheduler"
@@ -2087,14 +2087,23 @@ let private confirmDeleteExisting (owner: IWin32Window) (others: AutoStart.Found
     let lines =
         others |> List.map (fun f ->
             sprintf "%s: %s\n    %s" (convLang (kind f)) (AutoStart.location f) (AutoStart.command f))
-    confirmWith TaskDialogIcon.Warning owner (convLang "Existing auto starts were found")
-        (convLang "With them, W10Wheel would be started twice at sign-in: they are deleted when the auto start is registered. (The shortcuts are moved to the Recycle Bin.)"
-         + "\n\n" + String.Join("\n", lines))
-        (convLang "Delete")
+    if confirmWith TaskDialogIcon.Warning owner (convLang "Existing auto starts were found")
+           (convLang "With them, W10Wheel would be started twice at sign-in: they are deleted. (The shortcuts are moved to the Recycle Bin.)"
+            + "\n\n" + String.Join("\n", lines))
+           (convLang "Delete") then
+        let failed =
+            others |> List.choose (fun f ->
+                try
+                    AutoStart.delete f
+                    None
+                with e -> Some(sprintf "%s: %s" (AutoStart.location f) e.Message))
+        if not failed.IsEmpty then
+            showError owner (convLang "Some auto starts could not be deleted") (exn (String.Join("\n", failed)))
+        failed.IsEmpty
+    else false
 
-// Registered for this program (a task of Task Scheduler) after a confirmation, the other auto starts
-// of W10Wheel deleted: only once the task is registered (else none would be left). They are
-// searched first (a second or so): if any, their deletion is confirmed before.
+// Registered for this program (a task of Task Scheduler) after a confirmation. The other auto starts
+// of W10Wheel are searched first (a second or so): if any, they are deleted before (deleteExisting).
 let private registerAutoStart (owner: IWin32Window) =
     let exe = Environment.ProcessPath
     let current =
@@ -2107,29 +2116,12 @@ let private registerAutoStart (owner: IWin32Window) =
             (convLang "Program") exe (convLang "User") (AutoStart.shortUserName ()) current
             (convLang "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended.")
     let others = withWaitCursor AutoStart.findOthers
-    let confirmed =
-        (others.IsEmpty || confirmDeleteExisting owner others) &&
-        confirmWith TaskDialogIcon.Shield owner (convLang "Register the auto start?") text (convLang "Register")
-    if confirmed then
-        let registered =
-            try
-                AutoStart.register exe
-                true
-            with e ->
-                showError owner (convLang "The auto start could not be registered") e
-                false
-        let failed =
-            if registered then
-                others |> List.choose (fun f ->
-                    try
-                        AutoStart.delete f
-                        None
-                    with e -> Some(sprintf "%s: %s" (AutoStart.location f) e.Message))
-            else []
+    if (others.IsEmpty || deleteExisting owner others)
+       && confirmWith TaskDialogIcon.Shield owner (convLang "Register the auto start?") text (convLang "Register") then
+        try AutoStart.register exe
+        with e -> showError owner (convLang "The auto start could not be registered") e
         readAutoStartStatus ()
         refreshSettingsDialog ()
-        if not failed.IsEmpty then
-            showError owner (convLang "Some auto starts could not be deleted") (exn (String.Join("\n", failed)))
 
 // The task of W10Wheel deleted after a confirmation (the other auto starts are left as they are)
 let private unregisterAutoStart (owner: IWin32Window) =
