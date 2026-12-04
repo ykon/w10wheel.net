@@ -2027,6 +2027,20 @@ let mutable private autoStartStatus: Result<AutoStart.Status, exn> option = None
 let private readAutoStartStatus () =
     autoStartStatus <- Some(try Ok(AutoStart.getStatus Environment.ProcessPath) with e -> Error e)
 
+// The state compared: an error as any error (its exception is new each time)
+let private autoStartKey (status: Result<AutoStart.Status, exn> option) =
+    status |> Option.map (Result.mapError ignore)
+
+// The state as the dialog last showed it (autoStartNote, at each refresh). Compared to what is read,
+// not to what was read last: that may not have been shown (e.g. read before Show, which does not
+// refresh a dialog already shown, as when it is opened again from the tray).
+let mutable private autoStartShown: Result<AutoStart.Status, unit> option = None
+
+// Read again, and the dialog refreshed (refresh) only if it does not show it
+let private syncAutoStartStatus (refresh: unit -> unit) =
+    readAutoStartStatus ()
+    if autoStartKey autoStartStatus <> autoStartShown then refresh ()
+
 // Registered for this program and started at sign-in (else Register repairs or updates it)
 let private isAutoStartHere () =
     match autoStartStatus with
@@ -2042,6 +2056,8 @@ let private isAutoStartRegistered () =
 // The note under the buttons, only when needed: the state is told by the buttons (Register grayed
 // once registered, Unregister while not). A warning first, else why the buttons are grayed.
 let private autoStartNote () =
+    // Called at each refresh: what the dialog shows now (syncAutoStartStatus)
+    autoStartShown <- autoStartKey autoStartStatus
     let note =
         match autoStartStatus with
         | Some(Ok(AutoStart.OtherProgram _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
@@ -2313,13 +2329,8 @@ let private createSettingsDialog () =
     dialog.Status <- (fun () ->
         storeStatus () |> Option.map (fun text -> SettingsForm.NoteKind.Warning, convLang text))
     // The task of the auto start read again (some milliseconds): it may have been changed in Task
-    // Scheduler while the dialog was open (e.g. disabled). Refreshed only if its state has changed
-    // (an error compared as any error: its exception is new each time).
-    dialog.OnActivated <- (fun () ->
-        let key status = status |> Option.map (Result.mapError ignore)
-        let old = key autoStartStatus
-        readAutoStartStatus ()
-        if key autoStartStatus <> old then dialog.RefreshValues())
+    // Scheduler while the dialog was open (e.g. disabled). Refreshed only if it does not show it.
+    dialog.OnActivated <- (fun () -> syncAutoStartStatus dialog.RefreshValues)
 
     let general = dialog.AddPage "General"
     general.AddComboBox("Language", [DataID.English, "English"; DataID.Japanese, "Japanese"],
@@ -2518,9 +2529,13 @@ let private settingsDialog = lazy (createSettingsDialog())
 
 // Also at startup after a restart from the dialog (Program: OPEN_SETTINGS_ARG)
 let showSettingsDialog () =
-    // Maybe changed outside W10Wheel since it was shown (e.g. in Task Scheduler)
+    // Maybe changed outside W10Wheel since it was shown (e.g. in Task Scheduler): read before Show,
+    // which refreshes a hidden dialog; a dialog already shown is not (only activated, maybe not
+    // raising Activated if it was active), refreshed here if it does not show the state
+    let dialog = settingsDialog.Value
     readAutoStartStatus ()
-    settingsDialog.Value.Show()
+    dialog.Show()
+    if autoStartKey autoStartStatus <> autoStartShown then dialog.RefreshValues()
 
 let private createRemapDialog () =
     let dialog =
