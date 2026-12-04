@@ -610,7 +610,8 @@ extern [<MarshalAs(UnmanagedType.Bool)>] bool PlaySound(nativeint pszSound, nati
 
 // A file operation of the shell (SHFileOperation): FO_DELETE with FOF_ALLOWUNDO moves to the Recycle
 // Bin. Declared with the default packing (that of the 64-bit shellapi.h; the 32-bit one is packed
-// on 1 byte): the members after fFlags are left 0, as they are read with either packing.
+// on 1 byte): the members after fFlags are left 0, as they are read with either packing. Read back
+// (fAnyOperationsAborted) only in a 64-bit process: the 32-bit one has it 2 bytes before.
 let FO_DELETE = 3u
 let FOF_SILENT = 0x0004us
 let FOF_NOCONFIRMATION = 0x0010us

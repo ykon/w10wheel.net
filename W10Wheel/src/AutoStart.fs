@@ -462,6 +462,10 @@ let delete (found: Found) =
         let result = WinAPI.SHFileOperation(&op)
         if result <> 0 then
             raise (IOException(shellErrorMessage result))
+        // Aborted, it may return 0: the shortcut left, W10Wheel would be started twice. Its flag as
+        // the 64-bit layout reads it (see SHFILEOPSTRUCT); and the file still there, in any case.
+        elif (Environment.Is64BitProcess && op.fAnyOperationsAborted <> 0) || File.Exists(file) then
+            raise (IOException(sprintf "%s (SHFileOperation)" (ComponentModel.Win32Exception(1223).Message)))
     | RunValue(hive, view, name, _) ->
         use baseKey = RegistryKey.OpenBaseKey(hive, view)
         use key = baseKey.OpenSubKey(RUN_KEY, true)
