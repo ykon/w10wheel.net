@@ -9,6 +9,8 @@
       W10Wheel.NET-<version>.zip             self-contained (no .NET installation required)
       W10Wheel.NET-<version>-no-runtime.zip  framework-dependent (the .NET 11 Desktop Runtime
                                              (x64) must be installed)
+    And, with Inno Setup 6 (build/W10Wheel.iss), the installer of the self-contained files:
+      W10Wheel.NET-<version>-setup.exe       installs in Program Files, with an uninstaller
     Used both locally and by .github/workflows/build.yml.
 
 .EXAMPLE
@@ -22,6 +24,12 @@ $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $OutDir) { $OutDir = Join-Path $root 'artifacts' }
+# Absolute (a relative one from the current folder): ISCC would read a relative one from build/
+$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+# Without a trailing separator, but for the root of a drive (no space: not quoted): in a quoted
+# argument of ISCC ("/DOutputDir=C:\my out\"), \" would not end it with every PowerShell
+$OutDir = $OutDir.TrimEnd('\', '/')
+if ($OutDir -match '^[A-Za-z]:$') { $OutDir += '\' }
 
 $appDef = Get-Content (Join-Path $root 'W10Wheel/src/AppDef.fs') -Raw
 if ($appDef -notmatch 'PROGRAM_VERSION = "([^"]+)"') {
@@ -33,7 +41,16 @@ Write-Host "Version: $version"
 # Publishes with the profile and packages its W10Wheel.exe with the documents into $name.zip,
 # returned (the output of dotnet goes to the host, not to the result)
 function New-Package([string]$publishProfile, [string]$name) {
-    dotnet publish (Join-Path $root 'W10Wheel/W10Wheel.fsproj') "-p:PublishProfile=$publishProfile" | Out-Host
+    # The messages of dotnet in English: in another language they are written in UTF-8, which
+    # PowerShell reads through the pipe with the code page of the console (e.g. 932: garbled). As
+    # in CI too. Only for dotnet: the previous value (maybe the user's) set again after.
+    $uiLanguage = $env:DOTNET_CLI_UI_LANGUAGE
+    $env:DOTNET_CLI_UI_LANGUAGE = 'en'
+    try {
+        dotnet publish (Join-Path $root 'W10Wheel/W10Wheel.fsproj') "-p:PublishProfile=$publishProfile" | Out-Host
+    } finally {
+        $env:DOTNET_CLI_UI_LANGUAGE = $uiLanguage
+    }
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish ($publishProfile) failed (exit code $LASTEXITCODE)" }
 
     $staging = Join-Path $OutDir $name
@@ -59,8 +76,40 @@ function New-Package([string]$publishProfile, [string]$name) {
 $zip = New-Package 'win-x64' "W10Wheel.NET-$version"
 $zipNoRuntime = New-Package 'win-x64-no-runtime' "W10Wheel.NET-$version-no-runtime"
 
+# ISCC.exe of Inno Setup 6: on the PATH, or where its installer puts it (for all users, or for the
+# user only, as winget may install it)
+function Find-Iscc {
+    $command = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $dirs = @(${env:ProgramFiles(x86)}, $env:ProgramFiles,
+        $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Programs' })) |
+        Where-Object { $_ }
+    foreach ($dir in $dirs) {
+        $iscc = Join-Path $dir 'Inno Setup 6\ISCC.exe'
+        if (Test-Path $iscc) { return $iscc }
+    }
+    $null
+}
+
+# The installer, from the folder of the self-contained zip (the same files): required in CI,
+# skipped locally without Inno Setup (the zips are still made)
+$setup = $null
+$iscc = Find-Iscc
+if ($iscc) {
+    $setup = Join-Path $OutDir "W10Wheel.NET-$version-setup.exe"
+    if (Test-Path $setup) { Remove-Item $setup -Force }
+    & $iscc /Q "/DAppVersion=$version" "/DSourceDir=$(Join-Path $OutDir "W10Wheel.NET-$version")" "/DOutputDir=$OutDir" (Join-Path $PSScriptRoot 'W10Wheel.iss') | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "ISCC failed (exit code $LASTEXITCODE)" }
+    Write-Host "Created: $setup"
+} elseif ($env:GITHUB_ACTIONS) {
+    throw 'ISCC.exe (Inno Setup 6) not found'
+} else {
+    Write-Warning 'ISCC.exe (Inno Setup 6) not found: the installer is not made'
+}
+
 if ($env:GITHUB_OUTPUT) {
     "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
     "zip=$zip" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
     "zip_no_runtime=$zipNoRuntime" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+    "setup=$setup" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
 }
