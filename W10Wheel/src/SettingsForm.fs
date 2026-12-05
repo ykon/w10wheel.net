@@ -407,43 +407,17 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     use f = dialog.form
     if f.ShowDialog(owner) = DialogResult.OK then dialog.chosen () else [||]
 
-// The kind of a note of a page (SettingsPage.AddNote, AddStatus): its icon (the stock icons of
-// Windows) and its color. Warning: a setting does not work as it is set (e.g. no trigger), in the
-// color of the texts; Info: an explanation (e.g. what a setting depends on), in gray; Plain: in
-// gray without an icon, as the explanation of the setting above it (e.g. the state of the custom
-// table): the text where the text of its check box starts, and the icons only on the notes.
-[<RequireQualifiedAccess>]
-type NoteKind = Info | Warning | Plain
-
-// A note with the icon of its kind before it (getNote: its kind and its text, already converted;
-// None: empty), and how it is refreshed and retexted. It keeps the height of a line when empty, so
-// that its page does not grow beyond its area when it shows (the area is fitted at Show). The icon
-// is as high as a line of the text: made again when the font changes (another DPI) or the kind.
-// indent: as SettingsPage.AddCheck.
+// A note of a page (makeNoteRow; getNote: its kind and its text, already converted; None: empty),
+// and how it is refreshed and retexted. It keeps the height of a line when empty, so that its page
+// does not grow beyond its area when it shows (the area is fitted at Show). indent: as
+// SettingsPage.AddCheck.
 let private noteRow (getNote: unit -> (NoteKind * string) option) (indent: bool): Control * Binding =
-    // The margins of the label it replaces (Label: 3, 0, 3, 0)
-    let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                    WrapContents = false, Anchor = AnchorStyles.Left,
-                                    Margin = Padding((if indent then 19 else 3), 0, 3, 0))
-    // Anchor Left (not Top): centered on the line of the text
-    let icon = new PictureBox(SizeMode = PictureBoxSizeMode.AutoSize, Anchor = AnchorStyles.Left,
-                              Margin = Padding.Empty, Visible = false)
-    let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(4, 0, 0, 0))
-    panel.Controls.Add(icon)
-    panel.Controls.Add(l)
-    let setIcon = stockIconSetter icon l (fun () -> icon.Image) (fun i -> icon.Image <- i)
+    let panel, icon, l, setIcon = makeNoteRow ()
+    if indent then panel.Margin <- Padding(19, 0, 3, 0)
     let show () =
-        let note = getNote()
-        l.Text <- note |> Option.map snd |> Option.defaultValue ""
-        l.ForeColor <-
-            match note with
-            | Some(NoteKind.Warning, _) -> SystemColors.ControlText
-            | _ -> SystemColors.GrayText
-        // Hidden: the text moves to its place
-        match note with
-        | Some(NoteKind.Warning, _) -> setIcon StockIconId.Warning; icon.Visible <- true
-        | Some(NoteKind.Info, _) -> setIcon StockIconId.Info; icon.Visible <- true
-        | Some(NoteKind.Plain, _) | None -> icon.Visible <- false
+        match getNote() with
+        | Some(kind, text) -> showNote icon l setIcon kind text
+        | None -> showNote icon l setIcon NoteKind.Plain ""
     panel :> Control,
     { refresh = show
       retext = (fun () ->

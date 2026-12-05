@@ -2049,11 +2049,11 @@ let private autoStartNote () =
     autoStartShown <- autoStartKey autoStartStatus
     let note =
         match autoStartStatus with
-        | _ when not (isAdmin()) -> Some(SettingsForm.NoteKind.Info, "Available when W10Wheel is running as administrator")
-        | Some(Ok(AutoStart.OtherW10Wheel _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
-        | Some(Ok AutoStart.Disabled) -> Some(SettingsForm.NoteKind.Warning, "Disabled in Task Scheduler (Register enables it)")
-        | Some(Ok AutoStart.Changed) -> Some(SettingsForm.NoteKind.Warning, "Changed in Task Scheduler (Register repairs it)")
-        | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "The task could not be read")
+        | _ when not (isAdmin()) -> Some(DialogParts.NoteKind.Info, "Available when W10Wheel is running as administrator")
+        | Some(Ok(AutoStart.OtherW10Wheel _)) -> Some(DialogParts.NoteKind.Warning, "Registered for another W10Wheel.exe")
+        | Some(Ok AutoStart.Disabled) -> Some(DialogParts.NoteKind.Warning, "Disabled in Task Scheduler (Register enables it)")
+        | Some(Ok AutoStart.Changed) -> Some(DialogParts.NoteKind.Warning, "Changed in Task Scheduler (Register repairs it)")
+        | Some(Error _) -> Some(DialogParts.NoteKind.Warning, "The task could not be read")
         | _ -> None
     note |> Option.map (fun (kind, text) -> kind, convLang text)
 
@@ -2338,7 +2338,7 @@ let private createSettingsDialog () =
     dialog.AddBottomButton("Reset to defaults", (fun () -> resetSettings dialog.Owner))
     // Instead of the hint that the changes are stored (storeStatus)
     dialog.Status <- (fun () ->
-        storeStatus () |> Option.map (fun text -> SettingsForm.NoteKind.Warning, convLang text))
+        storeStatus () |> Option.map (fun text -> DialogParts.NoteKind.Warning, convLang text))
     // The task of the auto start read again (some milliseconds): it may have been changed in Task
     // Scheduler while the dialog was open (e.g. disabled). Refreshed only if it does not show it.
     dialog.OnActivated <- (fun () -> syncAutoStartStatus dialog.RefreshValues)
@@ -2353,7 +2353,7 @@ let private createSettingsDialog () =
     general.AddGap()
     // Not as administrator: said, and the restart offered (as at startup)
     if not (isAdmin()) then
-        general.AddNote("W10Wheel is not running as administrator", SettingsForm.NoteKind.Warning)
+        general.AddNote("W10Wheel is not running as administrator", DialogParts.NoteKind.Warning)
         general.AddButton("Restart as administrator", (fun () -> restartAsAdmin dialog.Owner),
                           icon = Drawing.StockIconId.Shield, enabled = (fun () -> not restarting),
                           tip = "Windows asks for permission (User Account Control)")
@@ -2406,9 +2406,9 @@ let private createSettingsDialog () =
     // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap
     trigger.AddStatus((fun () ->
         if isNoneTrigger() && not (isKeyboardTrigger()) then
-            Some(SettingsForm.NoteKind.Warning, convLang "Scrolling is disabled")
+            Some(DialogParts.NoteKind.Warning, convLang "Scrolling is disabled")
         elif isAdmin () then
-            Remap.getPausedMessage () |> Option.map (fun msg -> SettingsForm.NoteKind.Warning, convLang msg)
+            Remap.getPausedMessage () |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)
         else None))
 
     let scroll = dialog.AddPage "Scroll"
@@ -2443,11 +2443,11 @@ let private createSettingsDialog () =
     // not valid, else a plain text: the info icon is for the note of the page)
     accel.AddStatus((fun () ->
         match customTableState with
-        | CustomNotWritten -> Some(SettingsForm.NoteKind.Plain, convLang "Not in the properties file")
-        | CustomInvalid why -> Some(SettingsForm.NoteKind.Warning, convLang why)
+        | CustomNotWritten -> Some(DialogParts.NoteKind.Plain, convLang "Not in the properties file")
+        | CustomInvalid why -> Some(DialogParts.NoteKind.Warning, convLang why)
         | CustomLoaded(t, m) ->
             let num (d: float) = d.ToString(Globalization.CultureInfo.InvariantCulture)
-            Some(SettingsForm.NoteKind.Plain,
+            Some(DialogParts.NoteKind.Plain,
                  String.Format(convLang "Loaded: {0} steps (thresholds {1} ... {2}, multipliers {3} ... {4})",
                                t.Length, t.[0], t.[t.Length - 1], num m.[0], num m.[m.Length - 1]))), indent = true)
     accel.AddNote "Not used while Real Wheel Mode is enabled"

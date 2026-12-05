@@ -14,30 +14,6 @@ open DialogParts
 // The dedicated dialog for simple mouse button remapping, independent from SettingsDialog.
 // Built at 96 DPI and scaled by WinForms PerMonitorV2, following SettingsForm / MessageForm.
 
-let private makeNoteRow () =
-    let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                    WrapContents = false, Anchor = AnchorStyles.Left,
-                                    Margin = Padding(3, 0, 3, 0))
-    let icon = new PictureBox(SizeMode = PictureBoxSizeMode.AutoSize, Anchor = AnchorStyles.Left,
-                              Margin = Padding.Empty, Visible = false)
-    let label = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(4, 0, 0, 0))
-    panel.Controls.Add(icon)
-    panel.Controls.Add(label)
-    let setIcon = stockIconSetter icon label (fun () -> icon.Image) (fun i -> icon.Image <- i)
-    panel, icon, label, setIcon
-
-let private showNote (icon: PictureBox) (label: Label) (setIcon: StockIconId -> unit)
-                     (kind: SettingsForm.NoteKind) (text: string) =
-    label.Text <- text
-    label.ForeColor <-
-        match kind with
-        | SettingsForm.NoteKind.Warning -> SystemColors.ControlText
-        | _ -> SystemColors.GrayText
-    match kind with
-    | SettingsForm.NoteKind.Warning -> setIcon StockIconId.Warning; icon.Visible <- true
-    | SettingsForm.NoteKind.Info -> setIcon StockIconId.Info; icon.Visible <- true
-    | SettingsForm.NoteKind.Plain -> icon.Visible <- false
-
 let private makeChoices (physButton: int): Remap.Target[] =
     let others =
         [ 0 .. Remap.BUTTON_COUNT - 1 ]
@@ -177,25 +153,25 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
         match (if isDirty () then None else Remap.getPausedMessage ()) with
         | Some paused ->
-            showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning (conv paused)
+            showNote statusIcon statusLabel setStatusIcon NoteKind.Warning (conv paused)
         | None ->
             match err with
             | Some msg ->
-                showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning (conv msg)
+                showNote statusIcon statusLabel setStatusIcon NoteKind.Warning (conv msg)
             | None ->
                 if Remap.getStoreError().IsSome then
-                    showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                    showNote statusIcon statusLabel setStatusIcon NoteKind.Warning
                         (conv "The changes could not be saved to the remap file")
                 else
                     match Remap.getLoadError () with
                     | Some(Remap.ReadError _) ->
-                        showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                        showNote statusIcon statusLabel setStatusIcon NoteKind.Warning
                             (conv "The remap file could not be read: remapping is disabled")
                     | Some(Remap.InvalidFile _) ->
-                        showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                        showNote statusIcon statusLabel setStatusIcon NoteKind.Warning
                             (conv "The remap file contains invalid settings: remapping is disabled")
                     | None ->
-                        showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Plain
+                        showNote statusIcon statusLabel setStatusIcon NoteKind.Plain
                             (conv "Click Apply to save and activate changes")
 
     let loadFromApplied () =
@@ -368,7 +344,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             root.Controls.Add(b)
 
             setRestartText <- (fun () ->
-                showNote adminIcon adminLabel setAdminIcon SettingsForm.NoteKind.Warning
+                showNote adminIcon adminLabel setAdminIcon NoteKind.Warning
                     (conv "Available only as administrator")
                 b.Text <- conv "Restart as administrator"
                 setShield StockIconId.Shield
