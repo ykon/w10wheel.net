@@ -9,6 +9,8 @@
       W10Wheel.NET-<version>.zip             self-contained (no .NET installation required)
       W10Wheel.NET-<version>-no-runtime.zip  framework-dependent (the .NET 11 Desktop Runtime
                                              (x64) must be installed)
+    And, with Inno Setup 6 (build/W10Wheel.iss), the installer of the self-contained files:
+      W10Wheel.NET-<version>-setup.exe       installs in Program Files, with an uninstaller
     Used both locally and by .github/workflows/build.yml.
 
 .EXAMPLE
@@ -59,8 +61,39 @@ function New-Package([string]$publishProfile, [string]$name) {
 $zip = New-Package 'win-x64' "W10Wheel.NET-$version"
 $zipNoRuntime = New-Package 'win-x64-no-runtime' "W10Wheel.NET-$version-no-runtime"
 
+# ISCC.exe of Inno Setup 6: on the PATH, or where its installer puts it (for all users, or for the
+# user only, as winget may install it)
+function Find-Iscc {
+    $command = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $dirs = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, (Join-Path $env:LOCALAPPDATA 'Programs')) |
+        Where-Object { $_ }
+    foreach ($dir in $dirs) {
+        $iscc = Join-Path $dir 'Inno Setup 6\ISCC.exe'
+        if (Test-Path $iscc) { return $iscc }
+    }
+    $null
+}
+
+# The installer, from the folder of the self-contained zip (the same files): required in CI,
+# skipped locally without Inno Setup (the zips are still made)
+$setup = $null
+$iscc = Find-Iscc
+if ($iscc) {
+    $setup = Join-Path $OutDir "W10Wheel.NET-$version-setup.exe"
+    if (Test-Path $setup) { Remove-Item $setup -Force }
+    & $iscc /Q "/DAppVersion=$version" "/DSourceDir=$(Join-Path $OutDir "W10Wheel.NET-$version")" "/DOutputDir=$OutDir" (Join-Path $PSScriptRoot 'W10Wheel.iss') | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "ISCC failed (exit code $LASTEXITCODE)" }
+    Write-Host "Created: $setup"
+} elseif ($env:GITHUB_ACTIONS) {
+    throw 'ISCC.exe (Inno Setup 6) not found'
+} else {
+    Write-Warning 'ISCC.exe (Inno Setup 6) not found: the installer is not made'
+}
+
 if ($env:GITHUB_OUTPUT) {
     "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
     "zip=$zip" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
     "zip_no_runtime=$zipNoRuntime" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+    "setup=$setup" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
 }
