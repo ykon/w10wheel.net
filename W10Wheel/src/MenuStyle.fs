@@ -41,16 +41,6 @@ let private glyphFont =
 [<Literal>]
 let private CHECK_MARK = "\uE73E"
 
-let private roundedRect (r: Rectangle) (radius: int) =
-    let d = radius * 2
-    let path = new GraphicsPath()
-    path.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f)
-    path.AddArc(r.Right - d, r.Y, d, d, 270.0f, 90.0f)
-    path.AddArc(r.Right - d, r.Bottom - d, d, d, 0.0f, 90.0f)
-    path.AddArc(r.X, r.Bottom - d, d, d, 90.0f, 90.0f)
-    path.CloseFigure()
-    path
-
 type private Windows11Renderer() =
     inherit ToolStripRenderer()
 
@@ -84,9 +74,10 @@ type private Windows11Renderer() =
             let g = e.Graphics
             let mode = g.SmoothingMode
             g.SmoothingMode <- SmoothingMode.AntiAlias
-            use path = roundedRect r (s 4)
             use b = new SolidBrush(highlight())
-            g.FillPath(b, path)
+            // The size of the corners' arcs: twice their radius (4)
+            let d = 2 * s 4
+            g.FillRoundedRectangle(b, r, Size(d, d))
             g.SmoothingMode <- mode
 
     override _.OnRenderItemText(e) =
