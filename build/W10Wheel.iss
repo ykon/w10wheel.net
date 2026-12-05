@@ -85,6 +85,7 @@ const
   SMTO_ABORTIFHUNG = $2;
   SMTO_ERRORONEXIT = $20;
   SYNCHRONIZE = $100000;
+  WAIT_OBJECT_0 = 0;
   W10_MESSAGE_EXIT = $0FC8C5BC;
   SEND_TIMEOUT_MS = 5000;
   EXIT_WAIT_MS = 5000;
@@ -139,7 +140,10 @@ begin
       Log('A W10Wheel was asked to exit');
       // Taken: it exits on its UI thread (the hooks removed first), not at once
       if Process <> 0 then
-        WaitForSingleObject(Process, EXIT_WAIT_MS)
+      begin
+        if WaitForSingleObject(Process, EXIT_WAIT_MS) <> WAIT_OBJECT_0 then
+          Log('The W10Wheel asked to exit has not ended in time');
+      end
       else
         Sleep(2000);
     end;
