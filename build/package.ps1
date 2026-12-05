@@ -24,6 +24,8 @@ $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $OutDir) { $OutDir = Join-Path $root 'artifacts' }
+# Absolute (a relative one from the current folder): ISCC would read a relative one from build/
+$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
 
 $appDef = Get-Content (Join-Path $root 'W10Wheel/src/AppDef.fs') -Raw
 if ($appDef -notmatch 'PROGRAM_VERSION = "([^"]+)"') {

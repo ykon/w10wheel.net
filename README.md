@@ -17,7 +17,7 @@ Download one of these from [Releases](https://github.com/ykon/w10wheel.net/relea
 
 ### Installer
 Run `setup.exe`: W10Wheel.NET is installed in Program Files and added to the Start menu (administrator rights required).
-To update, run the new `setup.exe` (a running W10Wheel is closed).
+To update, run the new `setup.exe` (a running W10Wheel, the zip too, is closed).
 Uninstall it from Settings > Apps; the auto start registered by W10Wheel is removed too.
 Your settings files (`.W10Wheel.properties` etc.) stay in your user folder. To remove them, open `%USERPROFILE%` in File Explorer after uninstalling and delete the `.W10Wheel.*` files.
 ### Zip

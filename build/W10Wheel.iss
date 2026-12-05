@@ -8,8 +8,11 @@
 ;   settings dialog) is safe only from a folder users cannot change (AutoStart.isInProgramFiles).
 ; - The settings files (.W10Wheel.* in the user's profile) are neither installed nor removed: the
 ;   zip and the installed W10Wheel share them, and they stay after an uninstall.
-; - An update installs over the same folder: a running W10Wheel is closed by the Restart Manager
-;   (W10Wheel exits on WM_ENDSESSION with ENDSESSION_CLOSEAPP, see SessionEvents).
+; - Every W10Wheel running in the session (the zip too, and the Java or the Rust version) is asked
+;   to exit before an install or an uninstall (ExitW10Wheel): the one started by the last page would
+;   find another running, and the uninstaller could not delete a W10Wheel.exe held. The Restart
+;   Manager closes what is left of the installed one (W10Wheel exits on WM_ENDSESSION with
+;   ENDSESSION_CLOSEAPP, see SessionEvents).
 
 #ifndef AppVersion
   #error AppVersion is required (/DAppVersion=<version>)
@@ -70,17 +73,82 @@ Name: "{autodesktop}\W10Wheel.NET"; Filename: "{app}\W10Wheel.exe"; Tasks: deskt
 Filename: "{app}\W10Wheel.exe"; Description: "{cm:LaunchProgram,W10Wheel.NET}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// A running W10Wheel holds W10Wheel.exe, which the uninstaller could then delete only at the next
-// restart: asked to exit first, as "W10Wheel.exe --sendExit" does (W10Message; the exit code is 0
-// if a W10Wheel took it). The Restart Manager closes it for an update, but not for an uninstall.
+// The command EXIT of W10Message (see its protocol), sent here as "W10Wheel.exe --sendExit" does,
+// not by running a W10Wheel.exe as administrator: the folder of the installed one may be one that
+// users can change (the folder can be chosen), and on the first install there is none yet. Setup
+// is a 32-bit program: the handles fit an Integer.
+const
+  HWND_MESSAGE = -3;
+  SMTO_ABORTIFHUNG = $2;
+  SMTO_ERRORONEXIT = $20;
+  SYNCHRONIZE = $100000;
+  W10_MESSAGE_EXIT = $0FC8C5BC;
+  SEND_TIMEOUT_MS = 5000;
+  EXIT_WAIT_MS = 5000;
+
+// WindowName: 0 (NULL), any title
+function FindWindowEx(Parent, ChildAfter: Integer; ClassName: String; WindowName: Integer): Integer;
+external 'FindWindowExW@user32.dll stdcall';
+function RegisterWindowMessage(Name: String): Cardinal;
+external 'RegisterWindowMessageW@user32.dll stdcall';
+function SendMessageTimeout(Wnd: Integer; Msg: Cardinal; WParam, LParam: Integer; Flags, Timeout: Cardinal; var MsgResult: Cardinal): Integer;
+external 'SendMessageTimeoutW@user32.dll stdcall';
+function GetWindowThreadProcessId(Wnd: Integer; var ProcessId: Cardinal): Cardinal;
+external 'GetWindowThreadProcessId@user32.dll stdcall';
+function OpenProcess(Access: Cardinal; InheritHandle: Integer; ProcessId: Cardinal): Integer;
+external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: Integer; Milliseconds: Cardinal): Cardinal;
+external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: Integer): Integer;
+external 'CloseHandle@kernel32.dll stdcall';
+
+// Every W10Wheel running in this session (the zip too) is asked to exit, and waited for: one
+// running holds its W10Wheel.exe, and the one started by the last page would find it running
 procedure ExitW10Wheel();
 var
-  ExitCode: Integer;
+  Msg, ProcessId, MsgResult: Cardinal;
+  Windows: array of Integer;
+  Wnd, Process, I, N: Integer;
 begin
-  if Exec(ExpandConstant('{app}\W10Wheel.exe'), '--sendExit', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
-    if ExitCode = 0 then
-      // Taken: W10Wheel exits on its UI thread (the hooks removed first), not at once
-      Sleep(2000);
+  Msg := RegisterWindowMessage('W10Wheel.Command');
+  if Msg = 0 then
+    Exit;
+  // All found before any is sent to: a window destroyed by the command would end the search
+  N := 0;
+  Wnd := FindWindowEx(HWND_MESSAGE, 0, 'W10Wheel.Command', 0);
+  while Wnd <> 0 do
+  begin
+    SetArrayLength(Windows, N + 1);
+    Windows[N] := Wnd;
+    N := N + 1;
+    Wnd := FindWindowEx(HWND_MESSAGE, Wnd, 'W10Wheel.Command', 0);
+  end;
+  for I := 0 to N - 1 do
+  begin
+    // Its process opened before: not another one given its ID after it has ended
+    Process := 0;
+    if GetWindowThreadProcessId(Windows[I], ProcessId) <> 0 then
+      Process := OpenProcess(SYNCHRONIZE, 0, ProcessId);
+    MsgResult := 0;
+    if (SendMessageTimeout(Windows[I], Msg, W10_MESSAGE_EXIT, 0, SMTO_ABORTIFHUNG or SMTO_ERRORONEXIT,
+                           SEND_TIMEOUT_MS, MsgResult) <> 0) and (MsgResult = 1) then
+    begin
+      Log('A W10Wheel was asked to exit');
+      // Taken: it exits on its UI thread (the hooks removed first), not at once
+      if Process <> 0 then
+        WaitForSingleObject(Process, EXIT_WAIT_MS)
+      else
+        Sleep(2000);
+    end;
+    if Process <> 0 then
+      CloseHandle(Process);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  ExitW10Wheel();
+  Result := '';
 end;
 
 // Whether a task runs the W10Wheel.exe being uninstalled (one of its exec actions)
