@@ -10,6 +10,7 @@
 // changes Task Scheduler): checked by hand.
 
 open System
+open System.IO
 open System.Xml.Linq
 open Xunit
 
@@ -387,3 +388,15 @@ let ``Task Scheduler and the other places can be read`` () =
     try AutoStart.getStatus @"C:\Tools\W10Wheel.exe" |> ignore
     with :? UnauthorizedAccessException -> ()
     AutoStart.findOthers () |> ignore
+
+// Only read: the permissions of Windows (cmd.exe: only the administrators and TrustedInstaller can
+// change it, as Program Files), and of a file of this user (in Temp)
+[<Fact>]
+let ``a program only administrators can change is told`` () =
+    Assert.True(AutoStart.isAdminOnlyPath (Path.Combine(Environment.SystemDirectory, "cmd.exe")))
+    let file = Path.GetTempFileName()
+    try Assert.False(AutoStart.isAdminOnlyPath file)
+    finally File.Delete(file)
+    // Not found, or on a network: not told as safe
+    Assert.False(AutoStart.isAdminOnlyPath (Path.Combine(Environment.SystemDirectory, "W10Wheel-none.exe")))
+    Assert.False(AutoStart.isAdminOnlyPath @"\localhost\C$\Windows\System32\cmd.exe")
