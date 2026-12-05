@@ -399,7 +399,7 @@ let ``a program only administrators can change is told`` () =
     finally File.Delete(file)
     // Not found, or on a network: not told as safe
     Assert.False(AutoStart.isAdminOnlyPath (Path.Combine(Environment.SystemDirectory, "W10Wheel-none.exe")))
-    Assert.False(AutoStart.isAdminOnlyPath @"\localhost\C$\Windows\System32\cmd.exe")
+    Assert.False(AutoStart.isAdminOnlyPath @"\\localhost\C$\Windows\System32\cmd.exe")
 
 // A junction made in Temp (no administrator needed), to a folder there: its own permissions are not
 // those of where it leads (the folders above it either), not told as only for the administrators
