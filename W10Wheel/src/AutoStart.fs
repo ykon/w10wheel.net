@@ -310,7 +310,7 @@ type Status =
     | Registered
     // The task runs another W10Wheel.exe alone (e.g. the Java version, a copy in another folder, or
     // W10Wheel moved): its program. Registering replaces it.
-    | OtherProgram of string
+    | OtherW10Wheel of string
     // For this program, but not started at sign-in: the task or its logon triggers disabled (e.g. in
     // Task Scheduler). Registering again repairs it.
     | Disabled
@@ -337,7 +337,7 @@ let internal statusOf (enabled: bool) (definition: obj) (exePath: string) =
             elif on |> List.exists isActive then Registered
             else Changed
     // Without quotes, as the program is shown (Program)
-    | [Some(program, _)] when isW10WheelProgram program -> OtherProgram (program.Trim().Trim('"'))
+    | [Some(program, _)] when isW10WheelProgram program -> OtherW10Wheel (program.Trim().Trim('"'))
     | _ -> Changed
 
 // The state of the task of W10Wheel for this program (exePath). Throws if Task Scheduler cannot be

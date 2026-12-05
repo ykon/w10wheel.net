@@ -2053,7 +2053,7 @@ let private isAutoStartHere () =
 // Registered, maybe for another program, disabled or changed (Unregister deletes it)
 let private isAutoStartRegistered () =
     match autoStartStatus with
-    | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherProgram _)) | Some(Ok AutoStart.Disabled)
+    | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherW10Wheel _)) | Some(Ok AutoStart.Disabled)
     | Some(Ok AutoStart.Changed) -> true
     | _ -> false
 
@@ -2066,7 +2066,7 @@ let private autoStartNote () =
     let note =
         match autoStartStatus with
         | _ when not (isAdmin()) -> Some(SettingsForm.NoteKind.Info, "Available when W10Wheel is running as administrator")
-        | Some(Ok(AutoStart.OtherProgram _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
+        | Some(Ok(AutoStart.OtherW10Wheel _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
         | Some(Ok AutoStart.Disabled) -> Some(SettingsForm.NoteKind.Warning, "Disabled in Task Scheduler (Register enables it)")
         | Some(Ok AutoStart.Changed) -> Some(SettingsForm.NoteKind.Warning, "Changed in Task Scheduler (Register repairs it)")
         | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "The task could not be read")
@@ -2121,7 +2121,7 @@ let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list)
     // as a registration.
     let replaced =
         match autoStartStatus with
-        | Some(Ok(AutoStart.OtherProgram program)) -> Some program
+        | Some(Ok(AutoStart.OtherW10Wheel program)) -> Some program
         | _ -> None
     let intro, current =
         match replaced with

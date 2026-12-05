@@ -297,17 +297,17 @@ let ``the task of W10Wheel is registered for this program`` () =
     Assert.Equal(AutoStart.Registered, statusOf @"C:\Tools\W10Wheel.exe" (withArguments "Left"))
     Assert.Equal(AutoStart.Disabled, statusOf @"C:\Tools\W10Wheel.exe" (fun root ->
         (child ["Triggers"; "LogonTrigger"; "Enabled"] root).Value <- "false"))
-    Assert.Equal(AutoStart.OtherProgram @"C:\Tools\W10Wheel.exe", statusOf @"C:\Other\W10Wheel.exe" ignore)
+    Assert.Equal(AutoStart.OtherW10Wheel @"C:\Tools\W10Wheel.exe", statusOf @"C:\Other\W10Wheel.exe" ignore)
 
 // Registered for another W10Wheel.exe (e.g. the Java version): replaced by Register. Changed to run
 // another program, none or more than one (e.g. in Task Scheduler): repaired by Register, not said to be
 // of another W10Wheel.exe (who registered it cannot be told)
 [<Fact>]
-let ``only a task running another W10Wheel.exe alone is for another program`` () =
+let ``only a task running another W10Wheel.exe alone is for another W10Wheel`` () =
     let exe = @"C:\Tools\W10Wheel.exe"
     let command (path: string) (root: XElement) = (child ["Actions"; "Exec"; "Command"] root).Value <- path
-    Assert.Equal(AutoStart.OtherProgram @"C:\Other\W10Wheel.exe", statusOf exe (command "\"C:\\Other\\W10Wheel.exe\""))
-    Assert.Equal(AutoStart.OtherProgram @"C:\Other\W10Wheel.exe", statusOf exe (fun root ->
+    Assert.Equal(AutoStart.OtherW10Wheel @"C:\Other\W10Wheel.exe", statusOf exe (command "\"C:\\Other\\W10Wheel.exe\""))
+    Assert.Equal(AutoStart.OtherW10Wheel @"C:\Other\W10Wheel.exe", statusOf exe (fun root ->
         command @"C:\Other\W10Wheel.exe" root
         withArguments "--sendPause true" root))
     Assert.Equal(AutoStart.Changed, statusOf exe (command @"C:\Windows\notepad.exe"))
