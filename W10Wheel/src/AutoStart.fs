@@ -395,7 +395,8 @@ let private adminSids =
 // them (an owner can change the permissions), and no access allowed to another user or group (e.g.
 // Users, Authenticated Users, or this user). The ACEs that are only inherited by what the folder
 // holds are left out (e.g. CREATOR OWNER); those that deny are too (not counted: the note is shown
-// rather than not). None (e.g. FAT): anyone can.
+// rather than not). Any other kind of ACE (not read here): not told as only for the administrators.
+// None (e.g. FAT): anyone can.
 let private onlyAdminsCan (rights: int) (path: string) =
     let security =
         let sections = AccessControlSections.Owner ||| AccessControlSections.Access
@@ -406,10 +407,11 @@ let private onlyAdminsCan (rights: int) (path: string) =
     not (isNull descriptor.DiscretionaryAcl) &&
     descriptor.DiscretionaryAcl |> Seq.cast<GenericAce> |> Seq.forall (fun ace ->
         match ace with
-        | :? QualifiedAce as q when q.AceQualifier = AceQualifier.AccessAllowed
-                                    && not (q.AceFlags.HasFlag(AceFlags.InheritOnly)) ->
+        | :? QualifiedAce as q when q.AceFlags.HasFlag(AceFlags.InheritOnly) -> true
+        | :? QualifiedAce as q when q.AceQualifier = AceQualifier.AccessDenied -> true
+        | :? QualifiedAce as q when q.AceQualifier = AceQualifier.AccessAllowed ->
             adminSids.Contains(q.SecurityIdentifier.Value) || (q.AccessMask &&& rights) = 0
-        | _ -> true)
+        | _ -> false)
 
 // Whether any of these files or folders (paths) is a junction, a symbolic link or a mount point (a
 // reparse point): what it leads to has its own permissions, and its own folders above, not those of
