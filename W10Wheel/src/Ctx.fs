@@ -2113,9 +2113,9 @@ let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list)
             convLang "The auto start registered for another W10Wheel.exe is replaced with this program." + "\n",
             sprintf "%s: %s\n" (convLang "Registered now") program
         | None -> "", ""
-    // Not needed if only the administrators can change the program already (e.g. in Program Files)
+    // Not needed if the program is in Program Files already (only the administrators can change it)
     let folderNote =
-        if AutoStart.isAdminOnlyPath exe then ""
+        if AutoStart.isInProgramFiles exe then ""
         else "\n\n" + convLang "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended."
     let text =
         sprintf "%s%s\n\n%s%s: %s\n%s: %s%s"

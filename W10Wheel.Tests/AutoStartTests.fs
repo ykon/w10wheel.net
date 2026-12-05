@@ -10,7 +10,6 @@
 // changes Task Scheduler): checked by hand.
 
 open System
-open System.IO
 open System.Xml.Linq
 open Xunit
 
@@ -389,51 +388,18 @@ let ``Task Scheduler and the other places can be read`` () =
     with :? UnauthorizedAccessException -> ()
     AutoStart.findOthers () |> ignore
 
-// Only read: the permissions of Windows (cmd.exe: only the administrators and TrustedInstaller can
-// change it, as Program Files), and of a file of this user (in Temp)
+// By the path only (the program need not exist): in Program Files or in that of the 32-bit programs,
+// also in a folder of theirs, whatever the case; not in a folder whose name only starts the same, nor
+// out of it with ".."
 [<Fact>]
-let ``a program only administrators can change is told`` () =
-    Assert.True(AutoStart.isAdminOnlyPath (Path.Combine(Environment.SystemDirectory, "cmd.exe")))
-    let file = Path.GetTempFileName()
-    try Assert.False(AutoStart.isAdminOnlyPath file)
-    finally File.Delete(file)
-    // Not found, or on a network: not told as safe
-    Assert.False(AutoStart.isAdminOnlyPath (Path.Combine(Environment.SystemDirectory, "W10Wheel-none.exe")))
-    Assert.False(AutoStart.isAdminOnlyPath @"\\localhost\C$\Windows\System32\cmd.exe")
-
-// The drive of Windows is a volume; a letter no drive has is not (a drive of subst, a folder of
-// another drive, is not made here: it would be seen in Explorer)
-[<Fact>]
-let ``a drive of a volume is told from others`` () =
-    Assert.True(AutoStart.isVolumeDrive (Path.GetPathRoot(Environment.SystemDirectory)))
-    Assert.True(AutoStart.isAssignedDrive (Path.GetPathRoot(Environment.SystemDirectory)))
-    let used = DriveInfo.GetDrives() |> Array.map (fun d -> Char.ToUpperInvariant(d.Name.[0])) |> set
-    match List.rev ['D' .. 'Z'] |> List.tryFind (used.Contains >> not) with
-    | Some letter ->
-        Assert.False(AutoStart.isVolumeDrive (string letter + @":\"))
-        Assert.False(AutoStart.isAssignedDrive (string letter + @":\"))
-    | None -> ()
-
-// A junction made in Temp (no administrator needed), to a folder there: its own permissions are not
-// those of where it leads (the folders above it either), not told as only for the administrators
-[<Fact>]
-let ``a path through a junction is not told as only for administrators`` () =
-    let root = Path.Combine(Path.GetTempPath(), "W10Wheel-" + string (Guid.NewGuid()))
-    let target = Path.Combine(root, "target")
-    let link = Path.Combine(root, "link")
-    Directory.CreateDirectory(target) |> ignore
-    try
-        let info = Diagnostics.ProcessStartInfo("cmd.exe", sprintf "/c mklink /J \"%s\" \"%s\"" link target,
-                                                CreateNoWindow = true, UseShellExecute = false,
-                                                RedirectStandardOutput = true)
-        use p = Diagnostics.Process.Start(info)
-        p.StandardOutput.ReadToEnd() |> ignore
-        p.WaitForExit()
-        Assert.Equal(0, p.ExitCode)
-        File.WriteAllText(Path.Combine(target, "W10Wheel.exe"), "")
-        Assert.True(AutoStart.hasReparsePoint [Path.Combine(link, "W10Wheel.exe"); link; root])
-        Assert.False(AutoStart.hasReparsePoint [Path.Combine(target, "W10Wheel.exe"); target; root])
-        Assert.False(AutoStart.isAdminOnlyPath (Path.Combine(link, "W10Wheel.exe")))
-    finally
-        // The junction deleted, not what it leads to (also in root)
-        Directory.Delete(root, true)
+let ``a program in Program Files is told`` () =
+    let programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)
+    let x86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+    Assert.True(AutoStart.isInProgramFiles (programFiles + @"\W10Wheel\W10Wheel.exe"))
+    Assert.True(AutoStart.isInProgramFiles (programFiles + @"\W10Wheel.exe"))
+    Assert.True(AutoStart.isInProgramFiles (x86 + @"\W10Wheel\W10Wheel.exe"))
+    Assert.True(AutoStart.isInProgramFiles ((programFiles + @"\W10Wheel\W10Wheel.exe").ToUpperInvariant()))
+    Assert.False(AutoStart.isInProgramFiles (programFiles + @"X\W10Wheel\W10Wheel.exe"))
+    Assert.False(AutoStart.isInProgramFiles (programFiles + @"\..\Tools\W10Wheel.exe"))
+    Assert.False(AutoStart.isInProgramFiles @"C:\Tools\W10Wheel.exe")
+    Assert.False(AutoStart.isInProgramFiles (System.IO.Path.Combine(System.IO.Path.GetTempPath(), "W10Wheel.exe")))

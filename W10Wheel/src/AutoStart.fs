@@ -17,7 +17,6 @@ open System.Globalization
 open System.IO
 open System.Reflection
 open System.Runtime.ExceptionServices
-open System.Security.AccessControl
 open System.Security.Principal
 open System.Xml.Linq
 open Microsoft.Win32
@@ -364,107 +363,18 @@ let unregister () =
     try invoke (rootFolder ()) "DeleteTask" [| box (taskName ()); box 0 |] |> ignore
     with e when isNotFound e -> ()
 
-// The access rights (of an access mask) that let one replace the program the task runs, or what it
-// loads: write a file (FILE_WRITE_DATA, FILE_APPEND_DATA), add one to a folder (FILE_ADD_FILE,
-// FILE_ADD_SUBDIRECTORY: e.g. a DLL next to the program), delete or rename it (DELETE, or
-// FILE_DELETE_CHILD of its folder), change its permissions or its owner (WRITE_DAC, WRITE_OWNER),
-// and the generic rights that hold them
-let private FILE_WRITE_DATA = 0x2
-let private FILE_APPEND_DATA = 0x4
-let private FILE_DELETE_CHILD = 0x40
-let private DELETE = 0x10000
-let private WRITE_DAC = 0x40000
-let private WRITE_OWNER = 0x80000
-let private GENERIC_WRITE = 0x40000000
-let private GENERIC_ALL = 0x10000000
-
-// Of the program, and of its folder: written, or a file added
-let private programRights =
-    FILE_WRITE_DATA ||| FILE_APPEND_DATA ||| FILE_DELETE_CHILD ||| DELETE ||| WRITE_DAC ||| WRITE_OWNER
-    ||| GENERIC_WRITE ||| GENERIC_ALL
-
-// Of the folders above: one renamed (to put another in its place), not a file or a folder added
-// (e.g. any user can add a folder to the root of the drive)
-let private parentRights = FILE_DELETE_CHILD ||| DELETE ||| WRITE_DAC ||| WRITE_OWNER ||| GENERIC_ALL
-
-// Administrators, SYSTEM and TrustedInstaller (the owner of the folders of Windows and Program Files)
-let private adminSids =
-    set [ "S-1-5-32-544"; "S-1-5-18"; "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" ]
-
-// Whether only the administrators can do any of these rights to a file or a folder (path): owned by
-// them (an owner can change the permissions), and no access allowed to another user or group (e.g.
-// Users, Authenticated Users, or this user). The ACEs that are only inherited by what the folder
-// holds are left out (e.g. CREATOR OWNER); those that deny are too (not counted: the note is shown
-// rather than not). Any other kind of ACE (not read here): not told as only for the administrators.
-// None (e.g. FAT): anyone can.
-let private onlyAdminsCan (rights: int) (path: string) =
-    let security =
-        let sections = AccessControlSections.Owner ||| AccessControlSections.Access
-        if Directory.Exists(path) then DirectoryInfo(path).GetAccessControl(sections) :> FileSystemSecurity
-        else FileInfo(path).GetAccessControl(sections) :> FileSystemSecurity
-    let descriptor = RawSecurityDescriptor(security.GetSecurityDescriptorBinaryForm(), 0)
-    not (isNull descriptor.Owner) && adminSids.Contains(descriptor.Owner.Value) &&
-    not (isNull descriptor.DiscretionaryAcl) &&
-    descriptor.DiscretionaryAcl |> Seq.cast<GenericAce> |> Seq.forall (fun ace ->
-        match ace with
-        | :? QualifiedAce as q when q.AceFlags.HasFlag(AceFlags.InheritOnly) -> true
-        | :? QualifiedAce as q when q.AceQualifier = AceQualifier.AccessDenied -> true
-        | :? QualifiedAce as q when q.AceQualifier = AceQualifier.AccessAllowed ->
-            adminSids.Contains(q.SecurityIdentifier.Value) || (q.AccessMask &&& rights) = 0
-        | _ -> false)
-
-// Whether any of these files or folders (paths) is a junction, a symbolic link or a mount point (a
-// reparse point): what it leads to has its own permissions, and its own folders above, not those of
-// the path
-let internal hasReparsePoint (paths: string list) =
-    paths |> List.exists (fun p -> File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint))
-
-// Whether a drive (its root, e.g. "C:\") is a volume of its own: what it names is a device of the
-// system (\Device\...), not a folder of another drive (subst: \??\C:\Folder), whose folders above
-// would not be checked, and which a user can define again
-let internal isVolumeDrive (root: string) =
-    let buffer = Array.zeroCreate<char> 1024
-    let length = WinAPI.QueryDosDevice(root.TrimEnd('\\'), buffer, uint32 buffer.Length)
-    length > 0u && String(buffer, 0, int length).StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase)
-
-// Whether the mount manager assigns this drive letter (its root, e.g. "C:\") to the volume it names:
-// as it will be at sign-in. Not a letter defined for a while (DefineDosDevice, e.g. for this session
-// only, even to a volume), which may name another place or none when the task starts W10Wheel.
-let internal isAssignedDrive (root: string) =
-    let volume = Array.zeroCreate<char> 64
-    WinAPI.GetVolumeNameForVolumeMountPoint(root, volume, uint32 volume.Length) &&
-    (let name = String(volume).TrimEnd('\000')
-     let paths = Array.zeroCreate<char> 4096
-     let mutable length = 0u
-     WinAPI.GetVolumePathNamesForVolumeName(name, paths, uint32 paths.Length, &length) &&
-     String(paths, 0, int (min length (uint32 paths.Length))).Split('\000', StringSplitOptions.RemoveEmptyEntries)
-     |> Array.exists (fun p -> String.Equals(p, root, StringComparison.OrdinalIgnoreCase)))
-
-// Whether only the administrators can change this program (exePath) or put another in its place: as
-// in Program Files, where the task can start it with the highest privileges without the confirmation
-// of User Account Control safely. Its file, its folder and the folders above (to the root of the
-// drive) are checked (some milliseconds). False if it cannot be told: not on a fixed drive (e.g. a
-// network or a removable one, changed elsewhere), on a drive of subst or through a junction or a link
-// (the folders it leads to are not checked), on a drive letter the mount manager does not assign (it
-// may name another place at sign-in), or a permission that cannot be read.
-let isAdminOnlyPath (exePath: string) =
+// Whether this program (exePath) is in Program Files (or in that of the 32-bit programs), where only
+// the administrators can change it as Windows sets it: the note that recommends such a folder is not
+// needed then. Told by its path only, not by the permissions (the note is only a recommendation).
+let isInProgramFiles (exePath: string) =
     try
         let path = Path.GetFullPath(exePath)
-        let folder = Path.GetDirectoryName(path)
-        let parents =
-            List.unfold (fun (d: string) ->
-                match Path.GetDirectoryName(d) with
-                | null -> None
-                | parent -> Some(parent, parent)) folder
-        not (path.StartsWith(@"\\")) &&
-        DriveInfo(Path.GetPathRoot(path)).DriveType = DriveType.Fixed &&
-        isVolumeDrive (Path.GetPathRoot(path)) &&
-        isAssignedDrive (Path.GetPathRoot(path)) &&
-        File.Exists(path) &&
-        not (hasReparsePoint (path :: folder :: parents)) &&
-        onlyAdminsCan programRights path &&
-        onlyAdminsCan programRights folder &&
-        parents |> List.forall (onlyAdminsCan parentRights)
+        [ Environment.SpecialFolder.ProgramFiles; Environment.SpecialFolder.ProgramFilesX86 ]
+        |> List.map Environment.GetFolderPath
+        |> List.filter (String.IsNullOrEmpty >> not)
+        |> List.exists (fun folder ->
+            let prefix = Path.TrimEndingDirectorySeparator(folder) + string Path.DirectorySeparatorChar
+            path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
     with _ -> false
 
 // Another auto start of a W10Wheel.exe
