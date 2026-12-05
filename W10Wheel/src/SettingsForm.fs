@@ -469,6 +469,12 @@ let private noteRow (getNote: unit -> (NoteKind * string) option) (indent: bool)
           l.MinimumSize <- Size(0, l.Font.Height)
           show ()) }
 
+// The list of SettingsPage.AddList: a list view, its handle made again by Remake (once it has had an
+// image list, a list view keeps the place of the icons before the texts, also set to none)
+type private ListRows() =
+    inherit ListView()
+    member this.Remake () = this.RecreateHandle()
+
 // A page: rows of a label and a control (with the range of a number), or of a check box. A
 // change by the user sets the setting and calls changed (changedLater for a number); a change by
 // refresh (isRefreshing) does not. isReloading: the settings have been loaded (Reload, a switch of
@@ -721,7 +727,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                       removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
         // One column with no header: the items not found in gray after a warning icon. A key typed
         // selects an item by its text shown now (the search of the list, on the texts of its items).
-        let lv = new ListView(View = View.Details, HeaderStyle = ColumnHeaderStyle.None, FullRowSelect = true,
+        let lv = new ListRows(View = View.Details, HeaderStyle = ColumnHeaderStyle.None, FullRowSelect = true,
                               MultiSelect = true, HideSelection = false, Width = 380, Height = 150,
                               Anchor = AnchorStyles.Left)
         let column = lv.Columns.Add("")
@@ -774,7 +780,10 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 images.ImageSize <- Size(size, size)
                 images.Images.Add(icon)
             let icons = if described |> Array.forall snd then null else images
-            if not (obj.ReferenceEquals(lv.SmallImageList, icons)) then lv.SmallImageList <- icons
+            if not (obj.ReferenceEquals(lv.SmallImageList, icons)) then
+                lv.SmallImageList <- icons
+                // None any more: the place of the icons removed (see ListRows)
+                if isNull icons && lv.IsHandleCreated then lv.Remake ()
             if lv.IsHandleCreated then
                 lv.AutoResizeColumn(0, ColumnHeaderAutoResizeStyle.ColumnContent)
             column.Width <- max (if lv.IsHandleCreated then column.Width else 0) lv.ClientSize.Width

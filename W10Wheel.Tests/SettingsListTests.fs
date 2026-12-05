@@ -138,6 +138,9 @@ let ``Delete removes the items selected and selects the next one`` () =
         Assert.Equal<string list>([ "c.exe" ], selected list)
         Assert.True(list.Items.[1].Focused))
 
+// The left of the text of an item in the list
+let private textLeft (list: ListView) (index: int) = list.Items.[index].GetBounds(ItemBoundsPortion.Label).X
+
 let private longPath (name: string) = @"C:\" + String.replicate 5 (String('d', 40) + @"\") + name
 
 [<Fact>]
@@ -156,3 +159,21 @@ let ``the end of an item longer than the list shows is shown`` () =
         for i, name in [ 0, @"\a.exe"; 1, @"\b.exe" ] do
             let text = list.Items.[i].Text
             Assert.True(text.Length <= 259 && text.EndsWith(name), text))
+
+[<Fact>]
+let ``the texts start at the left again once no item is missing`` () =
+    withList [| "a.exe"; "b.exe" |] describe (fun list _ ->
+        pump ()
+        let left = textLeft list 0
+        withList [| "gone.exe"; "a.exe" |] describe (fun list _ ->
+            until (fun () -> not (isNull list.SmallImageList))
+            Assert.True(textLeft list 1 > left)
+            list.Items.[0].Selected <- true
+            // WM_KEYDOWN of Delete
+            WinAPI.SendMessage(list.Handle, 0x100u, nativeint (int Keys.Delete), 1n) |> ignore
+            pump ()
+            Assert.Equal<string list>([ "a.exe" ], texts list)
+            Assert.Equal(left, textLeft list 0)
+            // Its handle made again: the item after the removed one still selected
+            Assert.Equal<string list>([ "a.exe" ], selected list)
+            Assert.True(list.Items.[0].Focused)))
