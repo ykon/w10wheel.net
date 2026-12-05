@@ -44,10 +44,29 @@ let private pump () =
         Application.DoEvents()
         Thread.Sleep(10)
 
+// Fails once 10 seconds have passed with test still false
 let private until (test: unit -> bool) =
     let limit = DateTime.UtcNow.AddSeconds(10.0)
     while not (test ()) && DateTime.UtcNow < limit do
         pump ()
+    Assert.True(test (), "Timed out")
+
+// Runs test in the message loop of form, as the settings dialog is: the results looked up posted
+// to it as in the app (a loop of DoEvents alone, ended, leaves the thread without the WinForms
+// synchronization context); the first exception thrown, also from a message, thrown here
+let private runIn (form: Form) (test: unit -> unit) =
+    let mutable err: exn option = None
+    let fail e =
+        if err.IsNone then err <- Some e
+        form.Close()
+    let handler = ThreadExceptionEventHandler(fun _ e -> fail e.Exception)
+    Application.ThreadException.AddHandler handler
+    form.Shown.Add(fun _ ->
+        try test () with e -> fail e
+        form.Close())
+    try Application.Run(form)
+    finally Application.ThreadException.RemoveHandler handler
+    err |> Option.iter (fun e -> ExceptionDispatchInfo.Capture(e).Throw())
 
 // A page with a list of items (described by describe) in a form shown hidden; the list and the
 // items as they are set
@@ -69,8 +88,7 @@ let private withList (items: string[]) (describe: string -> string * bool) (test
         // Filled before it is shown, as the settings dialog does (its handles made after)
         for b in bindings do b.retext ()
         refresh ()
-        form.Show()
-        test list (fun () -> current))
+        runIn form (fun () -> test list (fun () -> current)))
 
 let private texts (list: ListView) = list.Items |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Text) |> List.ofSeq
 let private selected (list: ListView) = list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Text) |> List.ofSeq
@@ -171,21 +189,23 @@ let ``the end of an item longer than the list shows is shown`` () =
 
 [<Fact>]
 let ``the texts start at the left again once no item is missing`` () =
+    let mutable left = 0
     withList [| "a.exe"; "b.exe" |] describe (fun list _ ->
         pump ()
-        let left = textLeft list 0
-        withList [| "gone.exe"; "a.exe" |] describe (fun list _ ->
-            until (fun () -> hasIcons list)
-            Assert.True(textLeft list 1 > left)
-            list.Items.[0].Selected <- true
-            // WM_KEYDOWN of Delete
-            WinAPI.SendMessage(list.Handle, 0x100u, nativeint (int Keys.Delete), 1n) |> ignore
-            pump ()
-            Assert.Equal<string list>([ "a.exe" ], texts list)
-            Assert.Equal(left, textLeft list 0)
-            // Its handle made again: the item after the removed one still selected
-            Assert.Equal<string list>([ "a.exe" ], selected list)
-            Assert.True(list.Items.[0].Focused)))
+        left <- textLeft list 0)
+    withList [| "gone.exe"; "a.exe" |] describe (fun list _ ->
+        until (fun () -> hasIcons list)
+        Assert.True(textLeft list 1 > left)
+        list.Items.[0].Selected <- true
+        // WM_KEYDOWN of Delete
+        WinAPI.SendMessage(list.Handle, 0x100u, nativeint (int Keys.Delete), 1n) |> ignore
+        pump ()
+        Assert.Equal<string list>([ "a.exe" ], texts list)
+        Assert.False(hasIcons list)
+        Assert.Equal(left, textLeft list 0)
+        // The item after the removed one still selected
+        Assert.Equal<string list>([ "a.exe" ], selected list)
+        Assert.True(list.Items.[0].Focused))
 
 [<Fact>]
 let ``the list keeps its scroll, its focus and the start of a Shift selection when the last missing item is found`` () =
@@ -206,7 +226,8 @@ let ``the list keeps its scroll, its focus and the start of a Shift selection wh
         let top = list.TopItem.Index
         let x = scrollX list
         Assert.True(top > 0 && x > 0)
-        // Looked up again when the list is shown again
+        // Looked up again when the list is shown again, the result posted to this thread
+        Assert.IsType<WindowsFormsSynchronizationContext>(SynchronizationContext.Current) |> ignore
         Volatile.Write(&found.contents, true)
         list.Visible <- false
         list.Visible <- true
