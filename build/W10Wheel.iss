@@ -164,7 +164,8 @@ begin
   begin
     // Only an exec action has a Path (Type, a reserved word in Pascal, cannot be read)
     try
-      Path := RemoveQuotes(Actions.Item(I).Path);
+      Path := Actions.Item(I).Path;
+      Path := RemoveQuotes(Trim(Path));
     except
       Path := '';
     end;
@@ -180,41 +181,60 @@ end;
 // of Task Scheduler, one per user) for the W10Wheel.exe being uninstalled: they would run nothing
 // once it is gone. Those of every user: the uninstaller runs as administrator. Other tasks (made by
 // hand, or for another W10Wheel.exe) are left as they are.
+// None is a reason to stop the uninstall: the user can delete them in Task Scheduler. Each task is
+// read and deleted on its own, as AutoStart.findTasks reads them: one that cannot be (e.g. broken,
+// or another program's with restricted access) does not keep the others from being deleted.
 procedure DeleteAutoStartTasks();
 var
-  Service, Folder, Tasks: Variant;
+  Service, Folder, Tasks, Task: Variant;
   Names: TArrayOfString;
   Name, ExePath: String;
-  I, N: Integer;
+  Read: Boolean;
+  I, Count, N: Integer;
 begin
-  ExePath := ExpandConstant('{app}\W10Wheel.exe');
+  // AddBackslash: {app} ends with one when installed in the root of a drive
+  ExePath := AddBackslash(ExpandConstant('{app}')) + 'W10Wheel.exe';
+  Read := False;
   try
     Service := CreateOleObject('Schedule.Service');
     Service.Connect();
     Folder := Service.GetFolder('\');
     // TASK_ENUM_HIDDEN: hidden tasks too
     Tasks := Folder.GetTasks(1);
-    N := 0;
-    // Collected first: deleting while going through the collection would change it
-    for I := 1 to Tasks.Count do
-    begin
-      Name := Tasks.Item(I).Name;
-      if Pos('W10Wheel-', Name) = 1 then
-        if RunsExe(Tasks.Item(I), ExePath) then
+    Count := Tasks.Count;
+    Read := True;
+  except
+    Log('The tasks were not read: ' + GetExceptionMessage);
+  end;
+  if not Read then
+    Exit;
+  N := 0;
+  // Collected first: deleting while going through the collection would change it
+  for I := 1 to Count do
+  begin
+    try
+      Task := Tasks.Item(I);
+      Name := Task.Name;
+      // In any case: Task Scheduler ignores the case of the names
+      if CompareText(Copy(Name, 1, Length('W10Wheel-')), 'W10Wheel-') = 0 then
+        if RunsExe(Task, ExePath) then
         begin
           SetArrayLength(Names, N + 1);
           Names[N] := Name;
           N := N + 1;
         end;
+    except
+      Log(Format('The task %d was not read: %s', [I, GetExceptionMessage]));
     end;
-    for I := 0 to N - 1 do
-    begin
-      Log('Deleting the auto start task ' + Names[I]);
+  end;
+  for I := 0 to N - 1 do
+  begin
+    try
       Folder.DeleteTask(Names[I], 0);
+      Log('Deleted the auto start task ' + Names[I]);
+    except
+      Log('The auto start task ' + Names[I] + ' was not deleted: ' + GetExceptionMessage);
     end;
-  except
-    // Not a reason to stop the uninstall: the user can delete it in Task Scheduler
-    Log('The auto start tasks were not deleted: ' + GetExceptionMessage);
   end;
 end;
 
