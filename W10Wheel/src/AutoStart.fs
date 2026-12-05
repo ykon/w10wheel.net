@@ -419,12 +419,20 @@ let private onlyAdminsCan (rights: int) (path: string) =
 let internal hasReparsePoint (paths: string list) =
     paths |> List.exists (fun p -> File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint))
 
+// Whether a drive (its root, e.g. "C:\") is a volume of its own: what it names is a device of the
+// system (\Device\...), not a folder of another drive (subst: \??\C:\Folder), whose folders above
+// would not be checked, and which a user can define again
+let internal isVolumeDrive (root: string) =
+    let buffer = Array.zeroCreate<char> 1024
+    let length = WinAPI.QueryDosDevice(root.TrimEnd('\\'), buffer, uint32 buffer.Length)
+    length > 0u && String(buffer, 0, int length).StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase)
+
 // Whether only the administrators can change this program (exePath) or put another in its place: as
 // in Program Files, where the task can start it with the highest privileges without the confirmation
 // of User Account Control safely. Its file, its folder and the folders above (to the root of the
 // drive) are checked (some milliseconds). False if it cannot be told: not on a fixed drive (e.g. a
-// network or a removable one, changed elsewhere), through a junction or a link (the folders it leads
-// to are not checked), or a permission that cannot be read.
+// network or a removable one, changed elsewhere), on a drive of subst or through a junction or a link
+// (the folders it leads to are not checked), or a permission that cannot be read.
 let isAdminOnlyPath (exePath: string) =
     try
         let path = Path.GetFullPath(exePath)
@@ -436,6 +444,7 @@ let isAdminOnlyPath (exePath: string) =
                 | parent -> Some(parent, parent)) folder
         not (path.StartsWith(@"\\")) &&
         DriveInfo(Path.GetPathRoot(path)).DriveType = DriveType.Fixed &&
+        isVolumeDrive (Path.GetPathRoot(path)) &&
         File.Exists(path) &&
         not (hasReparsePoint (path :: folder :: parents)) &&
         onlyAdminsCan programRights path &&

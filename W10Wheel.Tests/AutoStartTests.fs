@@ -401,6 +401,16 @@ let ``a program only administrators can change is told`` () =
     Assert.False(AutoStart.isAdminOnlyPath (Path.Combine(Environment.SystemDirectory, "W10Wheel-none.exe")))
     Assert.False(AutoStart.isAdminOnlyPath @"\\localhost\C$\Windows\System32\cmd.exe")
 
+// The drive of Windows is a volume; a letter no drive has is not (a drive of subst, a folder of
+// another drive, is not made here: it would be seen in Explorer)
+[<Fact>]
+let ``a drive of a volume is told from others`` () =
+    Assert.True(AutoStart.isVolumeDrive (Path.GetPathRoot(Environment.SystemDirectory)))
+    let used = DriveInfo.GetDrives() |> Array.map (fun d -> Char.ToUpperInvariant(d.Name.[0])) |> set
+    match List.rev ['D' .. 'Z'] |> List.tryFind (used.Contains >> not) with
+    | Some letter -> Assert.False(AutoStart.isVolumeDrive (string letter + @":\"))
+    | None -> ()
+
 // A junction made in Temp (no administrator needed), to a folder there: its own permissions are not
 // those of where it leads (the folders above it either), not told as only for the administrators
 [<Fact>]

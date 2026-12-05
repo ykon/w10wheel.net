@@ -578,3 +578,8 @@ type SHFILEOPSTRUCT =
 // 0 if it succeeded
 [<DllImport("shell32.dll", EntryPoint = "SHFileOperationW", CharSet = CharSet.Unicode)>]
 extern int32 SHFileOperation(SHFILEOPSTRUCT& lpFileOp)
+
+// What a DOS device names (e.g. "C:": \Device\HarddiskVolume3; a drive of subst: \??\C:\Folder),
+// its targets each ended by a null: the count of characters stored, 0 if it failed
+[<DllImport("kernel32.dll", EntryPoint = "QueryDosDeviceW", CharSet = CharSet.Unicode, SetLastError = true)>]
+extern uint32 QueryDosDevice(string lpDeviceName, char[] lpTargetPath, uint32 ucchMax)
