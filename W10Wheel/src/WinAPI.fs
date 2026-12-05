@@ -425,8 +425,8 @@ extern nativeint SHGetFileInfoPath(string pszPath, uint32 dwFileAttributes, SHFI
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool DestroyIcon(nativeint hIcon)
 
-// The caret and the anchor (of a Shift selection) of a list box (SettingsPage.AddList):
-// LB_GETCARETINDEX (0x19F), LB_SETCARETINDEX (0x19E), LB_SETANCHORINDEX (0x19C)
+// The selection mark (the start of a Shift selection) of a list view (windowsDialog):
+// LVM_GETSELECTIONMARK (0x1042), LVM_SETSELECTIONMARK (0x1043)
 [<DllImport("user32.dll")>]
 extern nativeint SendMessage(nativeint hWnd, uint32 msg, nativeint wParam, nativeint lParam)
 

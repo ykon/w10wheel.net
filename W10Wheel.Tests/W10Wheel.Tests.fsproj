@@ -14,6 +14,7 @@
     <Compile Include="HScrollTests.fs" />
     <Compile Include="NotchSoundTests.fs" />
     <Compile Include="WindowsDialogTests.fs" />
+    <Compile Include="SettingsListTests.fs" />
     <Compile Include="StoreTests.fs" />
     <Compile Include="RemapTests.fs" />
     <Compile Include="CommandTests.fs" />

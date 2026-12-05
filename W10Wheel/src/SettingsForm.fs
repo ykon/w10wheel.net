@@ -475,12 +475,6 @@ let private noteRow (getNote: unit -> (NoteKind * string) option) (indent: bool)
 // the properties): a number being typed is dropped. tip (of the Add methods): an English text
 // shown on the controls (setTip), converted as the other texts; key: the name of the setting in
 // the properties file, shown after it (to find it in the file and the Readme).
-// An item of the list of SettingsPage.AddList: its text as it is shown now, changed in place when
-// it is looked up (ToString: the text read by the list's accessibility, GetItemText)
-type private ListRow(text: string) =
-    member val Text = text with get, set
-    override this.ToString() = this.Text
-
 type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
                             isRefreshing: unit -> bool, changed: unit -> unit, changedLater: unit -> unit,
                             flushChanged: unit -> unit, setTip: Control -> string -> string option -> unit,
@@ -725,10 +719,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // looked up again. A long item scrolls horizontally: the list keeps its width.
     member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
                       removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
-        // Drawn here: the items not found in gray after a warning icon
-        let lb = new ListBox(Width = 380, Height = 150, IntegralHeight = false, HorizontalScrollbar = true,
-                             SelectionMode = SelectionMode.MultiExtended, Anchor = AnchorStyles.Left,
-                             DrawMode = DrawMode.OwnerDrawFixed)
+        // One column with no header: the items not found in gray after a warning icon. A key typed
+        // selects an item by its text shown now (the search of the list, on the texts of its items).
+        let lv = new ListView(View = View.Details, HeaderStyle = ColumnHeaderStyle.None, FullRowSelect = true,
+                              MultiSelect = true, HideSelection = false, Width = 380, Height = 150,
+                              Anchor = AnchorStyles.Left)
+        let column = lv.Columns.Add("")
         // The items shown (set by refresh), and their texts and whether they are found
         let mutable shown: string[] = [||]
         let mutable described: (string * bool)[] = [||]
@@ -743,93 +739,59 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         buttons.Controls.Add(remove)
 
         // The warning icon of the items not found (the stock icon, as on the notes), as high as the
-        // text: while some are not found, the texts of all the items start after its place (else at
-        // the left of the list)
-        let mutable warning: Bitmap = null
-        lb.Disposed.Add(fun _ -> if not (isNull warning) then warning.Dispose())
-        let textLeft () =
-            let pad = lb.LogicalToDeviceUnits(2)
-            if isNull warning || described |> Array.forall snd then pad
-            else pad + warning.Width + lb.LogicalToDeviceUnits(4)
+        // text. The list has the icons only while some are not found: with them, the texts of all the
+        // items start after the place of an icon (else at the left of the list).
+        let images = new ImageList(ColorDepth = ColorDepth.Depth32Bit)
+        lv.Disposed.Add(fun _ -> images.Dispose())
+        let setRow (row: ListViewItem) (text: string, found: bool) =
+            let image, color = if found then -1, lv.ForeColor else 0, SystemColors.GrayText
+            if row.Text <> text then row.Text <- text
+            if row.ImageIndex <> image then row.ImageIndex <- image
+            if row.ForeColor <> color then row.ForeColor <- color
 
-        // The line as high as the text, and the list as wide as the longest text (scrolled): an owner
-        // drawn list sets neither, also when the font changes (another DPI). The icon made again.
-        // Measured as fitComboBox: with the device context of the dialog. Again at retext (the dialog
-        // shown, on its display).
-        let fitText () =
-            let height = max 1 (measuring lb TextFormatFlags.Default (fun measure -> (measure "Ag").Height))
-            lb.ItemHeight <- height
-            let size = max 8 (height - lb.LogicalToDeviceUnits(2))
-            if isNull warning || warning.Height <> size then
+        // The icon made again when the font changes (another DPI). The column as wide as the longest
+        // text (scrolled), at least as the list: the selection is drawn across the list. Again at
+        // retext (the dialog shown, on its display), and when the vertical scroll bar may have been
+        // shown or hidden (the items changed: after EndUpdate).
+        let fitList () =
+            let height = max 1 (measuring lv TextFormatFlags.Default (fun measure -> (measure "Ag").Height))
+            let size = max 8 (height - lv.LogicalToDeviceUnits(2))
+            if images.Images.Count = 0 || images.ImageSize.Height <> size then
                 use icon = SystemIcons.GetStockIcon(StockIconId.Warning, size)
-                let old = warning
-                warning <- icon.ToBitmap()
-                if not (isNull old) then old.Dispose()
-            let widths = measuring lb TextFormatFlags.NoPrefix (fun measure ->
-                described |> Array.map (fun (text, _) -> (measure text).Width))
-            lb.HorizontalExtent <- (if widths.Length = 0 then 0 else Array.max widths) + textLeft () + lb.LogicalToDeviceUnits(4)
-        lb.FontChanged.Add(fun _ -> fitText ())
-        // A selected item on a tint of the highlight color (as the selected page in the list of the
-        // pages), lighter when the list has not the focus: its text keeps its color (gray if not
-        // found), which the highlight color with its text would hide. In high contrast, as Windows
-        // draws it.
-        let tinted () = not SystemInformation.HighContrast
-        lb.GotFocus.Add(fun _ -> lb.Invalidate())
-        lb.LostFocus.Add(fun _ -> lb.Invalidate())
-        lb.DrawItem.Add(fun e ->
-            let selected = e.State.HasFlag(DrawItemState.Selected)
-            if selected && tinted () then
-                use brush = new SolidBrush(highlightTint (if lb.Focused then 0.25 else 0.12))
-                e.Graphics.FillRectangle(brush, e.Bounds)
-            elif selected then
-                e.DrawBackground()
-            else
-                use brush = new SolidBrush(lb.BackColor)
-                e.Graphics.FillRectangle(brush, e.Bounds)
-            if e.Index >= 0 && e.Index < described.Length then
-                let text, found = described.[e.Index]
-                let color =
-                    if selected && not (tinted ()) then SystemColors.HighlightText
-                    elif found then lb.ForeColor
-                    else SystemColors.GrayText
-                if not found && not (isNull warning) then
-                    e.Graphics.DrawImage(warning, e.Bounds.X + lb.LogicalToDeviceUnits(2),
-                                         e.Bounds.Y + (e.Bounds.Height - warning.Height) / 2, warning.Width, warning.Height)
-                let left = textLeft ()
-                let bounds = Rectangle(e.Bounds.X + left, e.Bounds.Y, e.Bounds.Width - left, e.Bounds.Height)
-                TextRenderer.DrawText(e.Graphics, text, e.Font, bounds, color,
-                                      TextFormatFlags.Left ||| TextFormatFlags.VerticalCenter |||
-                                      TextFormatFlags.SingleLine ||| TextFormatFlags.NoPrefix)
-            e.DrawFocusRectangle())
+                images.Images.Clear()
+                images.ImageSize <- Size(size, size)
+                images.Images.Add(icon)
+            let icons = if described |> Array.forall snd then null else images
+            if not (obj.ReferenceEquals(lv.SmallImageList, icons)) then lv.SmallImageList <- icons
+            if lv.IsHandleCreated then
+                lv.AutoResizeColumn(0, ColumnHeaderAutoResizeStyle.ColumnContent)
+            column.Width <- max (if lv.IsHandleCreated then column.Width else 0) lv.ClientSize.Width
+        lv.FontChanged.Add(fun _ -> fitList ())
+        lv.HandleCreated.Add(fun _ -> fitList ())
 
-        let updateRemove () = remove.Enabled <- lb.SelectedIndices.Count > 0
+        let updateRemove () = remove.Enabled <- lv.SelectedIndices.Count > 0
         // New items, as they are described: none selected
         let showDescribed (texts: (string * bool)[]) =
             described <- texts
-            lb.BeginUpdate()
+            lv.BeginUpdate()
             try
-                lb.Items.Clear()
-                lb.Items.AddRange(texts |> Array.map (fun (text, _) -> box (ListRow(text))))
-                fitText ()
+                lv.Items.Clear()
+                lv.Items.AddRange(texts |> Array.map (fun text -> let row = ListViewItem() in setRow row text; row))
             finally
-                lb.EndUpdate()
+                lv.EndUpdate()
+            fitList ()
             updateRemove ()
 
         // An item looked up: shown where it is still (the items may have changed meanwhile), its row
-        // changed in place (the list is not made again: its selection, its caret, the anchor of a
-        // Shift selection and its scroll are kept)
+        // changed in place (the list is not made again: its selection, its focus and its scroll are
+        // kept)
         let showLookedUp (item: string) (text: string * bool) =
-            if not lb.IsDisposed then
+            if not lv.IsDisposed then
                 let texts = Array.zip shown described |> Array.map (fun (i, t) -> if i = item then text else t)
                 if texts <> described then
-                    texts |> Array.iteri (fun i (t, _) ->
-                        if i < lb.Items.Count then
-                            match lb.Items.[i] with
-                            | :? ListRow as row -> row.Text <- t
-                            | _ -> ())
                     described <- texts
-                    fitText ()
-                    lb.Invalidate()
+                    texts |> Array.iteri (fun i t -> if i < lv.Items.Count then setRow lv.Items.[i] t)
+                    fitList ()
 
         // The items being looked up or waiting for it, those waiting, and how many threads look
         // up (only read and changed on the UI thread): a thread for each item (one that does not
@@ -840,7 +802,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let mutable running = 0
         let rec startLookups (ui: Threading.SynchronizationContext) =
             // None once the list is disposed (with the dialog)
-            while running < MAX_LOOKUPS && waiting.Count > 0 && not lb.IsDisposed do
+            while running < MAX_LOOKUPS && waiting.Count > 0 && not lv.IsDisposed do
                 let item = waiting.Dequeue()
                 // Removed meanwhile: not looked up
                 if not (Array.contains item shown) then
@@ -876,16 +838,22 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 | _ -> (item, true)))
             describeLater ()
 
-        lb.SelectedIndexChanged.Add(fun _ -> updateRemove ())
-        // The change shows the items again (changed refreshes the dialog)
+        lv.SelectedIndexChanged.Add(fun _ -> updateRemove ())
+        // The change shows the items again (changed refreshes the dialog): made again, the list has
+        // no selection mark, a Shift selection goes on from the focus
         let setItems (items: string[]) = onChange (fun () -> set items)
+        let select (index: int) =
+            let row = lv.Items.[index]
+            row.Selected <- true
+            row.Focused <- true
+            row.EnsureVisible()
         let removeSelected () =
-            let selected = Collections.Generic.HashSet<int>(lb.SelectedIndices |> Seq.cast<int>)
+            let selected = Collections.Generic.HashSet<int>(lv.SelectedIndices |> Seq.cast<int>)
             if selected.Count > 0 then
                 let index = Seq.min selected
                 setItems (shown |> Array.indexed |> Array.filter (fun (i, _) -> not (selected.Contains i)) |> Array.map snd)
                 // The item after the removed ones selected, as Explorer does: Delete again goes on
-                if lb.Items.Count > 0 then lb.SelectedIndex <- min index (lb.Items.Count - 1)
+                if lv.Items.Count > 0 then select (min index (lv.Items.Count - 1))
 
         for (_, ask, add) in addButtons do
             add.Click.Add(fun _ ->
@@ -895,16 +863,16 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 if added.Length > 0 then
                     let chosen = Collections.Generic.HashSet<string>(added, StringComparer.OrdinalIgnoreCase)
                     setItems (Array.append shown added)
-                    // The items chosen selected: the new ones, and those already in the list (where
-                    // they were), which shows them
-                    lb.ClearSelected()
-                    shown |> Array.iteri (fun i item -> if chosen.Contains item then lb.SetSelected(i, true))
-                    lb.Focus() |> ignore)
+                    // The items chosen selected and shown: the new ones, and those already in the list
+                    // (where they were)
+                    lv.SelectedItems.Clear()
+                    shown |> Array.iteri (fun i item -> if chosen.Contains item then select i)
+                    lv.Focus() |> ignore)
         remove.Click.Add(fun _ ->
             flushChanged ()
             removeSelected ()
-            lb.Focus() |> ignore)
-        lb.KeyDown.Add(fun e ->
+            lv.Focus() |> ignore)
+        lv.KeyDown.Add(fun e ->
             if e.KeyCode = Keys.Delete then
                 flushChanged ()
                 removeSelected ()
@@ -915,80 +883,23 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             retext = (fun () ->
                 for (text, _, add) in addButtons do add.Text <- conv text
                 remove.Text <- conv removeText
-                fitText ()) }
-        tipOn [lb] tip key
-        addRow [lb :> Control, 3]
+                fitList ()) }
+        tipOn [lv] tip key
+        addRow [lv :> Control, 3]
         addRow [buttons :> Control, 3]
-
-        // A key typed selects the next item whose shown text starts with the keys typed (within a
-        // second: a prefix, or the last key alone if none starts with it; the same key again: the
-        // next one), as the list box does, but with the
-        // texts shown now: it would search those its items had when added (e.g. the AUMID of an app,
-        // not its name looked up later)
-        let mutable typed = ""
-        let mutable typedAt = DateTime.MinValue
-        // The search ends when the caret is moved otherwise (the arrow keys, Home..., a click) or
-        // the list loses the focus: e.g. Space then selects the caret's item, not a search with a space
-        let endSearch () = typed <- ""
-        lb.KeyDown.Add(fun e ->
-            match e.KeyCode with
-            | Keys.Up | Keys.Down | Keys.Left | Keys.Right | Keys.PageUp | Keys.PageDown | Keys.Home | Keys.End
-            | Keys.Delete -> endSearch ()
-            | _ -> ())
-        lb.MouseDown.Add(fun _ -> endSearch ())
-        lb.LostFocus.Add(fun _ -> endSearch ())
-        lb.KeyPress.Add(fun e ->
-            let now = DateTime.UtcNow
-            let searching = typed <> "" && (now - typedAt).TotalMilliseconds <= 1000.0
-            // Space selects (the caret's item, e.g. after Ctrl+arrow keys), as the list box does,
-            // unless in a search (a name with a space)
-            if not (Char.IsControl(e.KeyChar)) && not (Control.ModifierKeys.HasFlag(Keys.Control))
-               && (e.KeyChar <> ' ' || searching) then
-                e.Handled <- true
-                let key = string e.KeyChar
-                typed <- if searching then typed + key else key
-                typedAt <- now
-                // The same key repeated (in any case, as searched): its next item, as with a single key
-                let isKey (c: char) = String.Equals(string c, key, StringComparison.CurrentCultureIgnoreCase)
-                let repeated = typed.Length > 1 && typed |> Seq.forall isKey
-                let prefix = if repeated then key else typed
-                let count = described.Length
-                if count > 0 then
-                    // The caret (LB_GETCARETINDEX, 0x19F): the item with the focus rectangle
-                    let caret = if lb.IsHandleCreated then int (WinAPI.SendMessage(lb.Handle, 0x19Fu, IntPtr.Zero, IntPtr.Zero)) else 0
-                    let current = if caret >= 0 && caret < count then caret else 0
-                    // From the next item for a new search of one key if the caret's is selected, else
-                    // from the caret's (e.g. the list just focused with none selected)
-                    let search (prefix: string) =
-                        let start = if prefix.Length = 1 && lb.GetSelected(current) then current + 1 else current
-                        Seq.init count (fun k -> (start + k) % count)
-                        |> Seq.tryFind (fun i -> (fst described.[i]).StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
-                    let found =
-                        match search prefix with
-                        | None when prefix.Length > 1 ->
-                            // No item starts with the keys typed: a new search from the last key
-                            typed <- key
-                            search key
-                        | found -> found
-                    found |> Option.iter (fun i ->
-                        lb.ClearSelected()
-                        lb.SetSelected(i, true)
-                        if lb.IsHandleCreated then
-                            WinAPI.SendMessage(lb.Handle, 0x19Cu, nativeint i, IntPtr.Zero) |> ignore
-                            WinAPI.SendMessage(lb.Handle, 0x19Eu, nativeint i, IntPtr.Zero) |> ignore))
 
         // The items looked up again when the list is shown
         let describeAgain () = describeLater ()
-        lb.VisibleChanged.Add(fun _ -> if lb.Visible then describeAgain ())
+        lv.VisibleChanged.Add(fun _ -> if lv.Visible then describeAgain ())
         // The dialog shown again (hidden, its pages raise no VisibleChanged): once, the handle may be
         // created again
         let mutable formHooked = false
-        lb.HandleCreated.Add(fun _ ->
-            let form = lb.FindForm()
+        lv.HandleCreated.Add(fun _ ->
+            let form = lv.FindForm()
             if not formHooked && not (isNull form) then
                 formHooked <- true
                 // Only if the list is shown (its page): else when its page is shown (VisibleChanged above)
-                form.VisibleChanged.Add(fun _ -> if form.Visible && lb.Visible then describeAgain ()))
+                form.VisibleChanged.Add(fun _ -> if form.Visible && lv.Visible then describeAgain ()))
 
     // A group of its own (one panel): the other radio buttons of the page are not unchecked.
     // enabled: as AddCheck.

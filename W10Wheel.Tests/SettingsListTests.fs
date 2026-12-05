@@ -1,0 +1,138 @@
+﻿module SettingsListTests
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// The list of a page of the settings (SettingsPage.AddList, e.g. the excluded programs), in a form
+// shown hidden and never activated (as WindowsDialogTests): its keys sent to the list as messages
+
+open System
+open System.Drawing
+open System.Runtime.ExceptionServices
+open System.Runtime.InteropServices
+open System.Threading
+open System.Windows.Forms
+open Xunit
+
+let private runOnSta (action: unit -> unit) =
+    let mutable err: exn option = None
+    let t = new Thread(fun () ->
+        try action ()
+        with e -> err <- Some e)
+    t.SetApartmentState(ApartmentState.STA)
+    t.Start()
+    t.Join()
+    match err with
+    | Some e -> ExceptionDispatchInfo.Capture(e).Throw()
+    | None -> ()
+
+// Fully transparent, clicked through, not in the taskbar and never activated
+type private HiddenForm() =
+    inherit Form(ShowInTaskbar = false, Opacity = 0.0, StartPosition = FormStartPosition.Manual,
+                 Location = Point(-32000, -32000), AutoSize = true)
+    override _.ShowWithoutActivation = true
+    override _.CreateParams =
+        let cp = base.CreateParams
+        // WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW
+        cp.ExStyle <- cp.ExStyle ||| 0x20 ||| 0x80
+        cp
+
+let private pump () =
+    for _ in 1 .. 5 do
+        Application.DoEvents()
+        Thread.Sleep(10)
+
+let private until (test: unit -> bool) =
+    let limit = DateTime.UtcNow.AddSeconds(10.0)
+    while not (test ()) && DateTime.UtcNow < limit do
+        pump ()
+
+// A page with a list of items (described by describe) in a form shown hidden; the list and the
+// items as they are set
+let private withList (items: string[]) (describe: string -> string * bool) (test: ListView -> (unit -> string[]) -> unit) =
+    runOnSta (fun () ->
+        use form = new HiddenForm()
+        let table = new TableLayoutPanel(AutoSize = true, ColumnCount = 3)
+        form.Controls.Add(table)
+        let bindings = ResizeArray<SettingsForm.Binding>()
+        let mutable current = items
+        let refreshing = ref false
+        let refresh () =
+            refreshing.Value <- true
+            try for b in bindings do b.refresh () finally refreshing.Value <- false
+        let page = SettingsForm.SettingsPage(id, table, bindings.Add, (fun () -> refreshing.Value), refresh, ignore,
+                                             ignore, (fun _ _ _ -> ()), (fun () -> false), ignore)
+        page.AddList((fun () -> current), (fun i -> current <- i), [], "Remove", describe)
+        let list = table.Controls |> Seq.cast<Control> |> Seq.pick (function :? ListView as l -> Some l | _ -> None)
+        form.Show()
+        for b in bindings do b.retext ()
+        refresh ()
+        test list (fun () -> current))
+
+let private texts (list: ListView) = list.Items |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Text) |> List.ofSeq
+let private selected (list: ListView) = list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Text) |> List.ofSeq
+
+let private describe (item: string) =
+    match item with
+    | "app!1" -> "Zebra", true
+    | "gone.exe" -> "gone.exe", false
+    | other -> other, true
+
+[<Fact>]
+let ``the items are shown as looked up, those not found in gray after the warning icon`` () =
+    withList [| "a.exe"; "app!1"; "gone.exe" |] describe (fun list _ ->
+        until (fun () -> texts list = [ "a.exe"; "Zebra"; "gone.exe" ])
+        Assert.Equal<string list>([ "a.exe"; "Zebra"; "gone.exe" ], texts list)
+        let gone = list.Items.[2]
+        Assert.Equal(SystemColors.GrayText, gone.ForeColor)
+        Assert.Equal(0, gone.ImageIndex)
+        Assert.Equal(-1, list.Items.[0].ImageIndex)
+        Assert.NotNull(list.SmallImageList)
+        // The selection across the list
+        Assert.True(list.Columns.[0].Width >= list.ClientSize.Width))
+
+[<Fact>]
+let ``with all the items found, the list has no icons`` () =
+    withList [| "a.exe"; "b.exe" |] describe (fun list _ ->
+        pump ()
+        Assert.Null(list.SmallImageList))
+
+// LVFINDINFOW
+[<Struct; StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)>]
+type private LVFINDINFO =
+    val mutable flags: uint32
+    val mutable psz: string
+    val mutable lParam: nativeint
+    val mutable pt: WinAPI.POINT
+    val mutable vkDirection: uint32
+
+[<DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)>]
+extern nativeint private SendFindItem(nativeint hWnd, uint32 msg, nativeint wParam, LVFINDINFO& lParam)
+
+// The index of the item found by the list from a prefix (LVM_FINDITEMW with LVFI_STRING and
+// LVFI_PARTIAL, as its search of a key typed does: with the focus, which the hidden form never gets)
+let private findPrefix (list: ListView) (prefix: string) =
+    let mutable info = LVFINDINFO(flags = (0x2u ||| 0x8u), psz = prefix)
+    int (SendFindItem(list.Handle, 0x1053u, -1n, &info))
+
+[<Fact>]
+let ``the list searches the items by their texts looked up`` () =
+    withList [| "a.exe"; "app!1"; "b.exe" |] describe (fun list _ ->
+        until (fun () -> texts list = [ "a.exe"; "Zebra"; "b.exe" ])
+        Assert.Equal(1, findPrefix list "z")
+        Assert.Equal(-1, findPrefix list "app"))
+
+[<Fact>]
+let ``Delete removes the items selected and selects the next one`` () =
+    withList [| "a.exe"; "b.exe"; "c.exe" |] describe (fun list current ->
+        pump ()
+        list.Items.[1].Selected <- true
+        // WM_KEYDOWN of Delete
+        WinAPI.SendMessage(list.Handle, 0x100u, nativeint (int Keys.Delete), 1n) |> ignore
+        pump ()
+        Assert.Equal<string[]>([| "a.exe"; "c.exe" |], current ())
+        Assert.Equal<string list>([ "a.exe"; "c.exe" ], texts list)
+        Assert.Equal<string list>([ "c.exe" ], selected list)
+        Assert.True(list.Items.[1].Focused))
