@@ -39,7 +39,9 @@ jobs:
         shell: pwsh
         run: |
           if (Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue) { exit 0 }
+          # Where package.ps1 looks too (Find-Iscc)
           if (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") { exit 0 }
+          if (Test-Path "$env:ProgramFiles\Inno Setup 6\ISCC.exe") { exit 0 }
           choco install innosetup --no-progress -y
           if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed (exit code $LASTEXITCODE)" }
 
@@ -59,8 +61,8 @@ jobs:
             throw "Tag $env:TAG does not match PROGRAM_VERSION $env:VERSION in W10Wheel/src/AppDef.fs"
           }
 
-      # archive: false uploads a zip as is (otherwise it is wrapped in another zip). Each
-      # artifact is named after its file: W10Wheel.NET-<version>.zip, ...-no-runtime.zip
+      # archive: false uploads a file as is (otherwise it is wrapped in a zip). Each artifact is
+      # named after its file: W10Wheel.NET-<version>.zip, ...-no-runtime.zip, ...-setup.exe
       - uses: actions/upload-artifact@v7
         with:
           path: artifacts/W10Wheel.NET-${{ steps.package.outputs.version }}.zip
