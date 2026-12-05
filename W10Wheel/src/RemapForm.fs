@@ -9,48 +9,10 @@ open System
 open System.Drawing
 open System.Windows.Forms
 
+open DialogParts
+
 // The dedicated dialog for simple mouse button remapping, independent from SettingsDialog.
 // Built at 96 DPI and scaled by WinForms PerMonitorV2, following SettingsForm / MessageForm.
-
-let private isModernStyles () =
-    Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
-    Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
-
-let private stockIconSetter (owner: Control) (lineOf: Control) (get: unit -> Image) (set: Image -> unit) =
-    let mutable shown = None
-    owner.Disposed.Add(fun _ -> let i = get() in if not (isNull i) then i.Dispose())
-    fun (id: StockIconId) ->
-        let size = lineOf.Font.Height
-        if shown <> Some(id, size) then
-            use ico = SystemIcons.GetStockIcon(id, size)
-            let old = get()
-            set (ico.ToBitmap())
-            if not (isNull old) then old.Dispose()
-            shown <- Some(id, size)
-
-let private makeNoteRow () =
-    let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                    WrapContents = false, Anchor = AnchorStyles.Left,
-                                    Margin = Padding(3, 0, 3, 0))
-    let icon = new PictureBox(SizeMode = PictureBoxSizeMode.AutoSize, Anchor = AnchorStyles.Left,
-                              Margin = Padding.Empty, Visible = false)
-    let label = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(4, 0, 0, 0))
-    panel.Controls.Add(icon)
-    panel.Controls.Add(label)
-    let setIcon = stockIconSetter icon label (fun () -> icon.Image) (fun i -> icon.Image <- i)
-    panel, icon, label, setIcon
-
-let private showNote (icon: PictureBox) (label: Label) (setIcon: StockIconId -> unit)
-                     (kind: SettingsForm.NoteKind) (text: string) =
-    label.Text <- text
-    label.ForeColor <-
-        match kind with
-        | SettingsForm.NoteKind.Warning -> SystemColors.ControlText
-        | _ -> SystemColors.GrayText
-    match kind with
-    | SettingsForm.NoteKind.Warning -> setIcon StockIconId.Warning; icon.Visible <- true
-    | SettingsForm.NoteKind.Info -> setIcon StockIconId.Info; icon.Visible <- true
-    | SettingsForm.NoteKind.Plain -> icon.Visible <- false
 
 let private makeChoices (physButton: int): Remap.Target[] =
     let others =
@@ -65,24 +27,12 @@ let private makeChoices (physButton: int): Remap.Target[] =
 // shown still: its layout is that of a dialog shown (its handles, the DPI of its display).
 let mutable internal showHiddenForTests = false
 
-// A Form, shown without being activated in the tests (showHiddenForTests)
-type private DialogForm() =
-    inherit Form()
-
-    override _.ShowWithoutActivation = showHiddenForTests
-
-    override _.CreateParams =
-        let cp = base.CreateParams
-        // WS_EX_TRANSPARENT: the clicks go to the windows under it
-        if showHiddenForTests then cp.ExStyle <- cp.ExStyle ||| 0x20
-        cp
-
 // convTarget: the texts of the remap targets (Locale.convRemapTarget), apart from conv
 type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: unit -> bool,
                  restartAsAdmin: IWin32Window -> unit, isRestarting: unit -> bool,
                  ?onApplied: unit -> unit) =
     let onApplied = defaultArg onApplied ignore
-    let form = new DialogForm()
+    let form = new DialogForm(showHiddenForTests)
     let mutable laidOut = false
     let mutable refreshing = false
 
@@ -123,22 +73,6 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     let withRefreshing f =
         refreshing <- true
         try f () finally refreshing <- false
-
-    let moveIntoWorkingArea () =
-        let wa = Screen.FromControl(form).WorkingArea
-        let x = max wa.Left (min form.Left (wa.Right - form.Width))
-        let y = max wa.Top (min form.Top (wa.Bottom - form.Height))
-        if x <> form.Left || y <> form.Top then form.Location <- Point(x, y)
-
-    let keepingOnScreen f =
-        let size = form.Size
-        f ()
-        if form.Visible && form.Size <> size then moveIntoWorkingArea ()
-
-    let centerOn (screen: Screen) =
-        let wa = screen.WorkingArea
-        form.Location <- Point(max wa.Left (wa.Left + (wa.Width - form.Width) / 2),
-                               max wa.Top (wa.Top + (wa.Height - form.Height) / 2))
 
     let measureWidth (ctrl: Control) (text: string) =
         if form.IsHandleCreated then
@@ -191,25 +125,25 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
         match (if isDirty () then None else Remap.getPausedMessage ()) with
         | Some paused ->
-            showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning (conv paused)
+            showNote statusIcon statusLabel setStatusIcon NoteKind.Warning (conv paused)
         | None ->
             match err with
             | Some msg ->
-                showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning (conv msg)
+                showNote statusIcon statusLabel setStatusIcon NoteKind.Warning (conv msg)
             | None ->
                 if Remap.getStoreError().IsSome then
-                    showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                    showNote statusIcon statusLabel setStatusIcon NoteKind.Warning
                         (conv "The changes could not be saved to the remap file")
                 else
                     match Remap.getLoadError () with
                     | Some(Remap.ReadError _) ->
-                        showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                        showNote statusIcon statusLabel setStatusIcon NoteKind.Warning
                             (conv "The remap file could not be read: remapping is disabled")
                     | Some(Remap.InvalidFile _) ->
-                        showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Warning
+                        showNote statusIcon statusLabel setStatusIcon NoteKind.Warning
                             (conv "The remap file contains invalid settings: remapping is disabled")
                     | None ->
-                        showNote statusIcon statusLabel setStatusIcon SettingsForm.NoteKind.Plain
+                        showNote statusIcon statusLabel setStatusIcon NoteKind.Plain
                             (conv "Click Apply to save and activate changes")
 
     let loadFromApplied () =
@@ -254,7 +188,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         card.MinimumSize <- Size(minWidth, 0)
 
     let retext () =
-        keepingOnScreen (fun () ->
+        keepingOnScreen form (fun () ->
             let containers: Control[] = [| form; root; card |]
             for c in containers do c.SuspendLayout()
             try
@@ -382,7 +316,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             root.Controls.Add(b)
 
             setRestartText <- (fun () ->
-                showNote adminIcon adminLabel setAdminIcon SettingsForm.NoteKind.Warning
+                showNote adminIcon adminLabel setAdminIcon NoteKind.Warning
                     (conv "Available only as administrator")
                 b.Text <- conv "Restart as administrator"
                 setShield StockIconId.Shield
@@ -422,7 +356,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         form.Load.Add(fun _ ->
             retext ()
             form.PerformLayout()
-            centerOn (Screen.FromControl(form)))
+            centerOn form (Screen.FromControl(form)))
         form.DpiChanged.Add(fun _ ->
             form.BeginInvoke(Action(fun () -> if not form.IsDisposed then retext ())) |> ignore)
         form.FormClosing.Add(fun e ->
@@ -444,9 +378,9 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             loadFromApplied ()
             if form.IsHandleCreated then
                 if not (Screen.AllScreens |> Array.exists (fun s -> s.WorkingArea.IntersectsWith(form.Bounds))) then
-                    centerOn (Screen.FromPoint(Cursor.Position))
+                    centerOn form (Screen.FromPoint(Cursor.Position))
                 else
-                    moveIntoWorkingArea ()
+                    moveIntoWorkingArea form
             form.Show()
 
         if not showHiddenForTests then form.Activate()

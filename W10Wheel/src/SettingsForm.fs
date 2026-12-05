@@ -9,6 +9,8 @@ open System
 open System.Drawing
 open System.Windows.Forms
 
+open DialogParts
+
 // The settings dialog, built in code. A control changes its setting at once (then the dialog's
 // Changed is called, e.g. to store the properties), and shows the setting again when the dialog
 // is refreshed. The texts are English (as in the menu) converted by conv to the current language.
@@ -16,12 +18,6 @@ open System.Windows.Forms
 // What a control does when the dialog is refreshed (show its setting) and retexted (set its texts
 // in the current language)
 type internal Binding = { refresh: unit -> unit; retext: unit -> unit }
-
-// The controls of the visual styles of .NET 11 (Program.main: Net11) have more padding than the
-// classic ones (Classic: Application.EnableVisualStyles only)
-let private isModernStyles () =
-    Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
-    Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
 
 // The texts of c measured (f: with a measure of a text): with the device context of its dialog once
 // it exists (not c's: the controls of the pages not shown yet have none): on a display of another
@@ -51,21 +47,6 @@ let rec private commitNumbers (c: Control) =
         match child with
         | :? NumericUpDown as n -> n.Value |> ignore
         | _ -> commitNumbers child
-
-// Sets a stock icon of Windows (e.g. the shield of UAC) as the image of owner (get, set), as high
-// as a line of the text of lineOf: made again only when the icon or that height changes (another
-// DPI), the image it replaces disposed (and the last one with owner)
-let private stockIconSetter (owner: Control) (lineOf: Control) (get: unit -> Image) (set: Image -> unit) =
-    let mutable shown = None
-    owner.Disposed.Add(fun _ -> let i = get() in if not (isNull i) then i.Dispose())
-    fun (id: StockIconId) ->
-        let size = lineOf.Font.Height
-        if shown <> Some(id, size) then
-            use ico = SystemIcons.GetStockIcon(id, size)
-            let old = get()
-            set (ico.ToBitmap())
-            if not (isNull old) then old.Dispose()
-            shown <- Some(id, size)
 
 // The highlight color of the theme mixed with the window color (amount: 0.0 - 1.0 of the
 // highlight), as the selected item in the list of the settings of the browsers
@@ -148,19 +129,6 @@ let windowMatches (filter: string) (w: Apps.OpenWindow) =
     filter = "" ||
     [w.title; w.program; w.entry] |> List.exists (fun text -> text.Contains(filter, StringComparison.OrdinalIgnoreCase))
 
-// The form of the open windows (windowsDialog), shown in the tests with nothing seen on the desktop
-// (fully transparent, clicked through) and never activated, as RemapForm.showHiddenForTests
-type private WindowsForm(hidden: bool) =
-    inherit Form()
-
-    override _.ShowWithoutActivation = hidden
-
-    override _.CreateParams =
-        let cp = base.CreateParams
-        // WS_EX_TRANSPARENT: the clicks go to the windows under it
-        if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20
-        cp
-
 // The dialog of askWindows built (not shown), its controls for the tests, and the entries of the
 // windows selected
 type internal WindowsDialog =
@@ -174,10 +142,10 @@ type internal WindowsDialog =
 // again by Refresh, e.g. after the window of a program not listed is opened. The windows and the
 // icons are looked up on a thread of their own (STA, for the shell), not to stop the dialog: listed
 // once found (Refresh disabled meanwhile). entryIcon: the icon of an entry (Apps.entryIcon), owned
-// by the dialog. hidden: shown in the tests (WindowsForm).
+// by the dialog. hidden: shown in the tests (DialogForm).
 let internal windowsDialog (conv: string -> string) (title: string) (listWindows: unit -> Apps.OpenWindow list)
                            (entryIcon: string -> Bitmap option) (hidden: bool): WindowsDialog =
-    let f = new WindowsForm(hidden, Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
+    let f = new DialogForm(hidden, Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
                             MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
                             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink)
     if hidden then f.Opacity <- 0.0
@@ -426,43 +394,17 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
     use f = dialog.form
     if f.ShowDialog(owner) = DialogResult.OK then dialog.chosen () else [||]
 
-// The kind of a note of a page (SettingsPage.AddNote, AddStatus): its icon (the stock icons of
-// Windows) and its color. Warning: a setting does not work as it is set (e.g. no trigger), in the
-// color of the texts; Info: an explanation (e.g. what a setting depends on), in gray; Plain: in
-// gray without an icon, as the explanation of the setting above it (e.g. the state of the custom
-// table): the text where the text of its check box starts, and the icons only on the notes.
-[<RequireQualifiedAccess>]
-type NoteKind = Info | Warning | Plain
-
-// A note with the icon of its kind before it (getNote: its kind and its text, already converted;
-// None: empty), and how it is refreshed and retexted. It keeps the height of a line when empty, so
-// that its page does not grow beyond its area when it shows (the area is fitted at Show). The icon
-// is as high as a line of the text: made again when the font changes (another DPI) or the kind.
-// indent: as SettingsPage.AddCheck.
+// A note of a page (makeNoteRow; getNote: its kind and its text, already converted; None: empty),
+// and how it is refreshed and retexted. It keeps the height of a line when empty, so that its page
+// does not grow beyond its area when it shows (the area is fitted at Show). indent: as
+// SettingsPage.AddCheck.
 let private noteRow (getNote: unit -> (NoteKind * string) option) (indent: bool): Control * Binding =
-    // The margins of the label it replaces (Label: 3, 0, 3, 0)
-    let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                    WrapContents = false, Anchor = AnchorStyles.Left,
-                                    Margin = Padding((if indent then 19 else 3), 0, 3, 0))
-    // Anchor Left (not Top): centered on the line of the text
-    let icon = new PictureBox(SizeMode = PictureBoxSizeMode.AutoSize, Anchor = AnchorStyles.Left,
-                              Margin = Padding.Empty, Visible = false)
-    let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(4, 0, 0, 0))
-    panel.Controls.Add(icon)
-    panel.Controls.Add(l)
-    let setIcon = stockIconSetter icon l (fun () -> icon.Image) (fun i -> icon.Image <- i)
+    let panel, icon, l, setIcon = makeNoteRow ()
+    if indent then panel.Margin <- Padding(19, 0, 3, 0)
     let show () =
-        let note = getNote()
-        l.Text <- note |> Option.map snd |> Option.defaultValue ""
-        l.ForeColor <-
-            match note with
-            | Some(NoteKind.Warning, _) -> SystemColors.ControlText
-            | _ -> SystemColors.GrayText
-        // Hidden: the text moves to its place
-        match note with
-        | Some(NoteKind.Warning, _) -> setIcon StockIconId.Warning; icon.Visible <- true
-        | Some(NoteKind.Info, _) -> setIcon StockIconId.Info; icon.Visible <- true
-        | Some(NoteKind.Plain, _) | None -> icon.Visible <- false
+        match getNote() with
+        | Some(kind, text) -> showNote icon l setIcon kind text
+        | None -> showNote icon l setIcon NoteKind.Plain ""
     panel :> Control,
     { refresh = show
       retext = (fun () ->
@@ -1115,35 +1057,14 @@ type SettingsDialog(conv: string -> string) =
             nav.ResumeLayout(true)
             middle.ResumeLayout(true)
 
-    // The dialog moved into the working area of its display (as far as it fits)
-    let moveIntoWorkingArea () =
-        let wa = Screen.FromControl(form).WorkingArea
-        let x = max wa.Left (min form.Left (wa.Right - form.Width))
-        let y = max wa.Top (min form.Top (wa.Bottom - form.Height))
-        if x <> form.Left || y <> form.Top then form.Location <- Point(x, y)
-
-    // Runs f, which may resize the dialog (fitPages), and moves it into the working area of its
-    // display if it has grown out of it (e.g. a longer state of the custom table after Reload, with
-    // the dialog at the right of the screen: Close went out of it). Not moved if its size has not
-    // changed: it can be left partly out of the screen (moved in when it is shown again).
-    let keepingOnScreen f =
-        let size = form.Size
-        f ()
-        if form.Visible && form.Size <> size then moveIntoWorkingArea ()
-
     // The pages fitted again after all the controls have been refreshed: a text that follows the
     // settings may have become wider or narrower (e.g. the state of the custom table after Reload).
     // The list of the properties fits them when it is read again, but before the controls after it
     // have been refreshed.
     let refresh () =
-        keepingOnScreen (fun () ->
+        keepingOnScreen form (fun () ->
             withRefreshing (fun () -> for b in bindings do b.refresh())
             if form.IsHandleCreated then fitPages())
-
-    let centerOn (screen: Screen) =
-        let wa = screen.WorkingArea
-        form.Location <- Point(max wa.Left (wa.Left + (wa.Width - form.Width) / 2),
-                               max wa.Top (wa.Top + (wa.Height - form.Height) / 2))
 
     // The containers under c (c too), from the outermost: their layouts suspended while the texts
     // are set (each text laid out its row, its page and the containers up to the dialog again, all
@@ -1156,7 +1077,7 @@ type SettingsDialog(conv: string -> string) =
 
     let retext () =
         // Kept on the screen: the dialog may have grown (e.g. another language)
-        keepingOnScreen (fun () ->
+        keepingOnScreen form (fun () ->
             // The containers of the dialog and of the area of the pages, resumed last; the others
             // (the rows, the list, the pages) first
             let outer: Control[] = [| form; root; middle; content |]
@@ -1230,7 +1151,7 @@ type SettingsDialog(conv: string -> string) =
             retext ()
             // Centered again at its fitted size: CenterScreen placed it at its size before
             form.PerformLayout()
-            centerOn (Screen.FromControl(form)))
+            centerOn form (Screen.FromControl(form)))
         // After the controls have been scaled to the new DPI: the texts are measured again
         form.DpiChanged.Add(fun _ -> form.BeginInvoke(Action(retext)) |> ignore)
 
@@ -1329,7 +1250,7 @@ type SettingsDialog(conv: string -> string) =
             if fit && form.IsHandleCreated then fitPages()
 
         // Also kept on the screen: a longer name added outside W10Wheel may widen the dialog
-        cb.DropDown.Add(fun _ -> keepingOnScreen (fun () -> withRefreshing (fun () -> reload true)))
+        cb.DropDown.Add(fun _ -> keepingOnScreen form (fun () -> withRefreshing (fun () -> reload true)))
         cb.SelectedIndexChanged.Add(fun _ ->
             if not refreshing && cb.SelectedIndex >= 0 then
                 // Taken first: storing a number waiting (flushChanged) refreshes the dialog, which
@@ -1427,9 +1348,9 @@ type SettingsDialog(conv: string -> string) =
             // --sendReloadProp), or been left partly out of it.
             if form.IsHandleCreated then
                 if not (Screen.AllScreens |> Array.exists (fun s -> s.WorkingArea.IntersectsWith(form.Bounds))) then
-                    centerOn (Screen.FromPoint(Cursor.Position))
+                    centerOn form (Screen.FromPoint(Cursor.Position))
                 else
-                    moveIntoWorkingArea ()
+                    moveIntoWorkingArea form
             form.Show()
 
         form.Activate()

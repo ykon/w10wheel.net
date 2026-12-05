@@ -77,12 +77,9 @@ let private imageSetter (owner: Control) (get: unit -> Image) (set: Image -> uni
 // yellow: black), and in high contrast, where the buttons are drawn in the classic style, not in
 // the accent color (white would be lost on a light theme).
 let private defaultButtonText () =
-    let modern =
-        Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
-        Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
     let accent = Application.SystemVisualSettings.AccentColor
     let brightness = (299 * int accent.R + 587 * int accent.G + 114 * int accent.B) / 1000
-    if modern && not SystemInformation.HighContrast && brightness < 128 then Color.White else Color.Empty
+    if DialogParts.isModernStyles () && not SystemInformation.HighContrast && brightness < 128 then Color.White else Color.Empty
 
 // A button of the dialogs: the text of the default button (the focused one, else the
 // AcceptButton) as defaultButtonText, that of the others in the color of the dialog (Empty: not set)
@@ -200,9 +197,7 @@ let private show (spec: Spec): DialogResult =
         fit ()
         // Centered again at its fitted size: CenterScreen placed it at its size before
         form.PerformLayout()
-        let wa = Screen.FromControl(form).WorkingArea
-        form.Location <- Point(max wa.Left (wa.Left + (wa.Width - form.Width) / 2),
-                               max wa.Top (wa.Top + (wa.Height - form.Height) / 2)))
+        DialogParts.centerOn form (Screen.FromControl(form)))
     // Later: the event is raised before the controls are scaled to the new DPI
     // Not if the dialog has been closed meanwhile
     form.DpiChanged.Add(fun _ -> form.BeginInvoke(Action(fun () -> if not form.IsDisposed then fit ())) |> ignore)
