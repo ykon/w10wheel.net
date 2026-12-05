@@ -57,9 +57,6 @@ let isSendMiddleClick () =
 
 let private notifyIcon = new System.Windows.Forms.NotifyIcon()
 
-let private isSeparator (item: ToolStripItem): bool =
-    item :? ToolStripSeparator
-
 let getUILanguage () =
     Volatile.Read(&uiLanguage.contents)
 
@@ -76,34 +73,21 @@ let private tagToEngText (item: ToolStripMenuItem): string =
     | _ -> raise (ArgumentException("Tag is not MenuTag."))
 *)
 
-let private resetMenuText (): unit =        
-    let toList = fun (mc: ToolStripItemCollection) ->
-        if mc.Count = 0 then
-            List.empty
-        else
-            let array = Array.zeroCreate mc.Count
-            mc.CopyTo(array, 0)
-            List.ofArray array
-            |> List.filter (not << isSeparator)
-            |> List.map (fun item -> item :?> ToolStripMenuItem)
+let private resetMenuText (): unit =
+    // The menu items (not the separators), each before its submenu
+    let rec loop (items: ToolStripItemCollection): unit =
+        for item in Seq.cast<ToolStripItem> items do
+            match item with
+            | :? ToolStripMenuItem as item ->
+                // Only the items with an English text (Tag) are translated
+                match item.Tag with
+                | :? string as engText -> item.Text <- convLang engText
+                | _ -> ()
 
-    let rec loop (list: ToolStripMenuItem list): unit =
-        match list with
-        | [] -> ()
-        | item :: rest ->
-            // Only the items with an English text (Tag) are translated
-            match item.Tag with
-            | :? string as engText -> item.Text <- convLang engText
+                loop item.DropDownItems
             | _ -> ()
 
-            match (toList item.DropDownItems) with
-            | [] -> ()
-            | dropDownItems -> loop dropDownItems 
-
-            loop rest
-    
-    let menu = notifyIcon.ContextMenuStrip
-    loop (toList menu.Items)
+    loop notifyIcon.ContextMenuStrip.Items
 
 let mutable private pauseMenuItem: ToolStripMenuItem = null
 
