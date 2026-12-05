@@ -411,11 +411,18 @@ let private onlyAdminsCan (rights: int) (path: string) =
             adminSids.Contains(q.SecurityIdentifier.Value) || (q.AccessMask &&& rights) = 0
         | _ -> true)
 
+// Whether any of these files or folders (paths) is a junction, a symbolic link or a mount point (a
+// reparse point): what it leads to has its own permissions, and its own folders above, not those of
+// the path
+let internal hasReparsePoint (paths: string list) =
+    paths |> List.exists (fun p -> File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint))
+
 // Whether only the administrators can change this program (exePath) or put another in its place: as
 // in Program Files, where the task can start it with the highest privileges without the confirmation
 // of User Account Control safely. Its file, its folder and the folders above (to the root of the
 // drive) are checked (some milliseconds). False if it cannot be told: not on a fixed drive (e.g. a
-// network or a removable one, changed elsewhere), or a permission that cannot be read.
+// network or a removable one, changed elsewhere), through a junction or a link (the folders it leads
+// to are not checked), or a permission that cannot be read.
 let isAdminOnlyPath (exePath: string) =
     try
         let path = Path.GetFullPath(exePath)
@@ -428,6 +435,7 @@ let isAdminOnlyPath (exePath: string) =
         not (path.StartsWith(@"\\")) &&
         DriveInfo(Path.GetPathRoot(path)).DriveType = DriveType.Fixed &&
         File.Exists(path) &&
+        not (hasReparsePoint (path :: folder :: parents)) &&
         onlyAdminsCan programRights path &&
         onlyAdminsCan programRights folder &&
         parents |> List.forall (onlyAdminsCan parentRights)

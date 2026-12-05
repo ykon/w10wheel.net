@@ -400,3 +400,27 @@ let ``a program only administrators can change is told`` () =
     // Not found, or on a network: not told as safe
     Assert.False(AutoStart.isAdminOnlyPath (Path.Combine(Environment.SystemDirectory, "W10Wheel-none.exe")))
     Assert.False(AutoStart.isAdminOnlyPath @"\localhost\C$\Windows\System32\cmd.exe")
+
+// A junction made in Temp (no administrator needed), to a folder there: its own permissions are not
+// those of where it leads (the folders above it either), not told as only for the administrators
+[<Fact>]
+let ``a path through a junction is not told as only for administrators`` () =
+    let root = Path.Combine(Path.GetTempPath(), "W10Wheel-" + string (Guid.NewGuid()))
+    let target = Path.Combine(root, "target")
+    let link = Path.Combine(root, "link")
+    Directory.CreateDirectory(target) |> ignore
+    try
+        let info = Diagnostics.ProcessStartInfo("cmd.exe", sprintf "/c mklink /J \"%s\" \"%s\"" link target,
+                                                CreateNoWindow = true, UseShellExecute = false,
+                                                RedirectStandardOutput = true)
+        use p = Diagnostics.Process.Start(info)
+        p.StandardOutput.ReadToEnd() |> ignore
+        p.WaitForExit()
+        Assert.Equal(0, p.ExitCode)
+        File.WriteAllText(Path.Combine(target, "W10Wheel.exe"), "")
+        Assert.True(AutoStart.hasReparsePoint [Path.Combine(link, "W10Wheel.exe"); link; root])
+        Assert.False(AutoStart.hasReparsePoint [Path.Combine(target, "W10Wheel.exe"); target; root])
+        Assert.False(AutoStart.isAdminOnlyPath (Path.Combine(link, "W10Wheel.exe")))
+    finally
+        // The junction deleted, not what it leads to (also in root)
+        Directory.Delete(root, true)
