@@ -159,8 +159,10 @@ end;
 
 // Whether a file operation waiting for the restart of Windows is on a file of the folder Dir, in
 // Operations: the value of PendingFileRenameOperations (from MoveFileEx: pairs of a source and a
-// destination, separated by #0, the paths after "\??\", a destination to replace after "!", none
-// for a deletion)
+// destination, separated by #0, the paths after "\??\", none for a deletion). Before "\??\", marks:
+// "!" for a destination to replace, "*1" or "*2" (whether the file or the path exists, as Inno
+// Setup reads them in EnumFileReplaceOperationsFilenames), both on a replaced W10Wheel.exe
+// ("*1!\??\C:\...", seen in Windows Sandbox)
 function TouchesDir(Operations, Dir: String): Boolean;
 var
   Path, Prefix: String;
@@ -174,8 +176,12 @@ begin
     P := Pos(#0, Operations);
     Path := Copy(Operations, 1, P - 1);
     Delete(Operations, 1, P);
-    if Copy(Path, 1, 1) = '!' then
-      Delete(Path, 1, 1);
+    // The marks in any order and number
+    while (Copy(Path, 1, 1) = '!') or (Copy(Path, 1, 2) = '*1') or (Copy(Path, 1, 2) = '*2') do
+      if Copy(Path, 1, 1) = '!' then
+        Delete(Path, 1, 1)
+      else
+        Delete(Path, 1, 2);
     if Copy(Path, 1, 4) = '\??\' then
       Delete(Path, 1, 4);
     if CompareText(Copy(Path, 1, Length(Prefix)), Prefix) = 0 then
