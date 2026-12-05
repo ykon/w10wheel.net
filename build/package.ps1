@@ -41,7 +41,16 @@ Write-Host "Version: $version"
 # Publishes with the profile and packages its W10Wheel.exe with the documents into $name.zip,
 # returned (the output of dotnet goes to the host, not to the result)
 function New-Package([string]$publishProfile, [string]$name) {
-    dotnet publish (Join-Path $root 'W10Wheel/W10Wheel.fsproj') "-p:PublishProfile=$publishProfile" | Out-Host
+    # The messages of dotnet in English: in another language they are written in UTF-8, which
+    # PowerShell reads through the pipe with the code page of the console (e.g. 932: garbled). As
+    # in CI too. Only for dotnet: the previous value (maybe the user's) set again after.
+    $uiLanguage = $env:DOTNET_CLI_UI_LANGUAGE
+    $env:DOTNET_CLI_UI_LANGUAGE = 'en'
+    try {
+        dotnet publish (Join-Path $root 'W10Wheel/W10Wheel.fsproj') "-p:PublishProfile=$publishProfile" | Out-Host
+    } finally {
+        $env:DOTNET_CLI_UI_LANGUAGE = $uiLanguage
+    }
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish ($publishProfile) failed (exit code $LASTEXITCODE)" }
 
     $staging = Join-Path $OutDir $name
