@@ -2121,16 +2121,14 @@ let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list)
     // as a registration.
     let replaced =
         match autoStartStatus with
-        | Some(Ok(AutoStart.OtherProgram command)) -> Some command
+        | Some(Ok(AutoStart.OtherProgram program)) -> Some program
         | _ -> None
-    let current =
+    let intro, current =
         match replaced with
-        | Some command when command <> "" -> sprintf "%s: %s\n" (convLang "Registered now") command
-        | _ -> ""
-    let intro =
-        if replaced.IsSome then
-            convLang "The auto start registered for another W10Wheel.exe is replaced with this program." + "\n"
-        else ""
+        | Some program ->
+            convLang "The auto start registered for another W10Wheel.exe is replaced with this program." + "\n",
+            sprintf "%s: %s\n" (convLang "Registered now") program
+        | None -> "", ""
     let text =
         sprintf "%s%s\n\n%s%s: %s\n%s: %s\n\n%s"
             intro
