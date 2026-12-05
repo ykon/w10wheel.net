@@ -62,22 +62,6 @@ type MOUSEINPUT =
 
     new(x, y, data, flags, _time, info) = {dx = x; dy = y; mouseData = data; dwFlags = flags; time = _time; dwExtraInfo = info}
 
-// https://msdn.microsoft.com/library/ms646271.aspx
-// http://pinvoke.net/default.aspx/Structures/KEYBDINPUT.html
-[<Struct; StructLayout(LayoutKind.Sequential)>]
-type KEYBDINPUT =
-    val wVk         : int16
-    val wScan       : int16
-    val dwFlags     : uint32
-    val time        : uint32
-    val dwExtraInfo : unativeint
-
-[<Struct; StructLayout(LayoutKind.Sequential)>]
-type HARDWAREINPUT =
-    val uMsg    : int32
-    val wParamL : int16
-    val wParamH : int16
-
 [<Struct; StructLayout(LayoutKind.Sequential)>]
 type MINPUT =
     val ``type`` : uint32
@@ -101,29 +85,17 @@ module Message =
     [<Literal>]
     let WM_LBUTTONUP = 0x0202
     [<Literal>]
-    let WM_LBUTTONDBLCLK = 0x0203
-    [<Literal>]
     let WM_RBUTTONDOWN = 0x0204
     [<Literal>]
     let WM_RBUTTONUP = 0x0205
-    [<Literal>]
-    let WM_RBUTTONDBLCLK = 0x0206
     [<Literal>]
     let WM_MBUTTONDOWN = 0x207
     [<Literal>]
     let WM_MBUTTONUP = 0x208
     [<Literal>]
-    let WM_MBUTTONDBLCLK = 0x0209
-    [<Literal>]
-    let WM_MOUSEWHEEL = 0x020A
-    [<Literal>]
     let WM_XBUTTONDOWN = 0x020B
     [<Literal>]
     let WM_XBUTTONUP = 0x020C
-    [<Literal>]
-    let WM_XBUTTONDBLCLK = 0x020D
-    [<Literal>]
-    let WM_MOUSEHWHEEL = 0x020E
 
 let WH_KEYBOARD_LL = 13
 let WH_MOUSE_LL = 14
@@ -134,9 +106,7 @@ let XBUTTON1 = 0x0001
 let XBUTTON2 = 0x0002
 
 module Event =
-    let MOUSEEVENTF_ABSOLUTE = 0x8000
     let MOUSEEVENTF_HWHEEL = 0x01000
-    let MOUSEEVENTF_MOVE = 0x0001
     let MOUSEEVENTF_LEFTDOWN = 0x0002
     let MOUSEEVENTF_LEFTUP = 0x0004
     let MOUSEEVENTF_RIGHTDOWN = 0x0008
@@ -190,12 +160,6 @@ extern nativeint SetWindowsHookExK(int idHook, LowLevelKeyboardProc proc, native
 extern uint32 SendInput(uint32 nInputs,
     [<MarshalAs(UnmanagedType.LPArray); In>]MINPUT[] pInputs, int cbSize)
 
-[<DllImport("user32.dll", SetLastError = true)>]
-extern void mouse_event(int32 dwFlags, int32 dx, int32 dy, int32 dwData, unativeint dwExtraInfo)
-
-[<DllImport("user32.dll", SetLastError = false)>]
-extern nativeint GetMessageExtraInfo()
-
 module VKey =
     let VK_SHIFT = 0x10
     let VK_CONTROL = 0x11
@@ -211,17 +175,8 @@ module CursorID =
     let OCR_NORMAL = 32512
     let OCR_IBEAM = 32513
     let OCR_HAND = 32649
-    let OCR_SIZEALL = 32646
-    let OCR_SIZENESW = 32643
     let OCR_SIZENS = 32645
-    let OCR_SIZENWSE = 32642
     let OCR_SIZEWE = 32644
-    let OCR_WAIT = 32514
-
-// https://msdn.microsoft.com/library/windows/desktop/ms648391.aspx
-// http://www.pinvoke.net/default.aspx/user32.loadcursor
-[<DllImport("user32.dll")>]
-extern nativeint LoadCursor(nativeint hInstance, nativeint lpCursorName)
 
 let IMAGE_CURSOR = 2
 let LR_DEFAULTSIZE = 0x00000040
@@ -265,7 +220,6 @@ module RawInput =
     let WM_INPUT = 0x00ff
     let HWND_MESSAGE = IntPtr(-3)
     let RID_INPUT = 0x10000003u
-    let MOUSE_MOVE_RELATIVE = 0us
     let MOUSE_MOVE_ABSOLUTE = 1us
     let RIM_TYPEMOUSE = 0u
     let HID_USAGE_PAGE_GENERIC = 0x01us
@@ -323,18 +277,9 @@ extern nativeint OpenProcess(uint32 dwDesiredAccess, bool bInheritHandle, uint32
 [<DllImport("kernel32.dll")>]
 extern bool CloseHandle(nativeint handle)
 
-[<DllImport("psapi.dll", CharSet = CharSet.Ansi)>]
-extern uint32 GetModuleBaseName(nativeint hWnd, nativeint hModule, [<MarshalAs(UnmanagedType.LPStr); Out>] System.Text.StringBuilder lpBaseName, uint32 nSize)
-
-[<DllImport("psapi.dll")>]
-extern uint32 GetModuleFileNameEx(nativeint hProcess, nativeint hModule, [<Out>] System.Text.StringBuilder lpBaseName, [<In>] [<MarshalAs(UnmanagedType.U4)>] int32 nSize)
-
 // Unicode: the ANSI version (the default) would garble or truncate the paths it cannot encode
 [<DllImport("kernel32.dll", SetLastError=true, CharSet = CharSet.Unicode)>]
 extern bool QueryFullProcessImageName([<In>]nativeint hProcess, [<In>]int32 dwFlags, [<Out>]System.Text.StringBuilder lpExeName, int32& lpdwSize)
-
-[<DllImport("user32.dll")>]
-extern nativeint GetForegroundWindow()
 
 // GA_ROOT (2): the top-level window of a child window
 [<DllImport("user32.dll")>]
