@@ -387,3 +387,19 @@ let ``Task Scheduler and the other places can be read`` () =
     try AutoStart.getStatus @"C:\Tools\W10Wheel.exe" |> ignore
     with :? UnauthorizedAccessException -> ()
     AutoStart.findOthers () |> ignore
+
+// By the path only (the program need not exist): in Program Files or in that of the 32-bit programs,
+// also in a folder of theirs, whatever the case; not in a folder whose name only starts the same, nor
+// out of it with ".."
+[<Fact>]
+let ``a program in Program Files is told`` () =
+    let programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)
+    let x86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+    Assert.True(AutoStart.isInProgramFiles (programFiles + @"\W10Wheel\W10Wheel.exe"))
+    Assert.True(AutoStart.isInProgramFiles (programFiles + @"\W10Wheel.exe"))
+    Assert.True(AutoStart.isInProgramFiles (x86 + @"\W10Wheel\W10Wheel.exe"))
+    Assert.True(AutoStart.isInProgramFiles ((programFiles + @"\W10Wheel\W10Wheel.exe").ToUpperInvariant()))
+    Assert.False(AutoStart.isInProgramFiles (programFiles + @"X\W10Wheel\W10Wheel.exe"))
+    Assert.False(AutoStart.isInProgramFiles (programFiles + @"\..\Tools\W10Wheel.exe"))
+    Assert.False(AutoStart.isInProgramFiles @"C:\Tools\W10Wheel.exe")
+    Assert.False(AutoStart.isInProgramFiles (System.IO.Path.Combine(System.IO.Path.GetTempPath(), "W10Wheel.exe")))

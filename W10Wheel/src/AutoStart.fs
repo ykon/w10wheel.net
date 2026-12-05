@@ -363,6 +363,20 @@ let unregister () =
     try invoke (rootFolder ()) "DeleteTask" [| box (taskName ()); box 0 |] |> ignore
     with e when isNotFound e -> ()
 
+// Whether this program (exePath) is in Program Files (or in that of the 32-bit programs), where only
+// the administrators can change it as Windows sets it: the note that recommends such a folder is not
+// needed then. Told by its path only, not by the permissions (the note is only a recommendation).
+let isInProgramFiles (exePath: string) =
+    try
+        let path = Path.GetFullPath(exePath)
+        [ Environment.SpecialFolder.ProgramFiles; Environment.SpecialFolder.ProgramFilesX86 ]
+        |> List.map Environment.GetFolderPath
+        |> List.filter (String.IsNullOrEmpty >> not)
+        |> List.exists (fun folder ->
+            let prefix = Path.TrimEndingDirectorySeparator(folder) + string Path.DirectorySeparatorChar
+            path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+    with _ -> false
+
 // Another auto start of a W10Wheel.exe
 type Found =
     // The path of the task (with its folders), its command, and whether it is for all the users
