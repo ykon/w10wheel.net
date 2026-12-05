@@ -1,4 +1,4 @@
-; The installer of W10Wheel.NET (Inno Setup 6), built by build/package.ps1:
+﻿; The installer of W10Wheel.NET (Inno Setup 6), built by build/package.ps1:
 ;   ISCC.exe /DAppVersion=<version> /DSourceDir=<folder> /DOutputDir=<folder> build\W10Wheel.iss
 ; SourceDir: the folder packaged into the self-contained zip (W10Wheel.exe with the documents), so
 ; that the installer and the zip hold the same files.
@@ -58,13 +58,18 @@ ShowLanguageDialog=auto
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
+[CustomMessages]
+en.RestartPending=A change to the files of W10Wheel.NET is waiting for Windows to restart (a file was in use). Please restart Windows, then run this again.
+ja.RestartPending=W10Wheel.NET のファイルの変更が Windows の再起動待ちになっています (使用中のファイルがありました)。Windows を再起動してから、もう一度実行してください。
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 ; A W10Wheel.exe still held after ExitW10Wheel and the Restart Manager (e.g. running in another
 ; user's session, or not closed on the user's choice) is replaced, or deleted, at the next restart
-; (restartreplace, uninsrestartdelete), as Setup then offers, instead of an error
+; (restartreplace, uninsrestartdelete), as Setup then offers, instead of an error. Until then,
+; Setup and the uninstaller ask for the restart first (IsRestartPending).
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 
 [Icons]
@@ -152,10 +157,75 @@ begin
   end;
 end;
 
+// Whether a file operation waiting for the restart of Windows is on a file of the folder Dir, in
+// Operations: the value of PendingFileRenameOperations (from MoveFileEx: pairs of a source and a
+// destination, separated by #0, the paths after "\??\", a destination to replace after "!", none
+// for a deletion)
+function TouchesDir(Operations, Dir: String): Boolean;
+var
+  Path, Prefix: String;
+  P: Integer;
+begin
+  Result := False;
+  Prefix := AddBackslash(Dir);
+  Operations := Operations + #0;
+  while Operations <> '' do
+  begin
+    P := Pos(#0, Operations);
+    Path := Copy(Operations, 1, P - 1);
+    Delete(Operations, 1, P);
+    if Copy(Path, 1, 1) = '!' then
+      Delete(Path, 1, 1);
+    if Copy(Path, 1, 4) = '\??\' then
+      Delete(Path, 1, 4);
+    if CompareText(Copy(Path, 1, Length(Prefix)), Prefix) = 0 then
+    begin
+      Log('Waiting for the restart of Windows: ' + Path);
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+// Whether a file of the installed folder waits for the restart of Windows: replaced
+// (restartreplace: an update while W10Wheel.exe was held) or deleted (uninsrestartdelete).
+// Uninstalling then would let the restart bring back W10Wheel.exe, its uninstaller gone; installing
+// would let it put back the older file over the new one, or delete it. Windows also uses
+// PendingFileRenameOperations2 (e.g. for its updates).
+function IsRestartPending(): Boolean;
+var
+  Operations, Dir: String;
+begin
+  Result := False;
+  Dir := ExpandConstant('{app}');
+  if RegQueryMultiStringValue(HKLM, 'SYSTEM\CurrentControlSet\Control\Session Manager',
+                              'PendingFileRenameOperations', Operations) then
+    Result := TouchesDir(Operations, Dir);
+  if not Result then
+    if RegQueryMultiStringValue(HKLM, 'SYSTEM\CurrentControlSet\Control\Session Manager',
+                                'PendingFileRenameOperations2', Operations) then
+      Result := TouchesDir(Operations, Dir);
+end;
+
+// Stopped, with the restart offered on the page (NeedsRestart), if the restart is pending
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  if IsRestartPending() then
+  begin
+    NeedsRestart := True;
+    Result := CustomMessage('RestartPending');
+    Exit;
+  end;
   ExitW10Wheel();
   Result := '';
+end;
+
+// Not started if the restart is pending: asked first
+function InitializeUninstall(): Boolean;
+begin
+  Result := not IsRestartPending();
+  if not Result then
+    SuppressibleMsgBox(CustomMessage('RestartPending'), mbError, MB_OK, IDOK);
 end;
 
 // Whether a task runs the W10Wheel.exe being uninstalled (one of its exec actions)
