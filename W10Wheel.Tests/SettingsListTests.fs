@@ -145,3 +145,14 @@ let ``a long item scrolls the list horizontally from the start`` () =
     withList [| "a.exe"; longPath "b.exe" |] describe (fun list _ ->
         pump ()
         Assert.True(list.Columns.[0].Width > list.ClientSize.Width, sprintf "%d <= %d" list.Columns.[0].Width list.ClientSize.Width))
+
+[<Fact>]
+let ``the end of an item longer than the list shows is shown`` () =
+    let a = longPath (String('x', 60) + @"\a.exe")
+    let b = longPath (String('x', 60) + @"\b.exe")
+    withList [| a; b |] describe (fun list _ ->
+        pump ()
+        // The list view shows 259 characters of a text
+        for i, name in [ 0, @"\a.exe"; 1, @"\b.exe" ] do
+            let text = list.Items.[i].Text
+            Assert.True(text.Length <= 259 && text.EndsWith(name), text))

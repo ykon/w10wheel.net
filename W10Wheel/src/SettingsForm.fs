@@ -743,8 +743,20 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         // items start after the place of an icon (else at the left of the list).
         let images = new ImageList(ColorDepth = ColorDepth.Depth32Bit)
         lv.Disposed.Add(fun _ -> images.Dispose())
+        // A list view shows 259 characters of a text: a longer one (e.g. a path) shown with its middle
+        // left out (…), its end shown (e.g. the file name)
+        let MAX_SHOWN = 259
+        let shownText (text: string) =
+            if text.Length <= MAX_SHOWN then text
+            else
+                // Not between the halves of a surrogate pair
+                let head = if Char.IsHighSurrogate(text.[99]) then 99 else 100
+                let tail = text.Length - (MAX_SHOWN - 1 - head)
+                let tail = if Char.IsLowSurrogate(text.[tail]) then tail + 1 else tail
+                text.Substring(0, head) + "…" + text.Substring(tail)
         let setRow (row: ListViewItem) (text: string, found: bool) =
             let image, color = if found then -1, lv.ForeColor else 0, SystemColors.GrayText
+            let text = shownText text
             if row.Text <> text then row.Text <- text
             if row.ImageIndex <> image then row.ImageIndex <- image
             if row.ForeColor <> color then row.ForeColor <- color
