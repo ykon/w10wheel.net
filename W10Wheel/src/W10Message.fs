@@ -68,7 +68,7 @@ let private EXIT_WAIT_UNOPENED_MS = 1000
 let private registered =
     lazy (
         let id = WinAPI.RegisterWindowMessage(MESSAGE_NAME)
-        id, (if id = 0u then "RegisterWindowMessage: " + WinError.getLastErrorMessage() else ""))
+        id, (if id = 0u then "RegisterWindowMessage: " + Marshal.GetLastPInvokeErrorMessage() else ""))
 let private messageId () = fst registered.Value
 
 let private setBoolBit msg b =
@@ -237,15 +237,15 @@ let createWindow (): string option =
     if messageId () = 0u then
         Some(snd registered.Value)
     elif WinAPI.RegisterClassEx(&wc) = 0us then
-        Some("RegisterClassEx: " + WinError.getLastErrorMessage())
+        Some("RegisterClassEx: " + Marshal.GetLastPInvokeErrorMessage())
     else
         let hwnd = WinAPI.CreateWindowEx(0u, CLASS_NAME, null, 0u, 0, 0, 0, 0, HWND_MESSAGE, IntPtr.Zero, hInstance, IntPtr.Zero)
         if hwnd = IntPtr.Zero then
-            Some("CreateWindowEx: " + WinError.getLastErrorMessage())
+            Some("CreateWindowEx: " + Marshal.GetLastPInvokeErrorMessage())
         else
             // Not fatal: only the commands from the processes of a lower integrity are dropped
             if not (WinAPI.ChangeWindowMessageFilterEx(hwnd, messageId (), MSGFLT_ALLOW, IntPtr.Zero)) then
-                Debug.WriteLine("ChangeWindowMessageFilterEx: " + WinError.getLastErrorMessage())
+                Debug.WriteLine("ChangeWindowMessageFilterEx: " + Marshal.GetLastPInvokeErrorMessage())
             window <- hwnd
             None
 
