@@ -197,9 +197,7 @@ let private show (spec: Spec): DialogResult =
         fit ()
         // Centered again at its fitted size: CenterScreen placed it at its size before
         form.PerformLayout()
-        let wa = Screen.FromControl(form).WorkingArea
-        form.Location <- Point(max wa.Left (wa.Left + (wa.Width - form.Width) / 2),
-                               max wa.Top (wa.Top + (wa.Height - form.Height) / 2)))
+        DialogParts.centerOn form (Screen.FromControl(form)))
     // Later: the event is raised before the controls are scaled to the new DPI
     // Not if the dialog has been closed meanwhile
     form.DpiChanged.Add(fun _ -> form.BeginInvoke(Action(fun () -> if not form.IsDisposed then fit ())) |> ignore)

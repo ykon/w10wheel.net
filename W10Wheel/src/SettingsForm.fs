@@ -1057,35 +1057,14 @@ type SettingsDialog(conv: string -> string) =
             nav.ResumeLayout(true)
             middle.ResumeLayout(true)
 
-    // The dialog moved into the working area of its display (as far as it fits)
-    let moveIntoWorkingArea () =
-        let wa = Screen.FromControl(form).WorkingArea
-        let x = max wa.Left (min form.Left (wa.Right - form.Width))
-        let y = max wa.Top (min form.Top (wa.Bottom - form.Height))
-        if x <> form.Left || y <> form.Top then form.Location <- Point(x, y)
-
-    // Runs f, which may resize the dialog (fitPages), and moves it into the working area of its
-    // display if it has grown out of it (e.g. a longer state of the custom table after Reload, with
-    // the dialog at the right of the screen: Close went out of it). Not moved if its size has not
-    // changed: it can be left partly out of the screen (moved in when it is shown again).
-    let keepingOnScreen f =
-        let size = form.Size
-        f ()
-        if form.Visible && form.Size <> size then moveIntoWorkingArea ()
-
     // The pages fitted again after all the controls have been refreshed: a text that follows the
     // settings may have become wider or narrower (e.g. the state of the custom table after Reload).
     // The list of the properties fits them when it is read again, but before the controls after it
     // have been refreshed.
     let refresh () =
-        keepingOnScreen (fun () ->
+        keepingOnScreen form (fun () ->
             withRefreshing (fun () -> for b in bindings do b.refresh())
             if form.IsHandleCreated then fitPages())
-
-    let centerOn (screen: Screen) =
-        let wa = screen.WorkingArea
-        form.Location <- Point(max wa.Left (wa.Left + (wa.Width - form.Width) / 2),
-                               max wa.Top (wa.Top + (wa.Height - form.Height) / 2))
 
     // The containers under c (c too), from the outermost: their layouts suspended while the texts
     // are set (each text laid out its row, its page and the containers up to the dialog again, all
@@ -1098,7 +1077,7 @@ type SettingsDialog(conv: string -> string) =
 
     let retext () =
         // Kept on the screen: the dialog may have grown (e.g. another language)
-        keepingOnScreen (fun () ->
+        keepingOnScreen form (fun () ->
             // The containers of the dialog and of the area of the pages, resumed last; the others
             // (the rows, the list, the pages) first
             let outer: Control[] = [| form; root; middle; content |]
@@ -1172,7 +1151,7 @@ type SettingsDialog(conv: string -> string) =
             retext ()
             // Centered again at its fitted size: CenterScreen placed it at its size before
             form.PerformLayout()
-            centerOn (Screen.FromControl(form)))
+            centerOn form (Screen.FromControl(form)))
         // After the controls have been scaled to the new DPI: the texts are measured again
         form.DpiChanged.Add(fun _ -> form.BeginInvoke(Action(retext)) |> ignore)
 
@@ -1271,7 +1250,7 @@ type SettingsDialog(conv: string -> string) =
             if fit && form.IsHandleCreated then fitPages()
 
         // Also kept on the screen: a longer name added outside W10Wheel may widen the dialog
-        cb.DropDown.Add(fun _ -> keepingOnScreen (fun () -> withRefreshing (fun () -> reload true)))
+        cb.DropDown.Add(fun _ -> keepingOnScreen form (fun () -> withRefreshing (fun () -> reload true)))
         cb.SelectedIndexChanged.Add(fun _ ->
             if not refreshing && cb.SelectedIndex >= 0 then
                 // Taken first: storing a number waiting (flushChanged) refreshes the dialog, which
@@ -1369,9 +1348,9 @@ type SettingsDialog(conv: string -> string) =
             // --sendReloadProp), or been left partly out of it.
             if form.IsHandleCreated then
                 if not (Screen.AllScreens |> Array.exists (fun s -> s.WorkingArea.IntersectsWith(form.Bounds))) then
-                    centerOn (Screen.FromPoint(Cursor.Position))
+                    centerOn form (Screen.FromPoint(Cursor.Position))
                 else
-                    moveIntoWorkingArea ()
+                    moveIntoWorkingArea form
             form.Show()
 
         form.Activate()

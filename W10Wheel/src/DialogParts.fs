@@ -46,6 +46,28 @@ type DialogForm(hidden: bool) =
         if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20
         cp
 
+// The dialog moved into the working area of its display (as far as it fits)
+let moveIntoWorkingArea (form: Form) =
+    let wa = Screen.FromControl(form).WorkingArea
+    let x = max wa.Left (min form.Left (wa.Right - form.Width))
+    let y = max wa.Top (min form.Top (wa.Bottom - form.Height))
+    if x <> form.Left || y <> form.Top then form.Location <- Point(x, y)
+
+// Runs f, which may resize the dialog, and moves it into the working area of its display if it has
+// grown out of it (e.g. a longer state of the custom table after Reload, with the dialog at the
+// right of the screen: Close went out of it). Not moved if its size has not changed: it can be left
+// partly out of the screen (moved in when it is shown again).
+let keepingOnScreen (form: Form) (f: unit -> unit) =
+    let size = form.Size
+    f ()
+    if form.Visible && form.Size <> size then moveIntoWorkingArea form
+
+// The dialog centered in the working area of screen (its top left in it if it is larger)
+let centerOn (form: Form) (screen: Screen) =
+    let wa = screen.WorkingArea
+    form.Location <- Point(max wa.Left (wa.Left + (wa.Width - form.Width) / 2),
+                           max wa.Top (wa.Top + (wa.Height - form.Height) / 2))
+
 // The kind of a note (e.g. of a page of the settings: SettingsPage.AddNote, AddStatus): its icon (the
 // stock icons of Windows) and its color. Warning: a setting does not work as it is set (e.g. no
 // trigger), in the color of the texts; Info: an explanation (e.g. what a setting depends on), in

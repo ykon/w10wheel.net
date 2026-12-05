@@ -74,22 +74,6 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         refreshing <- true
         try f () finally refreshing <- false
 
-    let moveIntoWorkingArea () =
-        let wa = Screen.FromControl(form).WorkingArea
-        let x = max wa.Left (min form.Left (wa.Right - form.Width))
-        let y = max wa.Top (min form.Top (wa.Bottom - form.Height))
-        if x <> form.Left || y <> form.Top then form.Location <- Point(x, y)
-
-    let keepingOnScreen f =
-        let size = form.Size
-        f ()
-        if form.Visible && form.Size <> size then moveIntoWorkingArea ()
-
-    let centerOn (screen: Screen) =
-        let wa = screen.WorkingArea
-        form.Location <- Point(max wa.Left (wa.Left + (wa.Width - form.Width) / 2),
-                               max wa.Top (wa.Top + (wa.Height - form.Height) / 2))
-
     let measureWidth (ctrl: Control) (text: string) =
         if form.IsHandleCreated then
             use g = form.CreateGraphics()
@@ -204,7 +188,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         card.MinimumSize <- Size(minWidth, 0)
 
     let retext () =
-        keepingOnScreen (fun () ->
+        keepingOnScreen form (fun () ->
             let containers: Control[] = [| form; root; card |]
             for c in containers do c.SuspendLayout()
             try
@@ -372,7 +356,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         form.Load.Add(fun _ ->
             retext ()
             form.PerformLayout()
-            centerOn (Screen.FromControl(form)))
+            centerOn form (Screen.FromControl(form)))
         form.DpiChanged.Add(fun _ ->
             form.BeginInvoke(Action(fun () -> if not form.IsDisposed then retext ())) |> ignore)
         form.FormClosing.Add(fun e ->
@@ -394,9 +378,9 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             loadFromApplied ()
             if form.IsHandleCreated then
                 if not (Screen.AllScreens |> Array.exists (fun s -> s.WorkingArea.IntersectsWith(form.Bounds))) then
-                    centerOn (Screen.FromPoint(Cursor.Position))
+                    centerOn form (Screen.FromPoint(Cursor.Position))
                 else
-                    moveIntoWorkingArea ()
+                    moveIntoWorkingArea form
             form.Show()
 
         if not showHiddenForTests then form.Activate()
