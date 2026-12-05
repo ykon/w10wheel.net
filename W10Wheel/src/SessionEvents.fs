@@ -7,6 +7,7 @@
 
 open System
 open System.Diagnostics
+open System.Runtime.InteropServices
 open System.Windows.Forms
 
 let private WM_POWERBROADCAST = 0x0218
@@ -147,7 +148,7 @@ let private registerSession () =
     if WinAPI.WTSRegisterSessionNotification(window.Handle, WinAPI.NOTIFY_FOR_THIS_SESSION) then
         sessionNotification <- true
     else
-        Debug.WriteLine("WTSRegisterSessionNotification: " + WinError.getLastErrorMessage())
+        Debug.WriteLine("WTSRegisterSessionNotification: " + Marshal.GetLastPInvokeErrorMessage())
         if sessionRetries < SESSION_RETRIES then
             sessionRetries <- sessionRetries + 1
             sessionRetryTimer.Start()
@@ -160,7 +161,7 @@ let start () =
     suspendResumeNotification <-
         WinAPI.RegisterSuspendResumeNotification(window.Handle, WinAPI.DEVICE_NOTIFY_WINDOW_HANDLE)
     if suspendResumeNotification = IntPtr.Zero then
-        Debug.WriteLine("RegisterSuspendResumeNotification: " + WinError.getLastErrorMessage())
+        Debug.WriteLine("RegisterSuspendResumeNotification: " + Marshal.GetLastPInvokeErrorMessage())
     registerSession ()
 
 // When the message loop has ended (Program.main)

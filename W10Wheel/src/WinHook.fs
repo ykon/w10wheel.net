@@ -9,6 +9,7 @@
 
 open System
 open System.Diagnostics
+open System.Runtime.InteropServices
 open System.Threading
 open FSharp.NativeInterop
 open WinAPI.Message
@@ -50,7 +51,7 @@ let callNextKeyboardHook nCode wParam info =
 
 // The error message of a failure, read right after it (another call could change the last error)
 let private getHookError (hhk: nativeint): string option =
-    if hhk = IntPtr.Zero then Some(WinError.getLastErrorMessage()) else None
+    if hhk = IntPtr.Zero then Some(Marshal.GetLastPInvokeErrorMessage()) else None
 
 // The hooks have been removed for the exit (unhook): not installed again after it (e.g. by a
 // timer of Ctx.reinstallHooks)
@@ -88,7 +89,7 @@ let reinstallMouseHook (): bool option =
     else
         let hhk = __setMouseHook()
         if hhk = IntPtr.Zero then
-            Debug.WriteLine("reinstallMouseHook: " + WinError.getLastErrorMessage())
+            Debug.WriteLine("reinstallMouseHook: " + Marshal.GetLastPInvokeErrorMessage())
             None
         else
             Volatile.Write(mouseHhk, hhk)

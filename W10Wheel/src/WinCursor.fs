@@ -15,7 +15,6 @@ open WinAPI.CursorID
 //let private CURSOR_ID = OCR_SIZENS
 
 let private load (id: int) =
-    //WinAPI.LoadCursor(IntPtr.Zero, IntPtr(id))
     WinAPI.LoadImage(IntPtr.Zero, IntPtr(id), uint32 WinAPI.IMAGE_CURSOR, 0, 0,
                      uint32 (WinAPI.LR_DEFAULTSIZE ||| WinAPI.LR_SHARED))
 

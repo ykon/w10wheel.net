@@ -55,15 +55,9 @@ let private isDown =
     hasFlags (WinAPI.Event.MOUSEEVENTF_LEFTDOWN ||| WinAPI.Event.MOUSEEVENTF_RIGHTDOWN |||
               WinAPI.Event.MOUSEEVENTF_MIDDLEDOWN ||| WinAPI.Event.MOUSEEVENTF_XDOWN)
 
-let private rand = Random()
-
+// Not 0: the dwExtraInfo of most inputs, which would be taken for ours
 let private createRandomNumber (): uint32 =
-    let mutable res = 0u
-
-    while res = 0u do
-        res <- uint32 (rand.Next())
-
-    res
+    uint32 (Random.Shared.Next(1, Int32.MaxValue))
 
 let private resendTag = createRandomNumber()
 // Not the same as resendTag: a click would be taken for another resend (see isResendInfo)

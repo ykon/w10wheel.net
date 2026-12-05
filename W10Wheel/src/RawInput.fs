@@ -72,11 +72,11 @@ let private registerMouseRawInputDevice (dwFlags:uint32) (hwnd:nativeint) =
 let register (): bool =
     let res = registerMouseRawInputDevice RIDEV_INPUTSINK messageWindow.Value.Handle
     if not res then
-        Debug.WriteLine("Failed register RawInput: " + (WinError.getLastErrorMessage()))
+        Debug.WriteLine("Failed register RawInput: " + (Marshal.GetLastPInvokeErrorMessage()))
     res
          
 let unregister (): bool =
     let res = registerMouseRawInputDevice RIDEV_REMOVE IntPtr.Zero
     if not res then
-        Debug.WriteLine("Failed unregister RawInput: " + (WinError.getLastErrorMessage()))
+        Debug.WriteLine("Failed unregister RawInput: " + (Marshal.GetLastPInvokeErrorMessage()))
     res

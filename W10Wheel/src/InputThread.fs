@@ -26,6 +26,7 @@
 open System
 open System.Collections.Concurrent
 open System.Diagnostics
+open System.Runtime.InteropServices
 open System.Runtime.ExceptionServices
 open System.Threading
 open System.Windows.Forms
@@ -132,7 +133,7 @@ let private loop () =
     while running do
         match WinAPI.GetMessage(&msg, IntPtr.Zero, 0u, 0u) with
         | -1 ->
-            Debug.WriteLine("InputThread: GetMessage failed: " + WinError.getLastErrorMessage())
+            Debug.WriteLine("InputThread: GetMessage failed: " + Marshal.GetLastPInvokeErrorMessage())
             running <- false
         | 0 ->
             if Volatile.Read(&stopping.contents) then
