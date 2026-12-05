@@ -75,6 +75,15 @@ let private withList (items: string[]) (describe: string -> string * bool) (test
 let private texts (list: ListView) = list.Items |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Text) |> List.ofSeq
 let private selected (list: ListView) = list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Text) |> List.ofSeq
 
+// The warning icons in the list (with none, its image list has no image, 1 pixel wide)
+let private hasIcons (list: ListView) = not (isNull list.SmallImageList) && list.SmallImageList.ImageSize.Width > 1
+
+[<DllImport("user32.dll")>]
+extern int private GetScrollPos(nativeint hWnd, int nBar)
+
+// The horizontal scroll of the list (SB_HORZ), in pixels
+let private scrollX (list: ListView) = GetScrollPos(list.Handle, 0)
+
 let private describe (item: string) =
     match item with
     | "app!1" -> "Zebra", true
@@ -90,7 +99,7 @@ let ``the items are shown as looked up, those not found in gray after the warnin
         Assert.Equal(SystemColors.GrayText, gone.ForeColor)
         Assert.Equal(0, gone.ImageIndex)
         Assert.Equal(-1, list.Items.[0].ImageIndex)
-        Assert.NotNull(list.SmallImageList)
+        Assert.True(hasIcons list)
         // The selection across the list
         Assert.True(list.Columns.[0].Width >= list.ClientSize.Width))
 
@@ -98,7 +107,7 @@ let ``the items are shown as looked up, those not found in gray after the warnin
 let ``with all the items found, the list has no icons`` () =
     withList [| "a.exe"; "b.exe" |] describe (fun list _ ->
         pump ()
-        Assert.Null(list.SmallImageList))
+        Assert.False(hasIcons list))
 
 // LVFINDINFOW
 [<Struct; StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)>]
@@ -166,7 +175,7 @@ let ``the texts start at the left again once no item is missing`` () =
         pump ()
         let left = textLeft list 0
         withList [| "gone.exe"; "a.exe" |] describe (fun list _ ->
-            until (fun () -> not (isNull list.SmallImageList))
+            until (fun () -> hasIcons list)
             Assert.True(textLeft list 1 > left)
             list.Items.[0].Selected <- true
             // WM_KEYDOWN of Delete
@@ -177,3 +186,35 @@ let ``the texts start at the left again once no item is missing`` () =
             // Its handle made again: the item after the removed one still selected
             Assert.Equal<string list>([ "a.exe" ], selected list)
             Assert.True(list.Items.[0].Focused)))
+
+[<Fact>]
+let ``the list keeps its scroll, its focus and the start of a Shift selection when the last missing item is found`` () =
+    let found = ref false
+    let items = Array.append [| for i in 1 .. 40 -> sprintf "%02d.exe" i |] [| longPath "gone.exe" |]
+    let describe (item: string) =
+        if item.EndsWith("gone.exe") then item, Volatile.Read(&found.contents) else item, true
+    withList items describe (fun list _ ->
+        until (fun () -> hasIcons list)
+        // Scrolled down and right, the focus on an item, a Shift selection from another
+        // (LVM_SETSELECTIONMARK, LVM_SCROLL)
+        list.TopItem <- list.Items.[20]
+        list.Items.[25].Selected <- true
+        list.Items.[25].Focused <- true
+        WinAPI.SendMessage(list.Handle, 0x1043u, 0n, 23n) |> ignore
+        WinAPI.SendMessage(list.Handle, 0x1014u, 40n, 0n) |> ignore
+        pump ()
+        let top = list.TopItem.Index
+        let x = scrollX list
+        Assert.True(top > 0 && x > 0)
+        // Looked up again when the list is shown again
+        Volatile.Write(&found.contents, true)
+        list.Visible <- false
+        list.Visible <- true
+        until (fun () -> not (hasIcons list))
+        pump ()
+        Assert.Equal(top, list.TopItem.Index)
+        Assert.Equal(25, list.FocusedItem.Index)
+        // LVM_GETSELECTIONMARK
+        Assert.Equal(23n, WinAPI.SendMessage(list.Handle, 0x1042u, 0n, 0n))
+        Assert.Equal(x, scrollX list)
+        Assert.Equal<string list>([ "26.exe" ], selected list))

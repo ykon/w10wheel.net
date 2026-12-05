@@ -469,12 +469,6 @@ let private noteRow (getNote: unit -> (NoteKind * string) option) (indent: bool)
           l.MinimumSize <- Size(0, l.Font.Height)
           show ()) }
 
-// The list of SettingsPage.AddList: a list view, its handle made again by Remake (once it has had an
-// image list, a list view keeps the place of the icons before the texts, also set to none)
-type private ListRows() =
-    inherit ListView()
-    member this.Remake () = this.RecreateHandle()
-
 // A page: rows of a label and a control (with the range of a number), or of a check box. A
 // change by the user sets the setting and calls changed (changedLater for a number); a change by
 // refresh (isRefreshing) does not. isReloading: the settings have been loaded (Reload, a switch of
@@ -727,7 +721,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                       removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
         // One column with no header: the items not found in gray after a warning icon. A key typed
         // selects an item by its text shown now (the search of the list, on the texts of its items).
-        let lv = new ListRows(View = View.Details, HeaderStyle = ColumnHeaderStyle.None, FullRowSelect = true,
+        let lv = new ListView(View = View.Details, HeaderStyle = ColumnHeaderStyle.None, FullRowSelect = true,
                               MultiSelect = true, HideSelection = false, Width = 380, Height = 150,
                               Anchor = AnchorStyles.Left)
         let column = lv.Columns.Add("")
@@ -746,9 +740,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
         // The warning icon of the items not found (the stock icon, as on the notes), as high as the
         // text. The list has the icons only while some are not found: with them, the texts of all the
-        // items start after the place of an icon (else at the left of the list).
+        // items start after the place of an icon (else at the left of the list). Else an image list
+        // of no image, 1 pixel wide: once it has had icons, a list view keeps their place when its
+        // image list is removed (it takes the size of another one).
         let images = new ImageList(ColorDepth = ColorDepth.Depth32Bit)
-        lv.Disposed.Add(fun _ -> images.Dispose())
+        let noIcons = new ImageList(ImageSize = Size(1, 1))
+        lv.SmallImageList <- noIcons
+        lv.Disposed.Add(fun _ ->
+            images.Dispose()
+            noIcons.Dispose())
         // A list view shows 259 characters of a text: a longer one (e.g. a path) shown with its middle
         // left out (…), its end shown (e.g. the file name)
         let MAX_SHOWN = 259
@@ -779,11 +779,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 images.Images.Clear()
                 images.ImageSize <- Size(size, size)
                 images.Images.Add(icon)
-            let icons = if described |> Array.forall snd then null else images
-            if not (obj.ReferenceEquals(lv.SmallImageList, icons)) then
-                lv.SmallImageList <- icons
-                // None any more: the place of the icons removed (see ListRows)
-                if isNull icons && lv.IsHandleCreated then lv.Remake ()
+            let icons = if described |> Array.forall snd then noIcons else images
+            if not (obj.ReferenceEquals(lv.SmallImageList, icons)) then lv.SmallImageList <- icons
             if lv.IsHandleCreated then
                 lv.AutoResizeColumn(0, ColumnHeaderAutoResizeStyle.ColumnContent)
             column.Width <- max (if lv.IsHandleCreated then column.Width else 0) lv.ClientSize.Width
