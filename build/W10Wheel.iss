@@ -62,7 +62,10 @@ Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion
+; A W10Wheel.exe still held after ExitW10Wheel and the Restart Manager (e.g. running in another
+; user's session, or not closed on the user's choice) is replaced, or deleted, at the next restart
+; (restartreplace, uninsrestartdelete), as Setup then offers, instead of an error
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 
 [Icons]
 Name: "{autoprograms}\W10Wheel.NET"; Filename: "{app}\W10Wheel.exe"
