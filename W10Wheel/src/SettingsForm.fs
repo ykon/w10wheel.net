@@ -484,7 +484,7 @@ type private ListRow(text: string) =
 type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
                             isRefreshing: unit -> bool, changed: unit -> unit, changedLater: unit -> unit,
                             flushChanged: unit -> unit, setTip: Control -> string -> string option -> unit,
-                            isReloading: unit -> bool) =
+                            isReloading: unit -> bool, watchTips: Control -> unit) =
     let mutable gap = false
 
     let tipOn (controls: Control list) (tip: string option) (key: string option) =
@@ -608,6 +608,36 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 icon |> Option.iter setIcon) }
         tipOn [b] tip None
         addRow [b :> Control, 3]
+
+    // Buttons of actions side by side (e.g. Register and Unregister), each as AddButton without an
+    // icon: its text, its action and whether it is enabled. labelText: before them, as the label of a
+    // ComboBox (e.g. Auto start); tip: on all of them.
+    member _.AddButtons (buttons: (string * (unit -> unit) * (unit -> bool)) list, ?labelText: string, ?tip: string) =
+        // The margins of a control of a row (3), the buttons spaced by theirs
+        let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                        WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding.Empty)
+        let made =
+            [ for (engText, onClick, enabled) in buttons ->
+                let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
+                                   Padding = Padding(8, 2, 8, 2))
+                b.Click.Add(fun _ ->
+                    flushChanged ()
+                    onClick ())
+                register {
+                    refresh = (fun () -> b.Enabled <- enabled())
+                    retext = (fun () -> b.Text <- conv engText) }
+                panel.Controls.Add(b)
+                b :> Control ]
+        // The tips of the buttons disabled (e.g. not administrator)
+        watchTips panel
+        match labelText with
+        | Some engText ->
+            let l = label engText
+            tipOn (l :> Control :: made) tip None
+            addRow [l :> Control, 1; panel :> Control, 2]
+        | None ->
+            tipOn made tip None
+            addRow [panel :> Control, 3]
 
     // A short note (e.g. what a setting of the page depends on): Info if no kind
     member _.AddNote (engText: string, ?kind: NoteKind) =
@@ -991,6 +1021,8 @@ type SettingsDialog(conv: string -> string) =
     // Why the changes are not stored (e.g. the properties file could not be written), shown at
     // the bottom instead of the hint that they are (Status)
     let mutable status: unit -> (NoteKind * string) option = (fun () -> None)
+    // Called when the dialog is activated (OnActivated)
+    let mutable activated: unit -> unit = ignore
 
     // A change of a number calls changed 300 ms after the last one (changedLater): changed stores
     // the properties, which a button held on a number box would do many times. Called at once
@@ -1063,7 +1095,9 @@ type SettingsDialog(conv: string -> string) =
     // text. The page shows it while the mouse is on such a control (also a radio button in a
     // disabled panel). As the ToolTip does: after its delay (InitialDelay, not as soon as the mouse
     // crosses such a control), and not again on the same control after it has gone (AutoPopDelay).
-    let showTipsOfDisabled (page: Control) =
+    // Returns what watches a container of the page too (e.g. the panel of the buttons of a row):
+    // Windows sends the messages of its disabled controls to it, not to the page.
+    let showTipsOfDisabled (page: Control) : Control -> unit =
         // The control whose tip is shown, or waits for the delay
         let mutable shownFor: Control = null
         let mutable at = Point.Empty
@@ -1077,25 +1111,31 @@ type SettingsDialog(conv: string -> string) =
             // Still disabled: it may have been enabled while waiting (e.g. --sendReloadProp)
             if not (isNull shownFor) && not shownFor.Enabled then
                 tips.Show(tips.GetToolTip(shownFor), page, at, tips.AutoPopDelay))
-        page.MouseMove.Add(fun e ->
+        let move (source: Control) (e: MouseEventArgs) =
+            // Where the mouse is on the page
+            let pt = if obj.ReferenceEquals(source, page) then e.Location
+                     else page.PointToClient(source.PointToScreen(e.Location))
             let rec under (c: Control) (pt: Point) =
                 match c.GetChildAtPoint(pt) with
                 | null -> c
                 | child -> under child (Point(pt.X - child.Left, pt.Y - child.Top))
-            let c = under page e.Location
+            let c = under page pt
             // A NumericUpDown is covered by its text box and its buttons: the tip stays from one to
             // the other
             let c = match c.Parent with :? NumericUpDown as n -> n :> Control | _ -> c
             let target =
                 if not (obj.ReferenceEquals(c, page)) && not c.Enabled && tips.GetToolTip(c) <> "" then c else null
             // Where the mouse is when it shows
-            at <- Point(e.X, e.Y + page.LogicalToDeviceUnits(20))
+            at <- Point(pt.X, pt.Y + page.LogicalToDeviceUnits(20))
             if not (obj.ReferenceEquals(target, shownFor)) then
                 hide ()
                 if not (isNull target) then
                     shownFor <- target
-                    delay.Start())
-        page.MouseLeave.Add(fun _ -> hide ())
+                    delay.Start()
+        let watch (source: Control) =
+            source.MouseMove.Add(move source)
+            source.MouseLeave.Add(fun _ -> hide ())
+        watch page
         // Also when the mouse does not leave the page: another page shown (the arrow keys in the
         // list), the dialog closed (Esc) or another window activated (Alt+Tab). Else the tip stayed
         // on the screen until its AutoPopDelay, and was not shown again on the same control. The
@@ -1105,6 +1145,7 @@ type SettingsDialog(conv: string -> string) =
         form.VisibleChanged.Add(fun _ -> if not form.Visible then hide ())
         form.Deactivate.Add(fun _ -> hide ())
         page.Disposed.Add(fun _ -> delay.Dispose())
+        watch
 
     // The controls set from the settings do not change them (see SettingsPage.onChange)
     let withRefreshing f =
@@ -1276,12 +1317,18 @@ type SettingsDialog(conv: string -> string) =
             changedTimer.Dispose()
             tips.Dispose())
 
+        form.Activated.Add(fun _ -> activated ())
+
     // Called after a setting has been changed in the dialog (not after a properties switch)
     member _.Changed with set (f: unit -> unit) = changed <- f
 
     // Why the changes are not stored (its kind and its text, converted), None if they are: shown at
     // the bottom when the dialog is refreshed
     member _.Status with set (f: unit -> (NoteKind * string) option) = status <- f
+
+    // Called when the dialog is activated (shown, or back from another window or a message box):
+    // to read again what may have changed outside W10Wheel (e.g. the task of the auto start)
+    member _.OnActivated with set (f: unit -> unit) = activated <- f
 
     member _.AddPage (engText: string) =
         let index = pages.Count
@@ -1290,7 +1337,7 @@ type SettingsDialog(conv: string -> string) =
                                          ColumnCount = 3, Dock = DockStyle.Top, Visible = false)
         content.Controls.Add(table)
         pages.Add(table)
-        showTipsOfDisabled table
+        let watchTips = showTipsOfDisabled table
 
         // A radio button drawn as a flat button: one is checked, and the arrow keys move in the list
         let item = new RadioButton(Appearance = Appearance.Button, AutoSize = true,
@@ -1317,7 +1364,7 @@ type SettingsDialog(conv: string -> string) =
         if index = 0 then item.Checked <- true
 
         SettingsPage(conv, table, register, (fun () -> refreshing), (fun () -> changed ()), changedLater,
-                     flushChanged, setTip, (fun () -> readLists))
+                     flushChanged, setTip, (fun () -> readLists), watchTips)
 
     member _.AddPropertiesLabel (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left)

@@ -18,6 +18,43 @@ let private JapaneseMessage =
         "Asked when W10Wheel is not running as administrator",
             "W10Wheel が管理者として実行されていない場合に確認します";
 
+        "Auto start", "自動起動";
+        "Registered for another W10Wheel.exe", "別の W10Wheel.exe で登録済み";
+        "Disabled in Task Scheduler (Register enables it)", "タスクスケジューラーで無効になっています (「登録」で有効化)";
+        "Changed in Task Scheduler (Register repairs it)", "タスクスケジューラーで変更されています (「登録」で修復)";
+        "The task could not be read", "タスクを読み取れません";
+        "Register", "登録";
+        "Unregister", "解除";
+        "A task of Task Scheduler: W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control",
+            "タスクスケジューラーのタスクとして登録し、サインイン時に W10Wheel を管理者として起動します (UAC の確認なし)";
+        "Available when W10Wheel is running as administrator", "管理者として実行中のみ登録・解除できます";
+        "Register the auto start?", "自動起動を登録しますか？";
+        "W10Wheel starts as administrator when this user signs in (a task of Task Scheduler).",
+            "このユーザーがサインインしたときに、W10Wheel を管理者として起動します (タスクスケジューラーのタスク)。";
+        "User", "ユーザー";
+        "Registered now", "現在の登録";
+        "Replace the auto start?", "自動起動を置き換えますか？";
+        "The auto start registered for another W10Wheel.exe is replaced with this program.",
+            "別の W10Wheel.exe で登録済みの自動起動を、このプログラムに置き換えます。";
+        "Replace", "置き換え";
+        "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended.",
+            "UAC の確認なしで起動するため、Program Files など管理者のみ変更できるフォルダーへの配置を推奨します。";
+        "Existing auto starts were found", "既存の自動起動が見つかりました";
+        "W10Wheel cannot run twice: the existing ones are deleted.",
+            "W10Wheel は二重起動できないため、既存の登録は削除します。";
+        "Task Scheduler", "タスクスケジューラー";
+        "Startup folder", "スタートアップフォルダー";
+        "Registry (Run)", "レジストリ (Run)";
+        "Task Scheduler (all users)", "タスクスケジューラー (全ユーザー)";
+        "Startup folder (all users)", "スタートアップフォルダー (全ユーザー)";
+        "Registry (Run, all users)", "レジストリ (Run・全ユーザー)";
+        "The auto start could not be registered", "自動起動を登録できませんでした";
+        "Some auto starts could not be deleted", "削除できなかった自動起動があります";
+        "Unregister the auto start?", "自動起動を解除しますか？";
+        "The task of W10Wheel is deleted from Task Scheduler: W10Wheel is no longer started at sign-in.",
+            "タスクスケジューラーから W10Wheel のタスクを削除します。サインイン時に起動しなくなります。";
+        "The auto start could not be unregistered", "自動起動を解除できませんでした";
+
         "Failed mouse hook install", "マウスフックのインストールに失敗しました";
         "Failed keyboard hook install", "キーボードフックのインストールに失敗しました";
         "Properties does not exist", "設定ファイルが存在しません";

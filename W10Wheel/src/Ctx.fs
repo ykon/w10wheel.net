@@ -1128,7 +1128,7 @@ let private createPauseMenuItem () =
 // The argument of the instance started as administrator by startAsAdmin: it waits for this one
 // to exit (the instance lock, see Program.checkDoubleLaunch)
 [<Literal>]
-let RESTART_ADMIN_ARG = "--restartAdmin"
+let RESTART_ADMIN_ARG = AppDef.RESTART_ADMIN_ARG
 // After RESTART_ADMIN_ARG: the settings dialog is opened again (restarted from it)
 [<Literal>]
 let OPEN_SETTINGS_ARG = "--openSettings"
@@ -1910,8 +1910,8 @@ let private addProperties (owner: IWin32Window) =
 
 // The confirmation of an action that cannot be undone, modal to and centered on owner (the settings
 // dialog): its button says what it does, and Cancel is the default (Enter does not do it by mistake)
-let private confirm (owner: IWin32Window) (heading: string) (text: string) (actionText: string) =
-    let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Warning,
+let private confirmWith (icon: TaskDialogIcon) (owner: IWin32Window) (heading: string) (text: string) (actionText: string) =
+    let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = icon,
                               Heading = heading, Text = text, AllowCancel = true)
     let action = TaskDialogButton(actionText)
     let cancel = TaskDialogButton(convLang "Cancel")
@@ -1919,6 +1919,8 @@ let private confirm (owner: IWin32Window) (heading: string) (text: string) (acti
     page.Buttons.Add(cancel)
     page.DefaultButton <- cancel
     TaskDialog.ShowDialog(owner, page, TaskDialogStartupLocation.CenterOwner) = action
+
+let private confirm = confirmWith TaskDialogIcon.Warning
 
 // The name of properties as shown: only Default is translated
 let private shownPropertiesName name =
@@ -2017,6 +2019,161 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
 
 let private restartAsAdmin (owner: IWin32Window) =
     restartAsAdminWith owner (Some OPEN_SETTINGS_ARG)
+
+// The auto start (AutoStart) as shown in the General page: read when the settings dialog is shown
+// or activated and after a change, not at each refresh (Task Scheduler is asked, some
+// milliseconds). Not read when W10Wheel is not running as administrator: nothing can be changed
+// then, and the task may not be readable (access denied).
+let mutable private autoStartStatus: Result<AutoStart.Status, exn> option = None
+
+let private readAutoStartStatus () =
+    autoStartStatus <-
+        if isAdmin() then Some(try Ok(AutoStart.getStatus Environment.ProcessPath) with e -> Error e) else None
+
+// The state compared: an error as any error (its exception is new each time)
+let private autoStartKey (status: Result<AutoStart.Status, exn> option) =
+    status |> Option.map (Result.mapError ignore)
+
+// The state as the dialog last showed it (autoStartNote, at each refresh). Compared to what is read,
+// not to what was read last: that may not have been shown (e.g. read before Show, which does not
+// refresh a dialog already shown, as when it is opened again from the tray).
+let mutable private autoStartShown: Result<AutoStart.Status, unit> option = None
+
+// Read again, and the dialog refreshed (refresh) only if it does not show it
+let private syncAutoStartStatus (refresh: unit -> unit) =
+    readAutoStartStatus ()
+    if autoStartKey autoStartStatus <> autoStartShown then refresh ()
+
+// Registered for this program and started at sign-in (else Register repairs or updates it)
+let private isAutoStartHere () =
+    match autoStartStatus with
+    | Some(Ok AutoStart.Registered) -> true
+    | _ -> false
+
+// Registered, maybe for another program, disabled or changed (Unregister deletes it)
+let private isAutoStartRegistered () =
+    match autoStartStatus with
+    | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherW10Wheel _)) | Some(Ok AutoStart.Disabled)
+    | Some(Ok AutoStart.Changed) -> true
+    | _ -> false
+
+// The note under the buttons, only when needed: the state is told by the buttons (Register grayed
+// once registered, Unregister while not). Why the buttons are grayed first (not administrator: the
+// state is not read), else a warning.
+let private autoStartNote () =
+    // Called at each refresh: what the dialog shows now (syncAutoStartStatus)
+    autoStartShown <- autoStartKey autoStartStatus
+    let note =
+        match autoStartStatus with
+        | _ when not (isAdmin()) -> Some(SettingsForm.NoteKind.Info, "Available when W10Wheel is running as administrator")
+        | Some(Ok(AutoStart.OtherW10Wheel _)) -> Some(SettingsForm.NoteKind.Warning, "Registered for another W10Wheel.exe")
+        | Some(Ok AutoStart.Disabled) -> Some(SettingsForm.NoteKind.Warning, "Disabled in Task Scheduler (Register enables it)")
+        | Some(Ok AutoStart.Changed) -> Some(SettingsForm.NoteKind.Warning, "Changed in Task Scheduler (Register repairs it)")
+        | Some(Error _) -> Some(SettingsForm.NoteKind.Warning, "The task could not be read")
+        | _ -> None
+    note |> Option.map (fun (kind, text) -> kind, convLang text)
+
+// Reading all the tasks takes a second or so (AutoStart.findOthers)
+let private withWaitCursor (f: unit -> 'a) =
+    let old = Cursor.Current
+    Cursor.Current <- Cursors.WaitCursor
+    try f () finally Cursor.Current <- old
+
+// The other auto starts of W10Wheel found, before the confirmation of the registration (a dialog of
+// its own: a warning, apart from what is registered), deleted as soon as Delete is pressed (the
+// user has confirmed it). True if they are all deleted. Not registered without deleting them:
+// W10Wheel would be started twice at sign-in (the second one only fails, as a double launch). If
+// some cannot be deleted, it is told and nothing is registered (Register again lists those left).
+let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) =
+    let kind (found: AutoStart.Found) =
+        match found with
+        | AutoStart.ScheduledTask _ when AutoStart.isForAllUsers found -> "Task Scheduler (all users)"
+        | AutoStart.ScheduledTask _ -> "Task Scheduler"
+        | AutoStart.Shortcut _ when AutoStart.isForAllUsers found -> "Startup folder (all users)"
+        | AutoStart.Shortcut _ -> "Startup folder"
+        | AutoStart.RunValue _ when AutoStart.isForAllUsers found -> "Registry (Run, all users)"
+        | AutoStart.RunValue _ -> "Registry (Run)"
+    let lines =
+        others |> List.map (fun f ->
+            sprintf "%s: %s\n    %s" (convLang (kind f)) (AutoStart.location f) (AutoStart.command f))
+    if confirmWith TaskDialogIcon.Warning owner (convLang "Existing auto starts were found")
+           (convLang "W10Wheel cannot run twice: the existing ones are deleted."
+            + "\n\n" + String.Join("\n", lines))
+           (convLang "Delete") then
+        let failed =
+            others |> List.choose (fun f ->
+                try
+                    AutoStart.delete f
+                    None
+                with e -> Some(sprintf "%s: %s" (AutoStart.location f) e.Message))
+        if not failed.IsEmpty then
+            showError owner (convLang "Some auto starts could not be deleted") (exn (String.Join("\n", failed)))
+        failed.IsEmpty
+    else false
+
+// The confirmation of registerAutoStart, once the other auto starts are found (others)
+let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list) =
+    let exe = Environment.ProcessPath
+    // Registered for another W10Wheel.exe (e.g. the Java version, or a copy in another folder):
+    // the task is the same (taskName), replaced by the registration. Said as a replacement, with
+    // what it runs now before this program (not among the existing ones to be deleted: nothing is
+    // left to start W10Wheel twice). A task changed to run another program is Changed: repaired,
+    // as a registration.
+    let replaced =
+        match autoStartStatus with
+        | Some(Ok(AutoStart.OtherW10Wheel program)) -> Some program
+        | _ -> None
+    let intro, current =
+        match replaced with
+        | Some program ->
+            convLang "The auto start registered for another W10Wheel.exe is replaced with this program." + "\n",
+            sprintf "%s: %s\n" (convLang "Registered now") program
+        | None -> "", ""
+    let text =
+        sprintf "%s%s\n\n%s%s: %s\n%s: %s\n\n%s"
+            intro
+            (convLang "W10Wheel starts as administrator when this user signs in (a task of Task Scheduler).")
+            current (convLang "Program") exe (convLang "User") (AutoStart.shortUserName ())
+            (convLang "It starts without the confirmation of User Account Control: a folder that only administrators can change, such as Program Files, is recommended.")
+    let heading, action =
+        if replaced.IsSome then "Replace the auto start?", "Replace"
+        else "Register the auto start?", "Register"
+    if (others.IsEmpty || deleteExisting owner others)
+       && confirmWith TaskDialogIcon.Shield owner (convLang heading) text (convLang action) then
+        try AutoStart.register exe
+        with e -> showError owner (convLang "The auto start could not be registered") e
+        readAutoStartStatus ()
+        refreshSettingsLater ()
+
+// Registered for this program (a task of Task Scheduler) after a confirmation. The state is read
+// again first: the confirmation says what it does as it is now (e.g. a replacement, after a read
+// that failed). If it cannot be read, neither what Register would do nor the other auto starts can
+// be told: the error is shown before anything is deleted or confirmed (Register stays enabled, to try
+// again). If it is registered here now (e.g. by another W10Wheel meanwhile), there is nothing to do.
+// Else the other auto starts of W10Wheel are searched (a second or so): if any, they are deleted
+// before (deleteExisting).
+let private registerAutoStart (owner: IWin32Window) =
+    let others =
+        withWaitCursor (fun () ->
+            readAutoStartStatus ()
+            match autoStartStatus with
+            | Some(Ok AutoStart.Registered) | Some(Error _) | None -> []
+            | Some(Ok _) -> AutoStart.findOthers ())
+    refreshSettingsLater ()
+    match autoStartStatus with
+    | Some(Error e) -> showError owner (convLang "The auto start could not be registered") e
+    | Some(Ok AutoStart.Registered) | None -> ()
+    | Some(Ok _) -> confirmRegister owner others
+
+// The task of W10Wheel deleted after a confirmation (the other auto starts are left as they are)
+let private unregisterAutoStart (owner: IWin32Window) =
+    if confirm owner (convLang "Unregister the auto start?")
+               (convLang "The task of W10Wheel is deleted from Task Scheduler: W10Wheel is no longer started at sign-in.")
+               (convLang "Unregister") then
+        try AutoStart.unregister ()
+        with e -> showError owner (convLang "The auto start could not be unregistered") e
+        readAutoStartStatus ()
+        refreshSettingsLater ()
 
 // The selected properties (not Default), then Default is selected
 let private deleteProperties (owner: IWin32Window) =
@@ -2198,6 +2355,9 @@ let private createSettingsDialog () =
     // Instead of the hint that the changes are stored (storeStatus)
     dialog.Status <- (fun () ->
         storeStatus () |> Option.map (fun text -> SettingsForm.NoteKind.Warning, convLang text))
+    // The task of the auto start read again (some milliseconds): it may have been changed in Task
+    // Scheduler while the dialog was open (e.g. disabled). Refreshed only if it does not show it.
+    dialog.OnActivated <- (fun () -> syncAutoStartStatus dialog.RefreshValues)
 
     let general = dialog.AddPage "General"
     general.AddComboBox("Language", [DataID.English, "English"; DataID.Japanese, "Japanese"],
@@ -2215,6 +2375,17 @@ let private createSettingsDialog () =
                           tip = "Windows asks for permission (User Account Control)")
     addBool general "Ask to restart as administrator at startup" DataID.adminCheck
         "Asked when W10Wheel is not running as administrator"
+    // The auto start: registered and unregistered as administrator only (the task runs with the
+    // highest privileges)
+    general.AddGap()
+    general.AddButtons(
+        [ "Register", (fun () -> registerAutoStart dialog.Owner),
+              (fun () -> isAdmin() && not restarting && not (isAutoStartHere()))
+          "Unregister", (fun () -> unregisterAutoStart dialog.Owner),
+              (fun () -> isAdmin() && not restarting && isAutoStartRegistered()) ],
+        labelText = "Auto start",
+        tip = "A task of Task Scheduler: W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control")
+    general.AddStatus(autoStartNote)
 
     let trigger = dialog.AddPage "Trigger"
     // A key that starts scroll mode: the hook on and a key (not None, from the properties of 2.8.x
@@ -2385,7 +2556,13 @@ let private settingsDialog = lazy (createSettingsDialog())
 
 // Also at startup after a restart from the dialog (Program: OPEN_SETTINGS_ARG)
 let showSettingsDialog () =
-    settingsDialog.Value.Show()
+    // Maybe changed outside W10Wheel since it was shown (e.g. in Task Scheduler): read before Show,
+    // which refreshes a hidden dialog; a dialog already shown is not (only activated, maybe not
+    // raising Activated if it was active), refreshed here if it does not show the state
+    let dialog = settingsDialog.Value
+    readAutoStartStatus ()
+    dialog.Show()
+    if autoStartKey autoStartStatus <> autoStartShown then dialog.RefreshValues()
 
 let private createRemapDialog () =
     let dialog =
