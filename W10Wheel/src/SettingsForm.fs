@@ -767,7 +767,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 lv.AutoResizeColumn(0, ColumnHeaderAutoResizeStyle.ColumnContent)
             column.Width <- max (if lv.IsHandleCreated then column.Width else 0) lv.ClientSize.Width
         lv.FontChanged.Add(fun _ -> fitList ())
-        lv.HandleCreated.Add(fun _ -> fitList ())
+        // Once the list view has its column and its items (added after HandleCreated is raised)
+        lv.HandleCreated.Add(fun _ ->
+            lv.BeginInvoke(Action(fun () -> if not lv.IsDisposed then fitList ())) |> ignore)
 
         let updateRemove () = remove.Enabled <- lv.SelectedIndices.Count > 0
         // New items, as they are described: none selected

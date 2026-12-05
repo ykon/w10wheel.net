@@ -66,9 +66,10 @@ let private withList (items: string[]) (describe: string -> string * bool) (test
                                              ignore, (fun _ _ _ -> ()), (fun () -> false), ignore)
         page.AddList((fun () -> current), (fun i -> current <- i), [], "Remove", describe)
         let list = table.Controls |> Seq.cast<Control> |> Seq.pick (function :? ListView as l -> Some l | _ -> None)
-        form.Show()
+        // Filled before it is shown, as the settings dialog does (its handles made after)
         for b in bindings do b.retext ()
         refresh ()
+        form.Show()
         test list (fun () -> current))
 
 let private texts (list: ListView) = list.Items |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Text) |> List.ofSeq
@@ -136,3 +137,11 @@ let ``Delete removes the items selected and selects the next one`` () =
         Assert.Equal<string list>([ "a.exe"; "c.exe" ], texts list)
         Assert.Equal<string list>([ "c.exe" ], selected list)
         Assert.True(list.Items.[1].Focused))
+
+let private longPath (name: string) = @"C:\" + String.replicate 5 (String('d', 40) + @"\") + name
+
+[<Fact>]
+let ``a long item scrolls the list horizontally from the start`` () =
+    withList [| "a.exe"; longPath "b.exe" |] describe (fun list _ ->
+        pump ()
+        Assert.True(list.Columns.[0].Width > list.ClientSize.Width, sprintf "%d <= %d" list.Columns.[0].Width list.ClientSize.Width))
