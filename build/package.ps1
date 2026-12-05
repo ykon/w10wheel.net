@@ -26,6 +26,10 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $OutDir) { $OutDir = Join-Path $root 'artifacts' }
 # Absolute (a relative one from the current folder): ISCC would read a relative one from build/
 $OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+# Without a trailing separator, but for the root of a drive (no space: not quoted): in a quoted
+# argument of ISCC ("/DOutputDir=C:\my out\"), \" would not end it with every PowerShell
+$OutDir = $OutDir.TrimEnd('\', '/')
+if ($OutDir -match '^[A-Za-z]:$') { $OutDir += '\' }
 
 $appDef = Get-Content (Join-Path $root 'W10Wheel/src/AppDef.fs') -Raw
 if ($appDef -notmatch 'PROGRAM_VERSION = "([^"]+)"') {
@@ -68,7 +72,8 @@ $zipNoRuntime = New-Package 'win-x64-no-runtime' "W10Wheel.NET-$version-no-runti
 function Find-Iscc {
     $command = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
-    $dirs = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, (Join-Path $env:LOCALAPPDATA 'Programs')) |
+    $dirs = @(${env:ProgramFiles(x86)}, $env:ProgramFiles,
+        $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Programs' })) |
         Where-Object { $_ }
     foreach ($dir in $dirs) {
         $iscc = Join-Path $dir 'Inno Setup 6\ISCC.exe'
