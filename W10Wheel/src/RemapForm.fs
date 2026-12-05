@@ -27,24 +27,12 @@ let private makeChoices (physButton: int): Remap.Target[] =
 // shown still: its layout is that of a dialog shown (its handles, the DPI of its display).
 let mutable internal showHiddenForTests = false
 
-// A Form, shown without being activated in the tests (showHiddenForTests)
-type private DialogForm() =
-    inherit Form()
-
-    override _.ShowWithoutActivation = showHiddenForTests
-
-    override _.CreateParams =
-        let cp = base.CreateParams
-        // WS_EX_TRANSPARENT: the clicks go to the windows under it
-        if showHiddenForTests then cp.ExStyle <- cp.ExStyle ||| 0x20
-        cp
-
 // convTarget: the texts of the remap targets (Locale.convRemapTarget), apart from conv
 type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: unit -> bool,
                  restartAsAdmin: IWin32Window -> unit, isRestarting: unit -> bool,
                  ?onApplied: unit -> unit) =
     let onApplied = defaultArg onApplied ignore
-    let form = new DialogForm()
+    let form = new DialogForm(showHiddenForTests)
     let mutable laidOut = false
     let mutable refreshing = false
 

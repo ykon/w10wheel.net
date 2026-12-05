@@ -28,17 +28,6 @@ let private runOnSta (action: unit -> unit) =
     | Some e -> ExceptionDispatchInfo.Capture(e).Throw()
     | None -> ()
 
-// Fully transparent, clicked through, not in the taskbar and never activated
-type private HiddenForm() =
-    inherit Form(ShowInTaskbar = false, Opacity = 0.0, StartPosition = FormStartPosition.Manual,
-                 Location = Point(-32000, -32000), AutoSize = true)
-    override _.ShowWithoutActivation = true
-    override _.CreateParams =
-        let cp = base.CreateParams
-        // WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW
-        cp.ExStyle <- cp.ExStyle ||| 0x20 ||| 0x80
-        cp
-
 let private pump () =
     for _ in 1 .. 5 do
         Application.DoEvents()
@@ -72,7 +61,8 @@ let private runIn (form: Form) (test: unit -> unit) =
 // items as they are set
 let private withList (items: string[]) (describe: string -> string * bool) (test: ListView -> (unit -> string[]) -> unit) =
     runOnSta (fun () ->
-        use form = new HiddenForm()
+        use form = new DialogParts.DialogForm(true, ShowInTaskbar = false, Opacity = 0.0, AutoSize = true,
+                                              StartPosition = FormStartPosition.Manual, Location = Point(-32000, -32000))
         let table = new TableLayoutPanel(AutoSize = true, ColumnCount = 3)
         form.Controls.Add(table)
         let bindings = ResizeArray<SettingsForm.Binding>()

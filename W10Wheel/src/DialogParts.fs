@@ -31,6 +31,21 @@ let stockIconSetter (owner: Control) (lineOf: Control) (get: unit -> Image) (set
             if not (isNull old) then old.Dispose()
             shown <- Some(id, size)
 
+// A dialog that the tests show with nothing seen on the desktop (hidden: they make it fully
+// transparent too, with its Opacity) and never activated, so that the user's work goes on: clicked
+// through, the clicks going to the windows under it. Shown still: its layout is that of a dialog
+// shown (its handles, the DPI of its display).
+type DialogForm(hidden: bool) =
+    inherit Form()
+
+    override _.ShowWithoutActivation = hidden
+
+    override _.CreateParams =
+        let cp = base.CreateParams
+        // WS_EX_TRANSPARENT: the clicks go to the windows under it
+        if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20
+        cp
+
 // The kind of a note (e.g. of a page of the settings: SettingsPage.AddNote, AddStatus): its icon (the
 // stock icons of Windows) and its color. Warning: a setting does not work as it is set (e.g. no
 // trigger), in the color of the texts; Info: an explanation (e.g. what a setting depends on), in

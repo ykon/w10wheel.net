@@ -129,19 +129,6 @@ let windowMatches (filter: string) (w: Apps.OpenWindow) =
     filter = "" ||
     [w.title; w.program; w.entry] |> List.exists (fun text -> text.Contains(filter, StringComparison.OrdinalIgnoreCase))
 
-// The form of the open windows (windowsDialog), shown in the tests with nothing seen on the desktop
-// (fully transparent, clicked through) and never activated, as RemapForm.showHiddenForTests
-type private WindowsForm(hidden: bool) =
-    inherit Form()
-
-    override _.ShowWithoutActivation = hidden
-
-    override _.CreateParams =
-        let cp = base.CreateParams
-        // WS_EX_TRANSPARENT: the clicks go to the windows under it
-        if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20
-        cp
-
 // The dialog of askWindows built (not shown), its controls for the tests, and the entries of the
 // windows selected
 type internal WindowsDialog =
@@ -155,10 +142,10 @@ type internal WindowsDialog =
 // again by Refresh, e.g. after the window of a program not listed is opened. The windows and the
 // icons are looked up on a thread of their own (STA, for the shell), not to stop the dialog: listed
 // once found (Refresh disabled meanwhile). entryIcon: the icon of an entry (Apps.entryIcon), owned
-// by the dialog. hidden: shown in the tests (WindowsForm).
+// by the dialog. hidden: shown in the tests (DialogForm).
 let internal windowsDialog (conv: string -> string) (title: string) (listWindows: unit -> Apps.OpenWindow list)
                            (entryIcon: string -> Bitmap option) (hidden: bool): WindowsDialog =
-    let f = new WindowsForm(hidden, Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
+    let f = new DialogForm(hidden, Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
                             MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
                             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink)
     if hidden then f.Opacity <- 0.0
