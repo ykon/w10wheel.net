@@ -9,6 +9,8 @@ open System
 open System.Drawing
 open System.Windows.Forms
 
+open DialogParts
+
 // The settings dialog, built in code. A control changes its setting at once (then the dialog's
 // Changed is called, e.g. to store the properties), and shows the setting again when the dialog
 // is refreshed. The texts are English (as in the menu) converted by conv to the current language.
@@ -16,12 +18,6 @@ open System.Windows.Forms
 // What a control does when the dialog is refreshed (show its setting) and retexted (set its texts
 // in the current language)
 type internal Binding = { refresh: unit -> unit; retext: unit -> unit }
-
-// The controls of the visual styles of .NET 11 (Program.main: Net11) have more padding than the
-// classic ones (Classic: Application.EnableVisualStyles only)
-let private isModernStyles () =
-    Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
-    Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
 
 // The texts of c measured (f: with a measure of a text): with the device context of its dialog once
 // it exists (not c's: the controls of the pages not shown yet have none): on a display of another
@@ -51,21 +47,6 @@ let rec private commitNumbers (c: Control) =
         match child with
         | :? NumericUpDown as n -> n.Value |> ignore
         | _ -> commitNumbers child
-
-// Sets a stock icon of Windows (e.g. the shield of UAC) as the image of owner (get, set), as high
-// as a line of the text of lineOf: made again only when the icon or that height changes (another
-// DPI), the image it replaces disposed (and the last one with owner)
-let private stockIconSetter (owner: Control) (lineOf: Control) (get: unit -> Image) (set: Image -> unit) =
-    let mutable shown = None
-    owner.Disposed.Add(fun _ -> let i = get() in if not (isNull i) then i.Dispose())
-    fun (id: StockIconId) ->
-        let size = lineOf.Font.Height
-        if shown <> Some(id, size) then
-            use ico = SystemIcons.GetStockIcon(id, size)
-            let old = get()
-            set (ico.ToBitmap())
-            if not (isNull old) then old.Dispose()
-            shown <- Some(id, size)
 
 // The highlight color of the theme mixed with the window color (amount: 0.0 - 1.0 of the
 // highlight), as the selected item in the list of the settings of the browsers

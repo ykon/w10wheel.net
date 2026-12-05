@@ -9,24 +9,10 @@ open System
 open System.Drawing
 open System.Windows.Forms
 
+open DialogParts
+
 // The dedicated dialog for simple mouse button remapping, independent from SettingsDialog.
 // Built at 96 DPI and scaled by WinForms PerMonitorV2, following SettingsForm / MessageForm.
-
-let private isModernStyles () =
-    Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
-    Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
-
-let private stockIconSetter (owner: Control) (lineOf: Control) (get: unit -> Image) (set: Image -> unit) =
-    let mutable shown = None
-    owner.Disposed.Add(fun _ -> let i = get() in if not (isNull i) then i.Dispose())
-    fun (id: StockIconId) ->
-        let size = lineOf.Font.Height
-        if shown <> Some(id, size) then
-            use ico = SystemIcons.GetStockIcon(id, size)
-            let old = get()
-            set (ico.ToBitmap())
-            if not (isNull old) then old.Dispose()
-            shown <- Some(id, size)
 
 let private makeNoteRow () =
     let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
