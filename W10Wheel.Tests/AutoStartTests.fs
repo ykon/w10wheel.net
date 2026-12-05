@@ -406,9 +406,12 @@ let ``a program only administrators can change is told`` () =
 [<Fact>]
 let ``a drive of a volume is told from others`` () =
     Assert.True(AutoStart.isVolumeDrive (Path.GetPathRoot(Environment.SystemDirectory)))
+    Assert.True(AutoStart.isAssignedDrive (Path.GetPathRoot(Environment.SystemDirectory)))
     let used = DriveInfo.GetDrives() |> Array.map (fun d -> Char.ToUpperInvariant(d.Name.[0])) |> set
     match List.rev ['D' .. 'Z'] |> List.tryFind (used.Contains >> not) with
-    | Some letter -> Assert.False(AutoStart.isVolumeDrive (string letter + @":\"))
+    | Some letter ->
+        Assert.False(AutoStart.isVolumeDrive (string letter + @":\"))
+        Assert.False(AutoStart.isAssignedDrive (string letter + @":\"))
     | None -> ()
 
 // A junction made in Temp (no administrator needed), to a folder there: its own permissions are not

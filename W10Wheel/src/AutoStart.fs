@@ -427,12 +427,26 @@ let internal isVolumeDrive (root: string) =
     let length = WinAPI.QueryDosDevice(root.TrimEnd('\\'), buffer, uint32 buffer.Length)
     length > 0u && String(buffer, 0, int length).StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase)
 
+// Whether the mount manager assigns this drive letter (its root, e.g. "C:\") to the volume it names:
+// as it will be at sign-in. Not a letter defined for a while (DefineDosDevice, e.g. for this session
+// only, even to a volume), which may name another place or none when the task starts W10Wheel.
+let internal isAssignedDrive (root: string) =
+    let volume = Array.zeroCreate<char> 64
+    WinAPI.GetVolumeNameForVolumeMountPoint(root, volume, uint32 volume.Length) &&
+    (let name = String(volume).TrimEnd('\000')
+     let paths = Array.zeroCreate<char> 4096
+     let mutable length = 0u
+     WinAPI.GetVolumePathNamesForVolumeName(name, paths, uint32 paths.Length, &length) &&
+     String(paths, 0, int (min length (uint32 paths.Length))).Split('\000', StringSplitOptions.RemoveEmptyEntries)
+     |> Array.exists (fun p -> String.Equals(p, root, StringComparison.OrdinalIgnoreCase)))
+
 // Whether only the administrators can change this program (exePath) or put another in its place: as
 // in Program Files, where the task can start it with the highest privileges without the confirmation
 // of User Account Control safely. Its file, its folder and the folders above (to the root of the
 // drive) are checked (some milliseconds). False if it cannot be told: not on a fixed drive (e.g. a
 // network or a removable one, changed elsewhere), on a drive of subst or through a junction or a link
-// (the folders it leads to are not checked), or a permission that cannot be read.
+// (the folders it leads to are not checked), on a drive letter the mount manager does not assign (it
+// may name another place at sign-in), or a permission that cannot be read.
 let isAdminOnlyPath (exePath: string) =
     try
         let path = Path.GetFullPath(exePath)
@@ -445,6 +459,7 @@ let isAdminOnlyPath (exePath: string) =
         not (path.StartsWith(@"\\")) &&
         DriveInfo(Path.GetPathRoot(path)).DriveType = DriveType.Fixed &&
         isVolumeDrive (Path.GetPathRoot(path)) &&
+        isAssignedDrive (Path.GetPathRoot(path)) &&
         File.Exists(path) &&
         not (hasReparsePoint (path :: folder :: parents)) &&
         onlyAdminsCan programRights path &&

@@ -583,3 +583,12 @@ extern int32 SHFileOperation(SHFILEOPSTRUCT& lpFileOp)
 // its targets each ended by a null: the count of characters stored, 0 if it failed
 [<DllImport("kernel32.dll", EntryPoint = "QueryDosDeviceW", CharSet = CharSet.Unicode, SetLastError = true)>]
 extern uint32 QueryDosDevice(string lpDeviceName, char[] lpTargetPath, uint32 ucchMax)
+
+// The volume of a mount point (e.g. "C:\"): its GUID path (\\?\Volume{...}\)
+[<DllImport("kernel32.dll", EntryPoint = "GetVolumeNameForVolumeMountPointW", CharSet = CharSet.Unicode, SetLastError = true)>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool GetVolumeNameForVolumeMountPoint(string lpszVolumeMountPoint, char[] lpszVolumeName, uint32 cchBufferLength)
+
+// The drive letters and folders the mount manager assigns to a volume (its GUID path), each ended by
+// a null, the list by another (lpcchReturnLength: the characters stored)
+[<DllImport("kernel32.dll", EntryPoint = "GetVolumePathNamesForVolumeNameW", CharSet = CharSet.Unicode, SetLastError = true)>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool GetVolumePathNamesForVolumeName(string lpszVolumeName, char[] lpszVolumePathNames, uint32 cchBufferLength, uint32& lpcchReturnLength)
