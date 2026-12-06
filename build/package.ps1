@@ -38,6 +38,11 @@ if ($appDef -notmatch 'PROGRAM_VERSION = "([^"]+)"') {
 $version = $Matches[1]
 Write-Host "Version: $version"
 
+# The installer of before deleted first, made again or not below (without Inno Setup): it would not
+# hold the files of the new zips
+$setupPath = Join-Path $OutDir "W10Wheel.NET-$version-setup.exe"
+if (Test-Path $setupPath) { Remove-Item $setupPath -Force }
+
 # Publishes with the profile and packages its W10Wheel.exe with the documents into $name.zip,
 # returned (the output of dotnet goes to the host, not to the result)
 function New-Package([string]$publishProfile, [string]$name) {
@@ -96,8 +101,7 @@ function Find-Iscc {
 $setup = $null
 $iscc = Find-Iscc
 if ($iscc) {
-    $setup = Join-Path $OutDir "W10Wheel.NET-$version-setup.exe"
-    if (Test-Path $setup) { Remove-Item $setup -Force }
+    $setup = $setupPath
     & $iscc /Q "/DAppVersion=$version" "/DSourceDir=$(Join-Path $OutDir "W10Wheel.NET-$version")" "/DOutputDir=$OutDir" (Join-Path $PSScriptRoot 'W10Wheel.iss') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed (exit code $LASTEXITCODE)" }
     Write-Host "Created: $setup"
