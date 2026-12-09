@@ -1136,10 +1136,13 @@ let private sendWheelRaw (x: int) (y: int): unit =
     // x and y are relative moves. WM_INPUT already queued is still handled after scroll mode
     // has ended (RawInput unregistered). Dropped while the scroll of a drag trigger is held (its
     // move within dragThreshold, see EventHandler.dragStart), the part toward an edge added up.
+    // The move that passes it scrolls: released at once after it, the drag would neither scroll
+    // nor click.
     if Ctx.isScrollMode() && (x <> 0 || y <> 0) then
         if Ctx.isScrollHeld() then
             addEdgeMove x y
-        else
+
+        if not (Ctx.isScrollHeld()) then
             let dx, dy = swapIf x y
             let wspt = WinAPI.POINT(sx, sy)
             sendWheelIf wspt dx dy
