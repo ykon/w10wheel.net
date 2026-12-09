@@ -1099,26 +1099,6 @@ let sendWheel (movePt: WinAPI.POINT) =
     let wspt = WinAPI.POINT(sx, sy)
     sendWheelIf wspt dx dy
 
-// The move of a drag trigger whose scroll is held, added up (EventHandler.addDragMove: the
-// distances by axis)
-let mutable private addDragMove: int -> int -> unit = fun _ _ -> ()
-
-let setAddDragMove (f: int -> int -> unit) =
-    addDragMove <- f
-
-// The pixels from the start point to the edge (of the screen, or of the rectangle the cursor is
-// confined to) on each side (left, top, right, bottom), no more than dragThreshold + 1: found once
-// a scroll whose drag is held (None: not yet, see initScroll)
-let mutable private edgeRooms: int[] option = None
-
-// While the scroll of a drag trigger is held, the hook sees a move toward an edge as no more than
-// the pixels to it (its point stops there, and the cursor stays at the start point): a drag there
-// would hardly pass dragThreshold (at the edge, never). On a side whose edge a move of the hook has
-// reached (or that the start point is at), the moves toward it are added up as RawInput gives them
-// from then (addEdgeMove, in its units: counts, not pixels), not as the hook does (hookDragMove).
-// Not before: a move within the screen is in pixels (in counts, a smaller one could pass it).
-let private rawSides = Array.create 4 false
-
 // How far (pixels, no further than limit) the cursor can move from (x, y) in a direction (dx, dy:
 // one of -1, 0, 1): through the displays (as a rectangle has all the points between two of its
 // points, a display at a time, not a pixel), in the rectangle it is confined to
@@ -1147,61 +1127,26 @@ let private cursorRoom (x: int) (y: int) (dx: int) (dy: int) (limit: int) =
                 loop (nx + steps * dx) (ny + steps * dy) (room + 1 + steps)
     min limit (loop x y 0)
 
-let private getEdgeRooms () =
-    match edgeRooms with
-    | Some(rooms) -> rooms
-    | None ->
-        let sx, sy = scrollStartPoint
-        let limit = Ctx.getDragThreshold() + 1
-        let rooms = [| cursorRoom sx sy -1 0 limit; cursorRoom sx sy 0 -1 limit
-                       cursorRoom sx sy 1 0 limit; cursorRoom sx sy 0 1 limit |]
-        // At the edge: the hook sees no move toward it
-        rooms |> Array.iteri (fun i room -> rawSides.[i] <- (room = 0))
-        edgeRooms <- Some(rooms)
-        rooms
-
-// The side (index of rawSides) of a part of a move
-let private sideOf (d: int) (neg: int) (pos: int) = if d < 0 then neg else pos
-
-// The pixels (by axis) of a move the hook sees (dx, dy from the start point) added up while held
-// (EventHandler.dragStart): none toward a side whose edge has been reached, whose moves are
-// RawInput's. One that reaches the edge is, and makes its side RawInput's.
-let hookDragMove (dx: int) (dy: int): int * int =
-    let rooms = getEdgeRooms()
-    let part (d: int) (neg: int) (pos: int) =
-        if d = 0 then 0
-        else
-            let side = sideOf d neg pos
-            if rawSides.[side] then 0
-            else
-                if abs d >= rooms.[side] then rawSides.[side] <- true
-                abs d
-    part dx 0 2, part dy 1 3
-
-// x and y as RawInput gives them, before the swap
-let private addEdgeMove (x: int) (y: int) =
-    getEdgeRooms() |> ignore
-    let part (d: int) (neg: int) (pos: int) =
-        if d <> 0 && rawSides.[sideOf d neg pos] then abs d else 0
-    let ex, ey = part x 0 2, part y 1 3
-    if ex <> 0 || ey <> 0 then
-        addDragMove ex ey
+// Whether the start point of scroll mode is within dragThreshold of an edge (of the screen, or of
+// the rectangle the cursor is confined to) on a side: the press of a drag trigger there does not
+// use it (EventHandler.startScrollDrag). The hook sees a move toward an edge as no more than the
+// pixels to it (its point stops there, the cursor staying at the start point): further than
+// dragThreshold, such a move passes it; within it, the moves could not be told (at the edge, none).
+let isNearEdge () =
+    let sx, sy = scrollStartPoint
+    let threshold = Ctx.getDragThreshold()
+    [ (-1, 0); (0, -1); (1, 0); (0, 1) ]
+    |> List.exists (fun (dx, dy) -> cursorRoom sx sy dx dy (threshold + 1) <= threshold)
 
 let private sendWheelRaw (x: int) (y: int): unit =
     let sx, sy = scrollStartPoint
     // x and y are relative moves. WM_INPUT already queued is still handled after scroll mode
     // has ended (RawInput unregistered). Dropped while the scroll of a drag trigger is held (its
-    // move within dragThreshold, see EventHandler.dragStart), the part toward an edge added up.
-    // The move that passes it scrolls: released at once after it, the drag would neither scroll
-    // nor click.
-    if Ctx.isScrollMode() && (x <> 0 || y <> 0) then
-        if Ctx.isScrollHeld() then
-            addEdgeMove x y
-
-        if not (Ctx.isScrollHeld()) then
-            let dx, dy = swapIf x y
-            let wspt = WinAPI.POINT(sx, sy)
-            sendWheelIf wspt dx dy
+    // move within dragThreshold, see EventHandler.dragStart).
+    if Ctx.isScrollMode() && not (Ctx.isScrollHeld()) && (x <> 0 || y <> 0) then
+        let dx, dy = swapIf x y
+        let wspt = WinAPI.POINT(sx, sy)
+        sendWheelIf wspt dx dy
 
 let setSendWheelRaw (): unit =
     RawInput.setSendWheelRaw sendWheelRaw
@@ -1503,8 +1448,6 @@ let private initHScroll () =
 
 let initScroll () =
     scrollStartPoint <- Ctx.getScrollStartPoint()
-    edgeRooms <- None
-    Array.fill rawSides 0 rawSides.Length false
     initFuncs()
 
     if Ctx.isAccelTable() then

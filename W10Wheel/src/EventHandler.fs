@@ -25,7 +25,7 @@ let mutable private secondTriggerUp = false
 let mutable private dragged = false
 
 // The press of the drag trigger that has not been a drag yet (dragStart): its moves are added up
-// (dragMoveX, dragMoveY: see addDragMove). Reset when it is a drag, or its scroll has ended.
+// (dragMoveX, dragMoveY: see dragStart). Reset when it is a drag, or its scroll has ended.
 let private dragDefault info = ()
 let mutable private drag: HookInfo -> unit = dragDefault
 let mutable private dragMoveX = 0
@@ -376,41 +376,37 @@ let private checkTriggerScrollStart (me: MouseEvent): nativeint option =
 // each from the start point: the cursor stays there), and it is a drag once one of them is more
 // than it (e.g. the slight drift of a pointing stick is not). Until then the scroll is held
 // (Ctx.isScrollHeld: nothing scrolled, the moves within it are dropped), so it has not scrolled.
-// Toward an edge a move has reached (the hook sees no more than the pixels to it), the moves are
-// added up as RawInput gives them (Windows.hookDragMove, Windows.addEdgeMove), not as the hook does.
+// Not if it is pressed within dragThreshold of an edge (Windows.isNearEdge): there it is a drag
+// as with 0.
 let private isDragged () =
     dragged || Ctx.isScrolled()
 
-// The distances (by axis) of a move of the drag trigger added up: a drag once one is more than
-// dragThreshold. Also from Windows.sendWheelRaw (on the input thread too), while the scroll is held.
-let private addDragMove (dx: int) (dy: int) =
-    dragMoveX <- dragMoveX + dx
-    dragMoveY <- dragMoveY + dy
-    let threshold = Ctx.getDragThreshold()
-    if dragMoveX > threshold || dragMoveY > threshold then
-        Ctx.releaseScrollHeld()
-        if Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
-            WinCursor.changeV()
-
-        drag <- dragDefault
-        dragged <- true
-
-let setAddDragMove () =
-    Windows.setAddDragMove addDragMove
-
+// The distances (by axis) of the moves of the drag trigger added up: a drag once one is more than
+// dragThreshold
 let private dragStart (info: HookInfo) =
     let sx, sy = Ctx.getScrollStartPoint()
     if not (Windows.isInjectedEvent (Move(info))) && (info.pt.x <> sx || info.pt.y <> sy) then
-        let dx, dy = info.pt.x - sx, info.pt.y - sy
-        // Held (dragThreshold more than 0): not toward a side whose edge has been reached
-        let mx, my = if Ctx.isScrollHeld() then Windows.hookDragMove dx dy else (abs dx, abs dy)
-        addDragMove mx my
+        dragMoveX <- dragMoveX + abs (info.pt.x - sx)
+        dragMoveY <- dragMoveY + abs (info.pt.y - sy)
+        // Not held (dragThreshold 0, or pressed near an edge): any move
+        let threshold = if Ctx.isScrollHeld() then Ctx.getDragThreshold() else 0
+        if dragMoveX > threshold || dragMoveY > threshold then
+            Ctx.releaseScrollHeld()
+            if Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
+                WinCursor.changeV()
+
+            drag <- dragDefault
+            dragged <- true
 
 let private startScrollDrag (me: MouseEvent): nativeint option =
     debug "start scroll mode (Drag)" me
     Ctx.startScrollMode me.Info
     passNotStartedScroll me |> Option.orElseWith (fun () ->
         triggerStarted <- me
+
+        // Near an edge: not held (as dragThreshold 0)
+        if Ctx.isScrollHeld() && Windows.isNearEdge() then
+            Ctx.releaseScrollHeld()
 
         resetDrag ()
         drag <- dragStart
