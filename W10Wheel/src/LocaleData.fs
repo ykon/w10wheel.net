@@ -155,7 +155,7 @@ let private JapaneseMessage =
             "LR、Left、Right のトリガーで、同時押しのもう一方のボタンを待つ時間です";
         "A trigger released within this time locks scroll mode", "この時間内にトリガーを離すと、スクロールモードに固定します";
         "A move of a Drag trigger up to this is not a drag: it does not scroll, and its release sends a click",
-            "Drag のトリガーでこの値以下の移動はドラッグとみなさず、スクロールせずに離すとクリックを送ります";
+            "Drag のトリガーでこの値以下の移動ではスクロールせず、ボタンを離すとクリックを送ります";
         "Changes the cursor in scroll mode", "スクロールモードのカーソルを変更します";
         "Scrolls horizontally too\nDisable it if you do not use it", "横にもスクロールします\n使わない場合は無効にしてください";
         "Reverses the direction of the scroll", "スクロールの方向を逆にします";
