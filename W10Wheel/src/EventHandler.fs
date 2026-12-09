@@ -24,6 +24,18 @@ let mutable private lastEvent: MouseEvent = NonEvent
 let mutable private secondTriggerUp = false
 let mutable private dragged = false
 
+// The press of the drag trigger that has not been a drag yet (dragStart): its moves are added up
+// (dragMoveX, dragMoveY: see addDragMove). Reset when it is a drag, or its scroll has ended.
+let private dragDefault info = ()
+let mutable private drag: HookInfo -> unit = dragDefault
+let mutable private dragMoveX = 0
+let mutable private dragMoveY = 0
+
+let private resetDrag () =
+    drag <- dragDefault
+    dragMoveX <- 0
+    dragMoveY <- 0
+
 // The down of the single or drag trigger that started scroll mode (and was suppressed). Reset
 // by its up, or by the next down of its button (the up was missed, see checkSameLastEvent). An
 // up of another button (e.g. the trigger was changed by Reload while pressed), or without it,
@@ -62,6 +74,7 @@ let private initState () =
     lastEvent <- NonEvent
     secondTriggerUp <- false
     dragged <- false
+    resetDrag ()
     triggerStarted <- NonEvent
     Array.fill canceledDowns 0 canceledDowns.Length false
     Array.fill resentDowns 0 resentDowns.Length false
@@ -353,9 +366,6 @@ let private checkTriggerScrollStart (me: MouseEvent): nativeint option =
     else
         None
 
-let private dragDefault info = ()
-let mutable private drag: HookInfo -> unit = dragDefault
-
 // The press of the drag trigger is a drag (its click is not resent at the up) if the cursor
 // would have moved from the start point (scroll mode suppresses the moves), or if it has
 // scrolled (Ctx.isScrolled: the scroll uses RawInput, a slight move with enhanced pointer
@@ -370,9 +380,6 @@ let mutable private drag: HookInfo -> unit = dragDefault
 // (Windows.addEdgeMove).
 let private isDragged () =
     dragged || Ctx.isScrolled()
-
-let mutable private dragMoveX = 0
-let mutable private dragMoveY = 0
 
 // The distances (by axis) of a move of the drag trigger added up: a drag once one is more than
 // dragThreshold. Also from Windows.sendWheelRaw (on the input thread too), while the scroll is held.
@@ -402,10 +409,9 @@ let private startScrollDrag (me: MouseEvent): nativeint option =
     passNotStartedScroll me |> Option.orElseWith (fun () ->
         triggerStarted <- me
 
+        resetDrag ()
         drag <- dragStart
         dragged <- false
-        dragMoveX <- 0
-        dragMoveY <- 0
 
         suppress())
 
@@ -439,6 +445,7 @@ let private exitAndResendDrag (me: MouseEvent): nativeint option =
     debug "exit scroll mode (Drag)" me
     let dragged = isDragged()
     Ctx.exitScrollMode()
+    resetDrag ()
 
     if not dragged then
         debug "resend click" me
@@ -784,7 +791,10 @@ let xUp (info: HookInfo) =
 let move (info: HookInfo) =
     //Debug.WriteLine "Move: test"
     if Ctx.isScrollMode() then
-        drag info
+        // Only for the drag trigger's own scroll: one of another trigger (e.g. the keyboard
+        // trigger's, its scroll ended otherwise) is not its drag
+        if Ctx.isPressedMouseScrollMode() then
+            drag info
         //Windows.sendWheel info.pt
         suppress().Value
     // The moves of other software (injected) and those at the point of the waiting down (the
@@ -837,7 +847,7 @@ let private changeTrigger (changed: bool): unit =
             if b then resentDowns.[i] <- true)
 
         triggerStarted <- NonEvent
-        drag <- dragDefault
+        resetDrag ()
         dragged <- false
         secondTriggerUp <- false
 

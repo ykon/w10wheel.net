@@ -40,6 +40,8 @@ let mutable private cursor = WinAPI.POINT(500, 400)
 // Where the cursor can be (left, top, right, bottom: right and bottom out of it), as the displays
 // and the rectangle of ClipCursor make it (Host.canCursorBeAt)
 let mutable screen = (0, 0, 1920, 1080)
+// The system cursors set (Host.setSystemCursor: three for a change of the cursor of scroll mode)
+let mutable cursorChanges = 0
 let private excludedPoints = HashSet<int * int>()
 let mutable rawInputFails = false
 let private sent = ConcurrentQueue<WinAPI.MINPUT>()
@@ -213,7 +215,7 @@ let private installHost () =
             true)
     Host.playNotches <- (fun n -> notchesPlayed.Enqueue n)
     Host.getAsyncKeyState <- (fun vk -> lock keysDown (fun () -> if keysDown.Contains vk then 0x8000s else 0s))
-    Host.setSystemCursor <- (fun _ _ -> ())
+    Host.setSystemCursor <- (fun _ _ -> Interlocked.Increment(&cursorChanges) |> ignore)
     Host.restoreSystemCursors <- (fun () -> true)
     Host.registerRawInputDevices <- (fun rid ->
         // RIDEV_REMOVE (unregister) always succeeds

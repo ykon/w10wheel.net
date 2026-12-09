@@ -418,6 +418,27 @@ let ``dragThreshold holds only the drag triggers' scroll`` () =
     Assert.True(wheelsOf (takeSent Int32.MaxValue 200) > 0)
 
 [<Fact>]
+let ``a click of the drag trigger leaves nothing to the keyboard trigger's scroll`` () =
+    // Clicked (no move, and a move within dragThreshold), then the keyboard trigger's scroll: its
+    // moves are not taken as the drag of the click (the cursor is not changed again)
+    for threshold, (x, y) in [ (0, (10, 10)); (5, (12, 10)) ] do
+        reset DataID.RightDrag DataID.VK_LMENU
+        Ctx.ForTests.setBoolean DataID.cursorChange true
+        Ctx.ForTests.setNumber DataID.dragThreshold threshold
+        eq Suppress (down Right 10 10 100)
+        eq Suppress (move x y 110)
+        eq Suppress (up Right 10 10 200)
+        Assert.True(isClick (sentInputs 2) Right)
+        eq Suppress (keyDown VK_LMENU 300)
+        scrolling ()
+        let changes = cursorChanges
+        eq Suppress (move 14 10 310)
+        eq Suppress (move 40 40 320)
+        Assert.Equal(changes, cursorChanges)
+        eq Suppress (keyUp VK_LMENU 1000)
+        notScrolling ()
+
+[<Fact>]
 let ``the Left trigger passes the right button alone`` () =
     reset DataID.Left DataID.None
     eq Pass (down Right 10 10 100)
