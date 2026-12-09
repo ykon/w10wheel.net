@@ -362,17 +362,29 @@ let mutable private drag: HookInfo -> unit = dragDefault
 // precision can scroll without moving the cursor, and so can a move toward the edge of the
 // screen from it). Not for a move of other software (injected), nor for one that neither moved
 // the cursor nor scrolled: the click is resent then, the scroll and the click never both.
+// With dragThreshold (more than 0), the moves of the cursor are added up by axis (the distances of
+// each from the start point: the cursor stays there), and it is a drag once one of them is more
+// than it (e.g. the slight drift of a pointing stick is not). Until then the scroll is held
+// (Ctx.isScrollHeld: nothing scrolled, the moves within it are dropped), so it has not scrolled.
 let private isDragged () =
     dragged || Ctx.isScrolled()
+
+let mutable private dragMoveX = 0
+let mutable private dragMoveY = 0
 
 let private dragStart (info: HookInfo) =
     let sx, sy = Ctx.getScrollStartPoint()
     if not (Windows.isInjectedEvent (Move(info))) && (info.pt.x <> sx || info.pt.y <> sy) then
-        if Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
-            WinCursor.changeV()
+        dragMoveX <- dragMoveX + abs (info.pt.x - sx)
+        dragMoveY <- dragMoveY + abs (info.pt.y - sy)
+        let threshold = Ctx.getDragThreshold()
+        if dragMoveX > threshold || dragMoveY > threshold then
+            Ctx.releaseScrollHeld()
+            if Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
+                WinCursor.changeV()
 
-        drag <- dragDefault
-        dragged <- true
+            drag <- dragDefault
+            dragged <- true
 
 let private startScrollDrag (me: MouseEvent): nativeint option =
     debug "start scroll mode (Drag)" me
@@ -382,6 +394,8 @@ let private startScrollDrag (me: MouseEvent): nativeint option =
 
         drag <- dragStart
         dragged <- false
+        dragMoveX <- 0
+        dragMoveY <- 0
 
         suppress())
 

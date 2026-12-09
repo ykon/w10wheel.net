@@ -306,6 +306,56 @@ let ``the drag trigger takes a scroll or a real move as dragged`` () =
     notScrolling ()
     Assert.True(isClick (sentInputs 2) Right)
 
+let private wheelsOf (inputs: WinAPI.MINPUT list): int =
+    inputs |> List.filter (fun i -> int i.mi.dwFlags &&& WinAPI.Event.MOUSEEVENTF_WHEEL <> 0) |> List.length
+
+[<Fact>]
+let ``the drag trigger: a move within dragThreshold is not a drag, nothing scrolled`` () =
+    // The moves added up by axis (x: 2 + 3, y: 1) are within it: the scroll is held (the move of
+    // RawInput dropped), the up ends the scroll and the click is resent
+    reset DataID.MiddleDrag DataID.None
+    Ctx.ForTests.setDraggedLock true
+    Ctx.ForTests.setNumber DataID.dragThreshold 5
+    eq Suppress (down Middle 10 10 100)
+    scrolling ()
+    eq Suppress (move 12 10 110)
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (move 13 11 120)
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (up Middle 10 10 200)
+    notScrolling ()
+    let sent = sentInputs 2
+    Assert.Equal(0, wheelsOf sent)
+    Assert.True(isClick sent Middle)
+
+    // A move back and forth adds up too (x: 3 + 3 = 6): past it, a drag, it scrolls from then,
+    // released (draggedLock) with no click
+    eq Suppress (down Middle 10 10 300)
+    eq Suppress (move 13 10 310)
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (move 7 10 320)
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (up Middle 10 10 400)
+    scrolling ()
+    eq Suppress (down Middle 10 10 500)
+    notScrolling ()
+    eq Suppress (up Middle 10 10 550)
+    let sent = takeSent Int32.MaxValue 200
+    Assert.True(wheelsOf sent > 0)
+    Assert.Equal<(Button * bool) list>([], sent |> List.choose buttonOfInput)
+
+[<Fact>]
+let ``dragThreshold holds only the drag triggers' scroll`` () =
+    // The single trigger scrolls at once, its moves seen by the hook or not
+    reset DataID.Middle DataID.None
+    Ctx.ForTests.setNumber DataID.dragThreshold 5
+    eq Suppress (down Middle 10 10 100)
+    scrolling ()
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (up Middle 10 10 1000)
+    notScrolling ()
+    Assert.True(wheelsOf (takeSent Int32.MaxValue 200) > 0)
+
 [<Fact>]
 let ``the Left trigger passes the right button alone`` () =
     reset DataID.Left DataID.None

@@ -417,6 +417,7 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setBoolean DataID.notchSound false
     NotchSound.setKind NotchSound.Ratchet
     Ctx.ForTests.setNumber DataID.notchSoundVolume 50
+    Ctx.ForTests.setNumber DataID.dragThreshold 0
     Ctx.ForTests.setTrigger trigger
     Ctx.ForTests.setTargetVKCode targetVK
     // Nothing kept of the trigger before (changeTrigger), nor of the presses
