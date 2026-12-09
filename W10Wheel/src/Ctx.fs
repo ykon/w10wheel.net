@@ -2334,6 +2334,7 @@ let private createSettingsDialog () =
         | DataID.firstMinThreshold -> "First direction threshold"
         | DataID.switchingThreshold -> "Switching threshold"
         | DataID.notchSoundVolume -> "Notch sound volume"
+        | DataID.dragThreshold -> "Drag threshold"
         | _ -> id
     // The ranges of loadProperties
     let addNumberIf (page: SettingsForm.SettingsPage) id low up enabled tip =
@@ -2428,6 +2429,9 @@ let private createSettingsDialog () =
     addTime trigger DataID.scrollLocktime 150 500
         (fun () -> isSingleTrigger() || isDoubleTrigger() || isKeyboardTrigger())
         "A trigger released within this time locks scroll mode"
+    // The drag triggers only (EventHandler.dragStart)
+    addNumberIf trigger DataID.dragThreshold 0 500 isDragTrigger
+        "A move of a Drag trigger up to this is not a drag: it does not scroll, and its release sends a click"
     // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap
     trigger.AddStatus((fun () ->
         if isNoneTrigger() && not (isKeyboardTrigger()) then

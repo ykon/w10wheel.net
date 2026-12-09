@@ -154,6 +154,8 @@ let private JapaneseMessage =
         "How long the LR, Left and Right triggers wait for the other button",
             "LR、Left、Right のトリガーで、同時押しのもう一方のボタンを待つ時間です";
         "A trigger released within this time locks scroll mode", "この時間内にトリガーを離すと、スクロールモードに固定します";
+        "A move of a Drag trigger up to this is not a drag: it does not scroll, and its release sends a click",
+            "Drag のトリガーでこの値以下の移動はドラッグとみなさず、スクロールせずに離すとクリックを送ります";
         "Changes the cursor in scroll mode", "スクロールモードのカーソルを変更します";
         "Scrolls horizontally too\nDisable it if you do not use it", "横にもスクロールします\n使わない場合は無効にしてください";
         "Reverses the direction of the scroll", "スクロールの方向を逆にします";
@@ -218,6 +220,7 @@ let private JapaneseMessage =
         
         "Simultaneous press time", "同時押し判定時間";
         "Scroll mode lock time", "スクロールモード固定判定時間";
+        "Drag threshold", "ドラッグ閾値";
         "Vertical scroll threshold", "縦スクロール閾値";
         "Horizontal scroll threshold", "横スクロール閾値";
 
