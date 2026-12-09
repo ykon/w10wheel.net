@@ -170,6 +170,7 @@ let internal initSetFunctions () =
     Windows.setForgetPresses ()
     Windows.setResetRemapState ()
     EventHandler.setInitStateMEH ()
+    EventHandler.setAddDragMove ()
     KEventHandler.setInitStateKEH ()
     KEventHandler.setChangeTrigger ()
 

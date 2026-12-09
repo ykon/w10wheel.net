@@ -57,6 +57,15 @@ let mutable getCursorPos: unit -> WinAPI.POINT option =
         let mutable pt = WinAPI.POINT()
         if WinAPI.GetCursorPos(&pt) then Some(pt) else None
 
+// Whether the cursor can be at a point: on a display (MonitorFromPoint), and in the rectangle it
+// is confined to (GetClipCursor: taken as not confined if it cannot be read)
+let mutable canCursorBeAt: WinAPI.POINT -> bool =
+    fun pt ->
+        let mutable r = WinAPI.RECT()
+        WinAPI.MonitorFromPoint(pt, WinAPI.MONITOR_DEFAULTTONULL) <> IntPtr.Zero
+        && (not (WinAPI.GetClipCursor(&r))
+            || (pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom))
+
 // The window at a point (WindowFromPoint), its top-level window (GetAncestor GA_ROOT), the process
 // of a window (GetWindowThreadProcessId: 0 if none) and the full path of a process (None if it
 // cannot be read)

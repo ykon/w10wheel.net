@@ -1099,15 +1099,50 @@ let sendWheel (movePt: WinAPI.POINT) =
     let wspt = WinAPI.POINT(sx, sy)
     sendWheelIf wspt dx dy
 
+// The move of a drag trigger whose scroll is held, added up (EventHandler.addDragMove: the
+// distances by axis)
+let mutable private addDragMove: int -> int -> unit = fun _ _ -> ()
+
+let setAddDragMove (f: int -> int -> unit) =
+    addDragMove <- f
+
+// The sides (left, top, right, bottom) of the start point to which the cursor cannot move (the
+// edge of the screen, or of the rectangle it is confined to), found once a scroll (None: not yet,
+// see initScroll)
+let mutable private blockedSides: (bool * bool * bool * bool) option = None
+
+let private getBlockedSides () =
+    match blockedSides with
+    | Some(sides) -> sides
+    | None ->
+        let sx, sy = scrollStartPoint
+        let blocked dx dy = not (Host.canCursorBeAt (WinAPI.POINT(sx + dx, sy + dy)))
+        let sides = blocked -1 0, blocked 0 -1, blocked 1 0, blocked 0 1
+        blockedSides <- Some(sides)
+        sides
+
+// While the scroll of a drag trigger is held, the hook sees a move toward an edge the cursor is at
+// as no move (its point stays at the start point): the part of a move toward it (x and y as
+// RawInput gives them, before the swap) is added up, in its units (counts, not pixels).
+let private addEdgeMove (x: int) (y: int) =
+    let left, top, right, bottom = getBlockedSides()
+    let ex = if (x < 0 && left) || (x > 0 && right) then abs x else 0
+    let ey = if (y < 0 && top) || (y > 0 && bottom) then abs y else 0
+    if ex <> 0 || ey <> 0 then
+        addDragMove ex ey
+
 let private sendWheelRaw (x: int) (y: int): unit =
     let sx, sy = scrollStartPoint
     // x and y are relative moves. WM_INPUT already queued is still handled after scroll mode
     // has ended (RawInput unregistered). Dropped while the scroll of a drag trigger is held (its
-    // move within dragThreshold, see EventHandler.dragStart).
-    if Ctx.isScrollMode() && not (Ctx.isScrollHeld()) && (x <> 0 || y <> 0) then
-        let dx, dy = swapIf x y
-        let wspt = WinAPI.POINT(sx, sy)
-        sendWheelIf wspt dx dy
+    // move within dragThreshold, see EventHandler.dragStart), the part toward an edge added up.
+    if Ctx.isScrollMode() && (x <> 0 || y <> 0) then
+        if Ctx.isScrollHeld() then
+            addEdgeMove x y
+        else
+            let dx, dy = swapIf x y
+            let wspt = WinAPI.POINT(sx, sy)
+            sendWheelIf wspt dx dy
 
 let setSendWheelRaw (): unit =
     RawInput.setSendWheelRaw sendWheelRaw
@@ -1409,6 +1444,7 @@ let private initHScroll () =
 
 let initScroll () =
     scrollStartPoint <- Ctx.getScrollStartPoint()
+    blockedSides <- None
     initFuncs()
 
     if Ctx.isAccelTable() then

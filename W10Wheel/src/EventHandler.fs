@@ -366,25 +366,35 @@ let mutable private drag: HookInfo -> unit = dragDefault
 // each from the start point: the cursor stays there), and it is a drag once one of them is more
 // than it (e.g. the slight drift of a pointing stick is not). Until then the scroll is held
 // (Ctx.isScrollHeld: nothing scrolled, the moves within it are dropped), so it has not scrolled.
+// A move toward an edge the cursor is at (the hook sees no move) is added up as RawInput gives it
+// (Windows.addEdgeMove).
 let private isDragged () =
     dragged || Ctx.isScrolled()
 
 let mutable private dragMoveX = 0
 let mutable private dragMoveY = 0
 
+// The distances (by axis) of a move of the drag trigger added up: a drag once one is more than
+// dragThreshold. Also from Windows.sendWheelRaw (on the input thread too), while the scroll is held.
+let private addDragMove (dx: int) (dy: int) =
+    dragMoveX <- dragMoveX + dx
+    dragMoveY <- dragMoveY + dy
+    let threshold = Ctx.getDragThreshold()
+    if dragMoveX > threshold || dragMoveY > threshold then
+        Ctx.releaseScrollHeld()
+        if Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
+            WinCursor.changeV()
+
+        drag <- dragDefault
+        dragged <- true
+
+let setAddDragMove () =
+    Windows.setAddDragMove addDragMove
+
 let private dragStart (info: HookInfo) =
     let sx, sy = Ctx.getScrollStartPoint()
     if not (Windows.isInjectedEvent (Move(info))) && (info.pt.x <> sx || info.pt.y <> sy) then
-        dragMoveX <- dragMoveX + abs (info.pt.x - sx)
-        dragMoveY <- dragMoveY + abs (info.pt.y - sy)
-        let threshold = Ctx.getDragThreshold()
-        if dragMoveX > threshold || dragMoveY > threshold then
-            Ctx.releaseScrollHeld()
-            if Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
-                WinCursor.changeV()
-
-            drag <- dragDefault
-            dragged <- true
+        addDragMove (abs (info.pt.x - sx)) (abs (info.pt.y - sy))
 
 let private startScrollDrag (me: MouseEvent): nativeint option =
     debug "start scroll mode (Drag)" me

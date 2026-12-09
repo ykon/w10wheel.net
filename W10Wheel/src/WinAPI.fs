@@ -357,6 +357,15 @@ let WS_EX_APPWINDOW = 0x40000L
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool GetWindowRect(nativeint hWnd, RECT& lpRect)
 
+// The display at a point (physical coordinates), NULL if none (MONITOR_DEFAULTTONULL)
+let MONITOR_DEFAULTTONULL = 0u
+[<DllImport("user32.dll")>]
+extern nativeint MonitorFromPoint(POINT pt, uint32 dwFlags)
+
+// The rectangle the cursor is confined to (ClipCursor): of the screen if it is not
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool GetClipCursor(RECT& lpRect)
+
 // A window's rectangles on the screen (GetWindowInfo): rcClient, its client area (where its
 // children are shown), right and bottom out of it, its left the smaller for a right-to-left window
 // too (ClientToScreen gives the right edge of a mirrored window: WS_EX_LAYOUTRTL)
