@@ -162,6 +162,25 @@ let ``the reason of the changes not stored is of the list changed, not of anothe
         readOnly hScrollPath false
 
 [<Fact>]
+let ``dragThreshold is loaded in 0 - 500, else it is its default 0`` () =
+    loadEmpty ()
+    Assert.Equal(Some "0", Ctx.ForTests.defaultSetting DataID.dragThreshold)
+    let load (lines: string list) =
+        File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
+        Assert.True(Ctx.ForTests.reloadProperties ())
+        Ctx.getDragThreshold ()
+    Assert.Equal(500, load [ "dragThreshold=500" ])
+    Assert.Equal(0, load [ "dragThreshold=501" ])
+    Assert.Equal(7, load [ "dragThreshold=7" ])
+    Assert.Equal(0, load [ "dragThreshold=-1" ])
+    Assert.Equal(7, load [ "dragThreshold=7" ])
+    Assert.Equal(0, load [ "dragThreshold=x" ])
+    // Missing (the properties of 2.16.1 and before)
+    Assert.Equal(7, load [ "dragThreshold=7" ])
+    Assert.Equal(0, load [ "cursorChange=true" ])
+    Ctx.ForTests.setNumber DataID.dragThreshold 0
+
+[<Fact>]
 let ``the defaults are those of a start, not the settings of a test`` () =
     // Reset to defaults sets them back (resetSettings): kept before the tests changed any setting
     loadEmpty ()

@@ -20,6 +20,8 @@
     let switchingThreshold = "switchingThreshold"
     [<Literal>]
     let notchSoundVolume = "notchSoundVolume"
+    [<Literal>]
+    let dragThreshold = "dragThreshold"
         
     // Boolean
     [<Literal>]

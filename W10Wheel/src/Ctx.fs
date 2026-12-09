@@ -432,6 +432,11 @@ type private Scroll() =
     // A wheel event has been sent since scroll mode started (Windows.sendInput): the press of
     // the drag trigger is a drag then, even if the cursor would not have moved
     [<VolatileField>] static let mutable scrolled = false
+    // The move (pixels, each axis) that the press of a drag trigger must pass to be a drag: 0, any
+    // move. Within it, the scroll is held (no wheel event sent, see Windows.sendWheelRaw) until the
+    // move passes it (EventHandler.dragStart), so that its up resends the click as for no move.
+    [<VolatileField>] static let mutable dragThreshold = 0
+    [<VolatileField>] static let mutable held = false
 
     static let setStartPoint (x: int, y: int) =
         sx <- x
@@ -444,6 +449,7 @@ type private Scroll() =
 
         mode <- false
         releasedMode <- false
+        held <- false
 
         WinCursor.restore() |> ignore
 
@@ -464,6 +470,7 @@ type private Scroll() =
 
                 byKeyboard <- false
                 scrolled <- false
+                held <- isDragTrigger() && dragThreshold > 0
                 mode <- true
 
     static member Start (info: KHookInfo) =
@@ -479,6 +486,7 @@ type private Scroll() =
 
                 byKeyboard <- true
                 scrolled <- false
+                held <- false
                 mode <- true
 
     static member Exit () = exit ()
@@ -535,10 +543,21 @@ type private Scroll() =
     static member ReleasedMode
         with get() = releasedMode
         and set b = releasedMode <- b
+    static member DragThreshold
+        with get() = dragThreshold
+        and set n = dragThreshold <- n
+    static member Held
+        with get() = held
+        and set b = held <- b
 
 let isScrollMode () = Scroll.IsMode
 let isScrolled () = Scroll.Scrolled
 let setScrolled () = Scroll.Scrolled <- true
+let getDragThreshold () = Scroll.DragThreshold
+// The scroll of a drag trigger held until its move passes dragThreshold (see Scroll.Start), and
+// let go (EventHandler.dragStart)
+let isScrollHeld () = Scroll.Held
+let releaseScrollHeld () = Scroll.Held <- false
 let startScrollMode (info: HookInfo): unit = Scroll.Start info
 let startScrollModeK (info: KHookInfo) = Scroll.Start info
 
@@ -986,6 +1005,7 @@ let private getNumberOfName (name: string): int =
     | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold
     | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold
     | DataID.notchSoundVolume -> NotchSound.getVolume()
+    | DataID.dragThreshold -> Scroll.DragThreshold
     | e -> raise (ArgumentException(e))
 
 // On the input thread, as setBooleanOfName
@@ -1003,6 +1023,7 @@ let private setNumberOfName (name: string) (n: int): unit =
         | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold <- n
         | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold <- n
         | DataID.notchSoundVolume -> NotchSound.setVolume n
+        | DataID.dragThreshold -> Scroll.DragThreshold <- n
         | e -> raise (ArgumentException(e)))
 
 let private getVhAdjusterMethodOfName name =
@@ -1182,7 +1203,7 @@ let private NumberNames: string[] =
       DataID.verticalThreshold; DataID.horizontalThreshold;
       DataID.wheelDelta; DataID.vWheelMove; DataID.hWheelMove;
       DataID.firstMinThreshold; DataID.switchingThreshold;
-      DataID.notchSoundVolume|]
+      DataID.notchSoundVolume; DataID.dragThreshold|]
 
 let private BooleanNames: string[] =
     [|DataID.realWheelMode; DataID.cursorChange;
@@ -1514,6 +1535,7 @@ let private applyProperties () =
     setNum DataID.switchingThreshold 10 500
 
     setNum DataID.notchSoundVolume 1 100
+    setNum DataID.dragThreshold 0 500
 
     // The scroll settings are read when scroll mode starts (Windows.initScroll): a scroll in
     // progress (Reload, switching properties) ends once they are set, so that the new ones
@@ -2312,6 +2334,7 @@ let private createSettingsDialog () =
         | DataID.firstMinThreshold -> "First direction threshold"
         | DataID.switchingThreshold -> "Switching threshold"
         | DataID.notchSoundVolume -> "Notch sound volume"
+        | DataID.dragThreshold -> "Drag threshold"
         | _ -> id
     // The ranges of loadProperties
     let addNumberIf (page: SettingsForm.SettingsPage) id low up enabled tip =
@@ -2406,6 +2429,9 @@ let private createSettingsDialog () =
     addTime trigger DataID.scrollLocktime 150 500
         (fun () -> isSingleTrigger() || isDoubleTrigger() || isKeyboardTrigger())
         "A trigger released within this time locks scroll mode"
+    // The drag triggers only (EventHandler.dragStart)
+    addNumberIf trigger DataID.dragThreshold 0 500 isDragTrigger
+        "A move of a Drag trigger up to this is not a drag: it does not scroll, and its release sends a click"
     // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap
     trigger.AddStatus((fun () ->
         if isNoneTrigger() && not (isKeyboardTrigger()) then

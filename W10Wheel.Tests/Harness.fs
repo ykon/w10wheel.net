@@ -37,6 +37,8 @@ let private decisionOf (res: nativeint) =
 // The fake state of the desktop
 let private keysDown = HashSet<int>()
 let mutable private cursor = WinAPI.POINT(500, 400)
+// The system cursors set (Host.setSystemCursor: three for a change of the cursor of scroll mode)
+let mutable cursorChanges = 0
 let private excludedPoints = HashSet<int * int>()
 let mutable rawInputFails = false
 let private sent = ConcurrentQueue<WinAPI.MINPUT>()
@@ -210,7 +212,7 @@ let private installHost () =
             true)
     Host.playNotches <- (fun n -> notchesPlayed.Enqueue n)
     Host.getAsyncKeyState <- (fun vk -> lock keysDown (fun () -> if keysDown.Contains vk then 0x8000s else 0s))
-    Host.setSystemCursor <- (fun _ _ -> ())
+    Host.setSystemCursor <- (fun _ _ -> Interlocked.Increment(&cursorChanges) |> ignore)
     Host.restoreSystemCursors <- (fun () -> true)
     Host.registerRawInputDevices <- (fun rid ->
         // RIDEV_REMOVE (unregister) always succeeds
@@ -417,6 +419,7 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setBoolean DataID.notchSound false
     NotchSound.setKind NotchSound.Ratchet
     Ctx.ForTests.setNumber DataID.notchSoundVolume 50
+    Ctx.ForTests.setNumber DataID.dragThreshold 0
     Ctx.ForTests.setTrigger trigger
     Ctx.ForTests.setTargetVKCode targetVK
     // Nothing kept of the trigger before (changeTrigger), nor of the presses

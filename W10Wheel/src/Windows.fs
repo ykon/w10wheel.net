@@ -1102,8 +1102,9 @@ let sendWheel (movePt: WinAPI.POINT) =
 let private sendWheelRaw (x: int) (y: int): unit =
     let sx, sy = scrollStartPoint
     // x and y are relative moves. WM_INPUT already queued is still handled after scroll mode
-    // has ended (RawInput unregistered).
-    if Ctx.isScrollMode() && (x <> 0 || y <> 0) then
+    // has ended (RawInput unregistered). Dropped while the scroll of a drag trigger is held (its
+    // move within dragThreshold, see EventHandler.dragStart).
+    if Ctx.isScrollMode() && not (Ctx.isScrollHeld()) && (x <> 0 || y <> 0) then
         let dx, dy = swapIf x y
         let wspt = WinAPI.POINT(sx, sy)
         sendWheelIf wspt dx dy

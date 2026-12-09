@@ -306,6 +306,132 @@ let ``the drag trigger takes a scroll or a real move as dragged`` () =
     notScrolling ()
     Assert.True(isClick (sentInputs 2) Right)
 
+let private wheelsOf (inputs: WinAPI.MINPUT list): int =
+    inputs |> List.filter (fun i -> int i.mi.dwFlags &&& WinAPI.Event.MOUSEEVENTF_WHEEL <> 0) |> List.length
+
+[<Fact>]
+let ``the drag trigger: a move within dragThreshold is not a drag, nothing scrolled`` () =
+    // The moves added up by axis (x: 2 + 3, y: 1) are within it: the scroll is held (the move of
+    // RawInput dropped), the up ends the scroll and the click is resent
+    reset DataID.MiddleDrag DataID.None
+    Ctx.ForTests.setDraggedLock true
+    Ctx.ForTests.setNumber DataID.dragThreshold 5
+    eq Suppress (down Middle 10 10 100)
+    scrolling ()
+    eq Suppress (move 12 10 110)
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (move 13 11 120)
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (up Middle 10 10 200)
+    notScrolling ()
+    let sent = sentInputs 2
+    Assert.Equal(0, wheelsOf sent)
+    Assert.True(isClick sent Middle)
+
+    // A move back and forth adds up too (x: 3 + 3 = 6): past it, a drag, it scrolls from then,
+    // released (draggedLock) with no click
+    eq Suppress (down Middle 10 10 300)
+    eq Suppress (move 13 10 310)
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (move 7 10 320)
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (up Middle 10 10 400)
+    scrolling ()
+    eq Suppress (down Middle 10 10 500)
+    notScrolling ()
+    eq Suppress (up Middle 10 10 550)
+    let sent = takeSent Int32.MaxValue 200
+    Assert.True(wheelsOf sent > 0)
+    Assert.Equal<(Button * bool) list>([], sent |> List.choose buttonOfInput)
+
+// A press of the drag trigger at (x, y) with the moves of the hook (points) and of RawInput (x, y)
+// (draggedLock on): whether it was a drag (released, ended by the next down with no click) or a
+// click (the scroll ended, the click resent)
+let private isDragOf (x: int) (y: int) (hook: (int * int) list) (raw: (int * int) list) (time: int) =
+    eq Suppress (down Right x y time)
+    for (hx, hy) in hook do eq Suppress (move hx hy (time + 10))
+    for (rx, ry) in raw do Windows.ForTests.sendWheelRaw rx ry
+    eq Suppress (up Right x y (time + 100))
+    let dragged = isScrolling ()
+    if dragged then
+        eq Suppress (down Right x y (time + 200))
+        eq Suppress (up Right x y (time + 250))
+        Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
+    else
+        Assert.True(isClick (sentInputs 2) Right)
+    notScrolling ()
+    dragged
+
+[<Fact>]
+let ``dragThreshold: a move toward the edge the cursor is at is not added up, a click`` () =
+    reset DataID.RightDrag DataID.None
+    Ctx.ForTests.setDraggedLock true
+    Ctx.ForTests.setNumber DataID.dragThreshold 5
+    // At the top edge: a move up (the hook's point stays there, RawInput's dropped) is a click
+    Assert.False(isDragOf 500 0 [ (500, 0) ] [ (0, -30) ] 1000)
+    // Along it or away from it, a drag
+    Assert.True(isDragOf 500 0 [ (506, 0) ] [] 2000)
+    Assert.True(isDragOf 500 0 [ (500, 6) ] [] 3000)
+    // 3 px below it: a move up stopped at it is 3 px (twice: 6, a drag)
+    Assert.False(isDragOf 500 3 [ (500, 0) ] [] 4000)
+    Assert.True(isDragOf 500 3 [ (500, 0); (500, 0) ] [] 5000)
+
+[<Fact>]
+let ``dragThreshold holds only the drag triggers' scroll`` () =
+    // The single trigger scrolls at once, its moves seen by the hook or not
+    reset DataID.Middle DataID.None
+    Ctx.ForTests.setNumber DataID.dragThreshold 5
+    eq Suppress (down Middle 10 10 100)
+    scrolling ()
+    Windows.ForTests.sendWheelRaw 0 30
+    eq Suppress (up Middle 10 10 1000)
+    notScrolling ()
+    Assert.True(wheelsOf (takeSent Int32.MaxValue 200) > 0)
+
+[<Fact>]
+let ``a click of the drag trigger leaves nothing to the keyboard trigger's scroll`` () =
+    // Clicked (no move, and a move within dragThreshold), then the keyboard trigger's scroll: its
+    // moves are not taken as the drag of the click (the cursor is not changed again)
+    for threshold, (x, y) in [ (0, (10, 10)); (5, (12, 10)) ] do
+        reset DataID.RightDrag DataID.VK_LMENU
+        Ctx.ForTests.setBoolean DataID.cursorChange true
+        Ctx.ForTests.setNumber DataID.dragThreshold threshold
+        eq Suppress (down Right 10 10 100)
+        eq Suppress (move x y 110)
+        eq Suppress (up Right 10 10 200)
+        Assert.True(isClick (sentInputs 2) Right)
+        eq Suppress (keyDown VK_LMENU 300)
+        scrolling ()
+        let changes = cursorChanges
+        eq Suppress (move 14 10 310)
+        eq Suppress (move 40 40 320)
+        Assert.Equal(changes, cursorChanges)
+        eq Suppress (keyUp VK_LMENU 1000)
+        notScrolling ()
+
+[<Fact>]
+let ``a drag that only scrolled changes the cursor at its first move, also once released`` () =
+    // dragThreshold 0, at the top edge: a move up scrolls with no move of the hook, released
+    // (draggedLock), then a move down changes the cursor (once)
+    reset DataID.RightDrag DataID.None
+    Ctx.ForTests.setDraggedLock true
+    Ctx.ForTests.setBoolean DataID.cursorChange true
+    Ctx.ForTests.setBoolean DataID.vhAdjusterMode false
+    eq Suppress (down Right 500 0 100)
+    eq Suppress (move 500 0 110)
+    Windows.ForTests.sendWheelRaw 0 -30
+    eq Suppress (up Right 500 0 200)
+    scrolling ()
+    let changes = cursorChanges
+    eq Suppress (move 500 5 300)
+    Assert.Equal(changes + 3, cursorChanges)
+    eq Suppress (move 500 9 310)
+    Assert.Equal(changes + 3, cursorChanges)
+    eq Suppress (down Right 500 0 400)
+    notScrolling ()
+    eq Suppress (up Right 500 0 450)
+    Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
+
 [<Fact>]
 let ``the Left trigger passes the right button alone`` () =
     reset DataID.Left DataID.None

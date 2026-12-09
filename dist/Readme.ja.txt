@@ -359,7 +359,8 @@ URL:
                 マウス: マウスのトリガーを変更 (設定項目を参照)
                         チェックを外すとマウスのトリガーなし (NoneTrigger)
                 キーボード: キーボードトリガー
-                同時押し判定時間 (pollTimeout)、スクロールモード固定判定時間 (scrollLocktime):
+                同時押し判定時間 (pollTimeout)、スクロールモード固定判定時間 (scrollLocktime)、
+                ドラッグ閾値 (dragThreshold):
                         数値をセット (設定項目を参照)
         「スクロール」ページ:
                 カーソル変更: スクロールモードのカーソル変更
@@ -447,6 +448,11 @@ URL:
 
         draggedLock: bool (default: false) # *DragTrigger
                 *DragTriggerでドラッグ後、スクロールモードに固定します。
+        dragThreshold: 0-500 (default: 0) # *DragTrigger
+                *DragTriggerのドラッグの閾値 (ピクセル、縦横それぞれの移動の合計)
+                この値以下の移動ではスクロールせず、離すとクリックを送ります。
+                トラックポイントなどのわずかなドリフトでクリックが送られない場合に設定します。
+                0 の場合は少しでも動かすとドラッグになります。
 
         vhAdjusterMethod: string (default: Switching) # VHAdjuster
                 Fixed: 初回の移動量が多い方向に固定
