@@ -433,8 +433,8 @@ let ``dragThreshold: a move toward the edge the cursor is at is a drag too`` () 
     notScrolling ()
     Assert.True(isClick (sentInputs 2) Right)
 
-    // The right edge of a display (the rectangle of the cursor): a move right
-    screen <- (0, 0, 800, 600)
+    // The right edge of the rectangle the cursor is confined to (ClipCursor): a move right
+    cursorClip <- Some(0, 0, 800, 600)
     eq Suppress (down Right 799 300 3000)
     Windows.ForTests.sendWheelRaw 6 0
     eq Suppress (up Right 799 300 3100)
@@ -455,6 +455,43 @@ let ``dragThreshold: a move toward the edge the cursor is at is a drag too`` () 
     let sent = takeSent Int32.MaxValue 200
     Assert.True(wheelsOf sent > 0)
     Assert.Equal<(Button * bool) list>([], sent |> List.choose buttonOfInput)
+
+[<Fact>]
+let ``dragThreshold: the edge near is found through the displays`` () =
+    // Two displays side by side, the right one taller (the clip rectangle not read). A move is a
+    // drag (released, draggedLock) or a click (the scroll ended)
+    let isDrag (x: int) (y: int) (rawX: int) (rawY: int) (time: int) =
+        eq Suppress (down Right x y time)
+        Windows.ForTests.sendWheelRaw rawX rawY
+        eq Suppress (up Right x y (time + 100))
+        let dragged = isScrolling ()
+        if dragged then
+            eq Suppress (down Right x y (time + 200))
+            eq Suppress (up Right x y (time + 250))
+            Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
+        else
+            Assert.True(isClick (sentInputs 2) Right)
+        notScrolling ()
+        dragged
+
+    reset DataID.RightDrag DataID.None
+    Ctx.ForTests.setDraggedLock true
+    Ctx.ForTests.setNumber DataID.dragThreshold 5
+    displays <- [ (0, 0, 1920, 1080); (1920, 0, 3840, 1200) ]
+    cursorClip <- None
+
+    // 3 px from the right edge of the left one: the right one goes on, not near
+    Assert.False(isDrag 1916 500 30 0 1000)
+    // In the right one below the left one, 5 px from it: near on the left
+    Assert.True(isDrag 1925 1150 -6 0 2000)
+    // 6 px from it: not near
+    Assert.False(isDrag 1926 1150 -30 0 3000)
+    // Near the bottom of the left one (nothing below it), not near on its right (the right one)
+    Assert.True(isDrag 1916 1077 0 6 4000)
+    Assert.False(isDrag 1916 1077 30 0 5000)
+    // The clip rectangle cuts the displays: 2 px from its right edge in the left one
+    cursorClip <- Some(0, 0, 1918, 1080)
+    Assert.True(isDrag 1916 500 6 0 6000)
 
 [<Fact>]
 let ``dragThreshold holds only the drag triggers' scroll`` () =

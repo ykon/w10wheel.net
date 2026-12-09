@@ -57,19 +57,24 @@ let mutable getCursorPos: unit -> WinAPI.POINT option =
         let mutable pt = WinAPI.POINT()
         if WinAPI.GetCursorPos(&pt) then Some(pt) else None
 
-// How far (pixels) the cursor can move from a point in a direction (dx, dy: one of -1, 0, 1), no
-// further than max: the points it can be at are on a display (MonitorFromPoint) and in the
-// rectangle it is confined to (GetClipCursor: taken as not confined if it cannot be read)
-let mutable cursorRoom: WinAPI.POINT -> int -> int -> int -> int =
-    fun pt dx dy max ->
+// The rectangle (left, top, right, bottom: right and bottom out of it) of the display at a point
+// (MonitorFromPoint, GetMonitorInfo), None if there is none (or it cannot be read)
+let mutable monitorRectAt: WinAPI.POINT -> (int * int * int * int) option =
+    fun pt ->
+        let hMon = WinAPI.MonitorFromPoint(pt, WinAPI.MONITOR_DEFAULTTONULL)
+        let mutable mi = WinAPI.MONITORINFO()
+        mi.cbSize <- uint32 (Marshal.SizeOf(typeof<WinAPI.MONITORINFO>))
+        if hMon <> IntPtr.Zero && WinAPI.GetMonitorInfo(hMon, &mi) then
+            let r = mi.rcMonitor
+            Some(r.left, r.top, r.right, r.bottom)
+        else None
+
+// The same of the rectangle the cursor is confined to (GetClipCursor: of the screen if it is not),
+// None if it cannot be read
+let mutable cursorClipRect: unit -> (int * int * int * int) option =
+    fun () ->
         let mutable r = WinAPI.RECT()
-        let clipped = WinAPI.GetClipCursor(&r)
-        let canBeAt (x: int) (y: int) =
-            WinAPI.MonitorFromPoint(WinAPI.POINT(x, y), WinAPI.MONITOR_DEFAULTTONULL) <> IntPtr.Zero
-            && (not clipped || (x >= r.left && x < r.right && y >= r.top && y < r.bottom))
-        let rec loop k =
-            if k > max || not (canBeAt (pt.x + k * dx) (pt.y + k * dy)) then k - 1 else loop (k + 1)
-        loop 1
+        if WinAPI.GetClipCursor(&r) then Some(r.left, r.top, r.right, r.bottom) else None
 
 // The window at a point (WindowFromPoint), its top-level window (GetAncestor GA_ROOT), the process
 // of a window (GetWindowThreadProcessId: 0 if none) and the full path of a process (None if it

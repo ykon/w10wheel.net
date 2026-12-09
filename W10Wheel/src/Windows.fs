@@ -1116,13 +1116,41 @@ let mutable private nearSides: (bool * bool * bool * bool) option = None
 // there would hardly pass dragThreshold (at the edge, never). The parts of the moves toward it are
 // added up as RawInput gives them instead (addEdgeMove, in its units: counts, not pixels), not as
 // the hook does (EventHandler.dragStart).
+// How far (pixels, no further than limit) the cursor can move from (x, y) in a direction (dx, dy:
+// one of -1, 0, 1): through the displays (as a rectangle has all the points between two of its
+// points, a display at a time, not a pixel), in the rectangle it is confined to
+let private cursorRoom (x: int) (y: int) (dx: int) (dy: int) (limit: int) =
+    let clip = Host.cursorClipRect()
+    let rec loop x y room =
+        if room >= limit then limit
+        else
+            let nx, ny = x + dx, y + dy
+            let inClip = clip |> Option.forall (fun (l, t, r, b) -> nx >= l && nx < r && ny >= t && ny < b)
+            match (if inClip then Host.monitorRectAt (WinAPI.POINT(nx, ny)) else None) with
+            | None -> room
+            | Some(l, t, r, b) ->
+                // The part of the display in the rectangle of the cursor
+                let l, t, r, b =
+                    match clip with
+                    | Some(cl, ct, cr, cb) -> max l cl, max t ct, min r cr, min b cb
+                    | None -> l, t, r, b
+                // The pixels on it after (nx, ny)
+                let steps =
+                    if dx > 0 then r - 1 - nx
+                    elif dx < 0 then nx - l
+                    elif dy > 0 then b - 1 - ny
+                    else ny - t
+                let steps = max 0 steps
+                loop (nx + steps * dx) (ny + steps * dy) (room + 1 + steps)
+    min limit (loop x y 0)
+
 let getNearSides () =
     match nearSides with
     | Some(sides) -> sides
     | None ->
         let sx, sy = scrollStartPoint
         let threshold = Ctx.getDragThreshold()
-        let near dx dy = Host.cursorRoom (WinAPI.POINT(sx, sy)) dx dy (threshold + 1) <= threshold
+        let near dx dy = cursorRoom sx sy dx dy (threshold + 1) <= threshold
         let sides = near -1 0, near 0 -1, near 1 0, near 0 1
         nearSides <- Some(sides)
         sides

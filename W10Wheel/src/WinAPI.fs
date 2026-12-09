@@ -362,6 +362,17 @@ let MONITOR_DEFAULTTONULL = 0u
 [<DllImport("user32.dll")>]
 extern nativeint MonitorFromPoint(POINT pt, uint32 dwFlags)
 
+// A display's rectangle (rcMonitor: right and bottom out of it), its work area and flags
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type MONITORINFO =
+    val mutable cbSize: uint32
+    val mutable rcMonitor: RECT
+    val mutable rcWork: RECT
+    val mutable dwFlags: uint32
+
+[<DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool GetMonitorInfo(nativeint hMonitor, MONITORINFO& lpmi)
+
 // The rectangle the cursor is confined to (ClipCursor): of the screen if it is not
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool GetClipCursor(RECT& lpRect)

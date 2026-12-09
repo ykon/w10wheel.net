@@ -37,9 +37,10 @@ let private decisionOf (res: nativeint) =
 // The fake state of the desktop
 let private keysDown = HashSet<int>()
 let mutable private cursor = WinAPI.POINT(500, 400)
-// Where the cursor can be (left, top, right, bottom: right and bottom out of it), as the displays
-// and the rectangle of ClipCursor make it (Host.cursorRoom)
-let mutable screen = (0, 0, 1920, 1080)
+// Where the cursor can be: the rectangles (left, top, right, bottom: right and bottom out of them)
+// of the displays (Host.monitorRectAt), and of ClipCursor (Host.cursorClipRect: None, not read)
+let mutable displays = [ (0, 0, 1920, 1080) ]
+let mutable cursorClip: (int * int * int * int) option = Some(0, 0, 1920, 1080)
 // The system cursors set (Host.setSystemCursor: three for a change of the cursor of scroll mode)
 let mutable cursorChanges = 0
 let private excludedPoints = HashSet<int * int>()
@@ -225,12 +226,9 @@ let private installHost () =
         PASSED)
     Host.callNextKeyboardHook <- (fun _ _ _ _ -> PASSED)
     Host.getCursorPos <- (fun () -> Some(cursor))
-    Host.cursorRoom <- (fun pt dx dy max ->
-        let l, t, r, b = screen
-        let rec loop k =
-            let x, y = pt.x + k * dx, pt.y + k * dy
-            if k > max || not (x >= l && x < r && y >= t && y < b) then k - 1 else loop (k + 1)
-        loop 1)
+    Host.monitorRectAt <- (fun pt ->
+        displays |> List.tryFind (fun (l, t, r, b) -> pt.x >= l && pt.x < r && pt.y >= t && pt.y < b))
+    Host.cursorClipRect <- (fun () -> cursorClip)
     Host.windowFromPoint <- (fun pt ->
         let found =
             match pointWindows.TryGetValue((pt.x, pt.y)) with
@@ -409,7 +407,8 @@ let reset (trigger: string) (targetVK: string) =
     appIdLookups <- 0
     pathLookups <- 0
     cursor <- WinAPI.POINT(500, 400)
-    screen <- (0, 0, 1920, 1080)
+    displays <- [ (0, 0, 1920, 1080) ]
+    cursorClip <- Some(0, 0, 1920, 1080)
     rawInputFails <- false
     Ctx.setExcludedPrograms [||]
     Ctx.setHScrollPrograms [||]
