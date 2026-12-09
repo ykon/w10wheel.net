@@ -345,6 +345,57 @@ let ``the drag trigger: a move within dragThreshold is not a drag, nothing scrol
     Assert.Equal<(Button * bool) list>([], sent |> List.choose buttonOfInput)
 
 [<Fact>]
+let ``dragThreshold: toward an edge within it, the moves are RawInput's, not the hook's`` () =
+    // 3 px below the top edge (threshold 5): the hook's moves up (stopped at the edge) are not
+    // added up, the click is resent
+    reset DataID.RightDrag DataID.None
+    Ctx.ForTests.setDraggedLock true
+    Ctx.ForTests.setNumber DataID.dragThreshold 5
+    eq Suppress (down Right 500 3 100)
+    eq Suppress (move 500 0 110)
+    eq Suppress (move 500 0 120)
+    eq Suppress (move 500 0 130)
+    eq Suppress (up Right 500 3 200)
+    notScrolling ()
+    Assert.True(isClick (sentInputs 2) Right)
+
+    // RawInput's up (y: 4 + 4) is: past it, a drag, released (draggedLock) with no click
+    eq Suppress (down Right 500 3 1000)
+    Windows.ForTests.sendWheelRaw 0 -4
+    Windows.ForTests.sendWheelRaw 0 -4
+    eq Suppress (up Right 500 3 1100)
+    scrolling ()
+    eq Suppress (down Right 500 3 1200)
+    notScrolling ()
+    eq Suppress (up Right 500 3 1250)
+    Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
+
+    // The hook's moves away from it are (y: 6)
+    eq Suppress (down Right 500 3 2000)
+    eq Suppress (move 500 9 2010)
+    eq Suppress (up Right 500 3 2100)
+    scrolling ()
+    eq Suppress (down Right 500 3 2200)
+    notScrolling ()
+    eq Suppress (up Right 500 3 2250)
+    Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
+
+    // 6 px below it (further than the threshold): the hook's are, RawInput's are not
+    eq Suppress (down Right 500 6 3000)
+    Windows.ForTests.sendWheelRaw 0 -30
+    eq Suppress (up Right 500 6 3100)
+    notScrolling ()
+    Assert.True(isClick (sentInputs 2) Right)
+    eq Suppress (down Right 500 6 4000)
+    eq Suppress (move 500 0 4010)
+    eq Suppress (up Right 500 6 4100)
+    scrolling ()
+    eq Suppress (down Right 500 6 4200)
+    notScrolling ()
+    eq Suppress (up Right 500 6 4250)
+    Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
+
+[<Fact>]
 let ``dragThreshold: a move toward the edge the cursor is at is a drag too`` () =
     // At the top edge, a move up is not seen by the hook (its point stays): RawInput's (y: 4 + 4)
     // added up, past it, a drag, it scrolls from then, released (draggedLock) with no click

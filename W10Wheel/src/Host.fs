@@ -57,14 +57,19 @@ let mutable getCursorPos: unit -> WinAPI.POINT option =
         let mutable pt = WinAPI.POINT()
         if WinAPI.GetCursorPos(&pt) then Some(pt) else None
 
-// Whether the cursor can be at a point: on a display (MonitorFromPoint), and in the rectangle it
-// is confined to (GetClipCursor: taken as not confined if it cannot be read)
-let mutable canCursorBeAt: WinAPI.POINT -> bool =
-    fun pt ->
+// How far (pixels) the cursor can move from a point in a direction (dx, dy: one of -1, 0, 1), no
+// further than max: the points it can be at are on a display (MonitorFromPoint) and in the
+// rectangle it is confined to (GetClipCursor: taken as not confined if it cannot be read)
+let mutable cursorRoom: WinAPI.POINT -> int -> int -> int -> int =
+    fun pt dx dy max ->
         let mutable r = WinAPI.RECT()
-        WinAPI.MonitorFromPoint(pt, WinAPI.MONITOR_DEFAULTTONULL) <> IntPtr.Zero
-        && (not (WinAPI.GetClipCursor(&r))
-            || (pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom))
+        let clipped = WinAPI.GetClipCursor(&r)
+        let canBeAt (x: int) (y: int) =
+            WinAPI.MonitorFromPoint(WinAPI.POINT(x, y), WinAPI.MONITOR_DEFAULTTONULL) <> IntPtr.Zero
+            && (not clipped || (x >= r.left && x < r.right && y >= r.top && y < r.bottom))
+        let rec loop k =
+            if k > max || not (canBeAt (pt.x + k * dx) (pt.y + k * dy)) then k - 1 else loop (k + 1)
+        loop 1
 
 // The window at a point (WindowFromPoint), its top-level window (GetAncestor GA_ROOT), the process
 // of a window (GetWindowThreadProcessId: 0 if none) and the full path of a process (None if it

@@ -1106,26 +1106,30 @@ let mutable private addDragMove: int -> int -> unit = fun _ _ -> ()
 let setAddDragMove (f: int -> int -> unit) =
     addDragMove <- f
 
-// The sides (left, top, right, bottom) of the start point to which the cursor cannot move (the
-// edge of the screen, or of the rectangle it is confined to), found once a scroll (None: not yet,
-// see initScroll)
-let mutable private blockedSides: (bool * bool * bool * bool) option = None
+// The sides (left, top, right, bottom) of the start point whose edge (of the screen, or of the
+// rectangle the cursor is confined to) is no further than dragThreshold: found once a scroll whose
+// drag is held (None: not yet, see initScroll)
+let mutable private nearSides: (bool * bool * bool * bool) option = None
 
-let private getBlockedSides () =
-    match blockedSides with
+// While the scroll of a drag trigger is held, the hook sees a move toward such an edge as no more
+// than the pixels to it (its point stops there, and the cursor stays at the start point): a drag
+// there would hardly pass dragThreshold (at the edge, never). The parts of the moves toward it are
+// added up as RawInput gives them instead (addEdgeMove, in its units: counts, not pixels), not as
+// the hook does (EventHandler.dragStart).
+let getNearSides () =
+    match nearSides with
     | Some(sides) -> sides
     | None ->
         let sx, sy = scrollStartPoint
-        let blocked dx dy = not (Host.canCursorBeAt (WinAPI.POINT(sx + dx, sy + dy)))
-        let sides = blocked -1 0, blocked 0 -1, blocked 1 0, blocked 0 1
-        blockedSides <- Some(sides)
+        let threshold = Ctx.getDragThreshold()
+        let near dx dy = Host.cursorRoom (WinAPI.POINT(sx, sy)) dx dy (threshold + 1) <= threshold
+        let sides = near -1 0, near 0 -1, near 1 0, near 0 1
+        nearSides <- Some(sides)
         sides
 
-// While the scroll of a drag trigger is held, the hook sees a move toward an edge the cursor is at
-// as no move (its point stays at the start point): the part of a move toward it (x and y as
-// RawInput gives them, before the swap) is added up, in its units (counts, not pixels).
+// x and y as RawInput gives them, before the swap
 let private addEdgeMove (x: int) (y: int) =
-    let left, top, right, bottom = getBlockedSides()
+    let left, top, right, bottom = getNearSides()
     let ex = if (x < 0 && left) || (x > 0 && right) then abs x else 0
     let ey = if (y < 0 && top) || (y > 0 && bottom) then abs y else 0
     if ex <> 0 || ey <> 0 then
@@ -1447,7 +1451,7 @@ let private initHScroll () =
 
 let initScroll () =
     scrollStartPoint <- Ctx.getScrollStartPoint()
-    blockedSides <- None
+    nearSides <- None
     initFuncs()
 
     if Ctx.isAccelTable() then

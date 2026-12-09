@@ -376,8 +376,8 @@ let private checkTriggerScrollStart (me: MouseEvent): nativeint option =
 // each from the start point: the cursor stays there), and it is a drag once one of them is more
 // than it (e.g. the slight drift of a pointing stick is not). Until then the scroll is held
 // (Ctx.isScrollHeld: nothing scrolled, the moves within it are dropped), so it has not scrolled.
-// A move toward an edge the cursor is at (the hook sees no move) is added up as RawInput gives it
-// (Windows.addEdgeMove).
+// A move toward an edge within it (the hook sees no more than the pixels to the edge) is added up
+// as RawInput gives it (Windows.getNearSides, Windows.addEdgeMove), not as the hook does.
 let private isDragged () =
     dragged || Ctx.isScrolled()
 
@@ -401,7 +401,13 @@ let setAddDragMove () =
 let private dragStart (info: HookInfo) =
     let sx, sy = Ctx.getScrollStartPoint()
     if not (Windows.isInjectedEvent (Move(info))) && (info.pt.x <> sx || info.pt.y <> sy) then
-        addDragMove (abs (info.pt.x - sx)) (abs (info.pt.y - sy))
+        let dx, dy = info.pt.x - sx, info.pt.y - sy
+        // Held (dragThreshold more than 0): not toward a side near the edge
+        let left, top, right, bottom =
+            if Ctx.isScrollHeld() then Windows.getNearSides() else (false, false, false, false)
+        let mx = if (dx < 0 && left) || (dx > 0 && right) then 0 else abs dx
+        let my = if (dy < 0 && top) || (dy > 0 && bottom) then 0 else abs dy
+        addDragMove mx my
 
 let private startScrollDrag (me: MouseEvent): nativeint option =
     debug "start scroll mode (Drag)" me

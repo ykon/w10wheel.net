@@ -38,7 +38,7 @@ let private decisionOf (res: nativeint) =
 let private keysDown = HashSet<int>()
 let mutable private cursor = WinAPI.POINT(500, 400)
 // Where the cursor can be (left, top, right, bottom: right and bottom out of it), as the displays
-// and the rectangle of ClipCursor make it (Host.canCursorBeAt)
+// and the rectangle of ClipCursor make it (Host.cursorRoom)
 let mutable screen = (0, 0, 1920, 1080)
 // The system cursors set (Host.setSystemCursor: three for a change of the cursor of scroll mode)
 let mutable cursorChanges = 0
@@ -225,9 +225,12 @@ let private installHost () =
         PASSED)
     Host.callNextKeyboardHook <- (fun _ _ _ _ -> PASSED)
     Host.getCursorPos <- (fun () -> Some(cursor))
-    Host.canCursorBeAt <- (fun pt ->
+    Host.cursorRoom <- (fun pt dx dy max ->
         let l, t, r, b = screen
-        pt.x >= l && pt.x < r && pt.y >= t && pt.y < b)
+        let rec loop k =
+            let x, y = pt.x + k * dx, pt.y + k * dy
+            if k > max || not (x >= l && x < r && y >= t && y < b) then k - 1 else loop (k + 1)
+        loop 1)
     Host.windowFromPoint <- (fun pt ->
         let found =
             match pointWindows.TryGetValue((pt.x, pt.y)) with
