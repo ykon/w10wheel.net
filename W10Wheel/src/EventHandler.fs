@@ -376,8 +376,8 @@ let private checkTriggerScrollStart (me: MouseEvent): nativeint option =
 // each from the start point: the cursor stays there), and it is a drag once one of them is more
 // than it (e.g. the slight drift of a pointing stick is not). Until then the scroll is held
 // (Ctx.isScrollHeld: nothing scrolled, the moves within it are dropped), so it has not scrolled.
-// Not if it is pressed within dragThreshold of an edge (Windows.isNearEdge): there it is a drag
-// as with 0.
+// A move toward an edge the cursor is at is not seen by the hook (its point stops there): not
+// added up, it is a click (a press at an edge is meant to click, e.g. the taskbar).
 let private isDragged () =
     dragged || Ctx.isScrolled()
 
@@ -388,8 +388,7 @@ let private dragStart (info: HookInfo) =
     if not (Windows.isInjectedEvent (Move(info))) && (info.pt.x <> sx || info.pt.y <> sy) then
         dragMoveX <- dragMoveX + abs (info.pt.x - sx)
         dragMoveY <- dragMoveY + abs (info.pt.y - sy)
-        // Not held (dragThreshold 0, or pressed near an edge): any move
-        let threshold = if Ctx.isScrollHeld() then Ctx.getDragThreshold() else 0
+        let threshold = Ctx.getDragThreshold()
         if dragMoveX > threshold || dragMoveY > threshold then
             Ctx.releaseScrollHeld()
             if Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
@@ -403,10 +402,6 @@ let private startScrollDrag (me: MouseEvent): nativeint option =
     Ctx.startScrollMode me.Info
     passNotStartedScroll me |> Option.orElseWith (fun () ->
         triggerStarted <- me
-
-        // Near an edge: not held (as dragThreshold 0)
-        if Ctx.isScrollHeld() && Windows.isNearEdge() then
-            Ctx.releaseScrollHeld()
 
         resetDrag ()
         drag <- dragStart

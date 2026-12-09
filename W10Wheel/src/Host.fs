@@ -57,25 +57,6 @@ let mutable getCursorPos: unit -> WinAPI.POINT option =
         let mutable pt = WinAPI.POINT()
         if WinAPI.GetCursorPos(&pt) then Some(pt) else None
 
-// The rectangle (left, top, right, bottom: right and bottom out of it) of the display at a point
-// (MonitorFromPoint, GetMonitorInfo), None if there is none (or it cannot be read)
-let mutable monitorRectAt: WinAPI.POINT -> (int * int * int * int) option =
-    fun pt ->
-        let hMon = WinAPI.MonitorFromPoint(pt, WinAPI.MONITOR_DEFAULTTONULL)
-        let mutable mi = WinAPI.MONITORINFO()
-        mi.cbSize <- uint32 (Marshal.SizeOf(typeof<WinAPI.MONITORINFO>))
-        if hMon <> IntPtr.Zero && WinAPI.GetMonitorInfo(hMon, &mi) then
-            let r = mi.rcMonitor
-            Some(r.left, r.top, r.right, r.bottom)
-        else None
-
-// The same of the rectangle the cursor is confined to (GetClipCursor: of the screen if it is not),
-// None if it cannot be read
-let mutable cursorClipRect: unit -> (int * int * int * int) option =
-    fun () ->
-        let mutable r = WinAPI.RECT()
-        if WinAPI.GetClipCursor(&r) then Some(r.left, r.top, r.right, r.bottom) else None
-
 // The window at a point (WindowFromPoint), its top-level window (GetAncestor GA_ROOT), the process
 // of a window (GetWindowThreadProcessId: 0 if none) and the full path of a process (None if it
 // cannot be read)

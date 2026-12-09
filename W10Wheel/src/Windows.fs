@@ -1099,45 +1099,6 @@ let sendWheel (movePt: WinAPI.POINT) =
     let wspt = WinAPI.POINT(sx, sy)
     sendWheelIf wspt dx dy
 
-// How far (pixels, no further than limit) the cursor can move from (x, y) in a direction (dx, dy:
-// one of -1, 0, 1): through the displays (as a rectangle has all the points between two of its
-// points, a display at a time, not a pixel), in the rectangle it is confined to
-let private cursorRoom (x: int) (y: int) (dx: int) (dy: int) (limit: int) =
-    let clip = Host.cursorClipRect()
-    let rec loop x y room =
-        if room >= limit then limit
-        else
-            let nx, ny = x + dx, y + dy
-            let inClip = clip |> Option.forall (fun (l, t, r, b) -> nx >= l && nx < r && ny >= t && ny < b)
-            match (if inClip then Host.monitorRectAt (WinAPI.POINT(nx, ny)) else None) with
-            | None -> room
-            | Some(l, t, r, b) ->
-                // The part of the display in the rectangle of the cursor
-                let l, t, r, b =
-                    match clip with
-                    | Some(cl, ct, cr, cb) -> max l cl, max t ct, min r cr, min b cb
-                    | None -> l, t, r, b
-                // The pixels on it after (nx, ny)
-                let steps =
-                    if dx > 0 then r - 1 - nx
-                    elif dx < 0 then nx - l
-                    elif dy > 0 then b - 1 - ny
-                    else ny - t
-                let steps = max 0 steps
-                loop (nx + steps * dx) (ny + steps * dy) (room + 1 + steps)
-    min limit (loop x y 0)
-
-// Whether the start point of scroll mode is within dragThreshold of an edge (of the screen, or of
-// the rectangle the cursor is confined to) on a side: the press of a drag trigger there does not
-// use it (EventHandler.startScrollDrag). The hook sees a move toward an edge as no more than the
-// pixels to it (its point stops there, the cursor staying at the start point): further than
-// dragThreshold, such a move passes it; within it, the moves could not be told (at the edge, none).
-let isNearEdge () =
-    let sx, sy = scrollStartPoint
-    let threshold = Ctx.getDragThreshold()
-    [ (-1, 0); (0, -1); (1, 0); (0, 1) ]
-    |> List.exists (fun (dx, dy) -> cursorRoom sx sy dx dy (threshold + 1) <= threshold)
-
 let private sendWheelRaw (x: int) (y: int): unit =
     let sx, sy = scrollStartPoint
     // x and y are relative moves. WM_INPUT already queued is still handled after scroll mode
@@ -1469,9 +1430,6 @@ let setInitScroll () =
 module internal ForTests =
     // A move in scroll mode, as RawInput gives it
     let sendWheelRaw (x: int) (y: int) = sendWheelRaw x y
-
-    // How far the cursor can move from (x, y) in a direction, no further than limit
-    let cursorRoom (x: int) (y: int) (dx: int) (dy: int) (limit: int) = cursorRoom x y dx dy limit
 
     // The presses of a button whose up has been queued and not come back to the hook yet
     // (releasesQueued). An up the sender drops (its down not sent) stays there.
