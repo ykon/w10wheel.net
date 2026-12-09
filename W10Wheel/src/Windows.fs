@@ -1106,16 +1106,19 @@ let mutable private addDragMove: int -> int -> unit = fun _ _ -> ()
 let setAddDragMove (f: int -> int -> unit) =
     addDragMove <- f
 
-// The sides (left, top, right, bottom) of the start point whose edge (of the screen, or of the
-// rectangle the cursor is confined to) is no further than dragThreshold: found once a scroll whose
-// drag is held (None: not yet, see initScroll)
-let mutable private nearSides: (bool * bool * bool * bool) option = None
+// The pixels from the start point to the edge (of the screen, or of the rectangle the cursor is
+// confined to) on each side (left, top, right, bottom), no more than dragThreshold + 1: found once
+// a scroll whose drag is held (None: not yet, see initScroll)
+let mutable private edgeRooms: int[] option = None
 
-// While the scroll of a drag trigger is held, the hook sees a move toward such an edge as no more
-// than the pixels to it (its point stops there, and the cursor stays at the start point): a drag
-// there would hardly pass dragThreshold (at the edge, never). The parts of the moves toward it are
-// added up as RawInput gives them instead (addEdgeMove, in its units: counts, not pixels), not as
-// the hook does (EventHandler.dragStart).
+// While the scroll of a drag trigger is held, the hook sees a move toward an edge as no more than
+// the pixels to it (its point stops there, and the cursor stays at the start point): a drag there
+// would hardly pass dragThreshold (at the edge, never). On a side whose edge a move of the hook has
+// reached (or that the start point is at), the moves toward it are added up as RawInput gives them
+// from then (addEdgeMove, in its units: counts, not pixels), not as the hook does (hookDragMove).
+// Not before: a move within the screen is in pixels (in counts, a smaller one could pass it).
+let private rawSides = Array.create 4 false
+
 // How far (pixels, no further than limit) the cursor can move from (x, y) in a direction (dx, dy:
 // one of -1, 0, 1): through the displays (as a rectangle has all the points between two of its
 // points, a display at a time, not a pixel), in the rectangle it is confined to
@@ -1144,22 +1147,43 @@ let private cursorRoom (x: int) (y: int) (dx: int) (dy: int) (limit: int) =
                 loop (nx + steps * dx) (ny + steps * dy) (room + 1 + steps)
     min limit (loop x y 0)
 
-let getNearSides () =
-    match nearSides with
-    | Some(sides) -> sides
+let private getEdgeRooms () =
+    match edgeRooms with
+    | Some(rooms) -> rooms
     | None ->
         let sx, sy = scrollStartPoint
-        let threshold = Ctx.getDragThreshold()
-        let near dx dy = cursorRoom sx sy dx dy (threshold + 1) <= threshold
-        let sides = near -1 0, near 0 -1, near 1 0, near 0 1
-        nearSides <- Some(sides)
-        sides
+        let limit = Ctx.getDragThreshold() + 1
+        let rooms = [| cursorRoom sx sy -1 0 limit; cursorRoom sx sy 0 -1 limit
+                       cursorRoom sx sy 1 0 limit; cursorRoom sx sy 0 1 limit |]
+        // At the edge: the hook sees no move toward it
+        rooms |> Array.iteri (fun i room -> rawSides.[i] <- (room = 0))
+        edgeRooms <- Some(rooms)
+        rooms
+
+// The side (index of rawSides) of a part of a move
+let private sideOf (d: int) (neg: int) (pos: int) = if d < 0 then neg else pos
+
+// The pixels (by axis) of a move the hook sees (dx, dy from the start point) added up while held
+// (EventHandler.dragStart): none toward a side whose edge has been reached, whose moves are
+// RawInput's. One that reaches the edge is, and makes its side RawInput's.
+let hookDragMove (dx: int) (dy: int): int * int =
+    let rooms = getEdgeRooms()
+    let part (d: int) (neg: int) (pos: int) =
+        if d = 0 then 0
+        else
+            let side = sideOf d neg pos
+            if rawSides.[side] then 0
+            else
+                if abs d >= rooms.[side] then rawSides.[side] <- true
+                abs d
+    part dx 0 2, part dy 1 3
 
 // x and y as RawInput gives them, before the swap
 let private addEdgeMove (x: int) (y: int) =
-    let left, top, right, bottom = getNearSides()
-    let ex = if (x < 0 && left) || (x > 0 && right) then abs x else 0
-    let ey = if (y < 0 && top) || (y > 0 && bottom) then abs y else 0
+    getEdgeRooms() |> ignore
+    let part (d: int) (neg: int) (pos: int) =
+        if d <> 0 && rawSides.[sideOf d neg pos] then abs d else 0
+    let ex, ey = part x 0 2, part y 1 3
     if ex <> 0 || ey <> 0 then
         addDragMove ex ey
 
@@ -1479,7 +1503,8 @@ let private initHScroll () =
 
 let initScroll () =
     scrollStartPoint <- Ctx.getScrollStartPoint()
-    nearSides <- None
+    edgeRooms <- None
+    Array.fill rawSides 0 rawSides.Length false
     initFuncs()
 
     if Ctx.isAccelTable() then
@@ -1501,6 +1526,9 @@ let setInitScroll () =
 module internal ForTests =
     // A move in scroll mode, as RawInput gives it
     let sendWheelRaw (x: int) (y: int) = sendWheelRaw x y
+
+    // How far the cursor can move from (x, y) in a direction, no further than limit
+    let cursorRoom (x: int) (y: int) (dx: int) (dy: int) (limit: int) = cursorRoom x y dx dy limit
 
     // The presses of a button whose up has been queued and not come back to the hook yet
     // (releasesQueued). An up the sender drops (its down not sent) stays there.

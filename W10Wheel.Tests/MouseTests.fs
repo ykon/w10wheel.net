@@ -344,56 +344,41 @@ let ``the drag trigger: a move within dragThreshold is not a drag, nothing scrol
     Assert.True(wheelsOf sent > 0)
     Assert.Equal<(Button * bool) list>([], sent |> List.choose buttonOfInput)
 
+// A press of the drag trigger at (x, y) with the moves of the hook (points) and of RawInput (x, y)
+// (draggedLock on): whether it was a drag (released, ended by the next down with no click) or a
+// click (the scroll ended, the click resent)
+let private isDragOf (x: int) (y: int) (hook: (int * int) list) (raw: (int * int) list) (time: int) =
+    eq Suppress (down Right x y time)
+    for (hx, hy) in hook do eq Suppress (move hx hy (time + 10))
+    for (rx, ry) in raw do Windows.ForTests.sendWheelRaw rx ry
+    eq Suppress (up Right x y (time + 100))
+    let dragged = isScrolling ()
+    if dragged then
+        eq Suppress (down Right x y (time + 200))
+        eq Suppress (up Right x y (time + 250))
+        Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
+    else
+        Assert.True(isClick (sentInputs 2) Right)
+    notScrolling ()
+    dragged
+
 [<Fact>]
-let ``dragThreshold: toward an edge within it, the moves are RawInput's, not the hook's`` () =
-    // 3 px below the top edge (threshold 5): the hook's moves up (stopped at the edge) are not
-    // added up, the click is resent
+let ``dragThreshold: toward an edge a move has reached, the moves are RawInput's`` () =
     reset DataID.RightDrag DataID.None
     Ctx.ForTests.setDraggedLock true
     Ctx.ForTests.setNumber DataID.dragThreshold 5
-    eq Suppress (down Right 500 3 100)
-    eq Suppress (move 500 0 110)
-    eq Suppress (move 500 0 120)
-    eq Suppress (move 500 0 130)
-    eq Suppress (up Right 500 3 200)
-    notScrolling ()
-    Assert.True(isClick (sentInputs 2) Right)
-
-    // RawInput's up (y: 4 + 4) is: past it, a drag, released (draggedLock) with no click
-    eq Suppress (down Right 500 3 1000)
-    Windows.ForTests.sendWheelRaw 0 -4
-    Windows.ForTests.sendWheelRaw 0 -4
-    eq Suppress (up Right 500 3 1100)
-    scrolling ()
-    eq Suppress (down Right 500 3 1200)
-    notScrolling ()
-    eq Suppress (up Right 500 3 1250)
-    Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
-
-    // The hook's moves away from it are (y: 6)
-    eq Suppress (down Right 500 3 2000)
-    eq Suppress (move 500 9 2010)
-    eq Suppress (up Right 500 3 2100)
-    scrolling ()
-    eq Suppress (down Right 500 3 2200)
-    notScrolling ()
-    eq Suppress (up Right 500 3 2250)
-    Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
-
-    // 6 px below it (further than the threshold): the hook's are, RawInput's are not
-    eq Suppress (down Right 500 6 3000)
-    Windows.ForTests.sendWheelRaw 0 -30
-    eq Suppress (up Right 500 6 3100)
-    notScrolling ()
-    Assert.True(isClick (sentInputs 2) Right)
-    eq Suppress (down Right 500 6 4000)
-    eq Suppress (move 500 0 4010)
-    eq Suppress (up Right 500 6 4100)
-    scrolling ()
-    eq Suppress (down Right 500 6 4200)
-    notScrolling ()
-    eq Suppress (up Right 500 6 4250)
-    Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
+    // 3 px below the top edge: the hook's moves up stopped at it are 3 px (once: RawInput's after it)
+    Assert.False(isDragOf 500 3 [ (500, 0); (500, 0); (500, 0) ] [] 1000)
+    // RawInput's up after it (y: 3 + 4)
+    Assert.True(isDragOf 500 3 [ (500, 0) ] [ (0, -4) ] 2000)
+    // Not before it: a move within the screen is in pixels (y: 2, the counts dropped)
+    Assert.False(isDragOf 500 4 [ (500, 2) ] [ (0, -6) ] 3000)
+    Assert.False(isDragOf 500 3 [] [ (0, -4); (0, -4) ] 4000)
+    // Nor on another side (y: 3, x: 0)
+    Assert.False(isDragOf 500 3 [ (500, 0) ] [ (30, 0); (0, 30) ] 5000)
+    // The hook's moves away from it are (y: 6), and so are those within the screen (y: 2 + 2 + 2)
+    Assert.True(isDragOf 500 3 [ (500, 9) ] [] 6000)
+    Assert.True(isDragOf 500 10 [ (500, 8); (500, 8); (500, 8) ] [] 7000)
 
 [<Fact>]
 let ``dragThreshold: a move toward the edge the cursor is at is a drag too`` () =
@@ -457,41 +442,28 @@ let ``dragThreshold: a move toward the edge the cursor is at is a drag too`` () 
     Assert.Equal<(Button * bool) list>([], sent |> List.choose buttonOfInput)
 
 [<Fact>]
-let ``dragThreshold: the edge near is found through the displays`` () =
-    // Two displays side by side, the right one taller (the clip rectangle not read). A move is a
-    // drag (released, draggedLock) or a click (the scroll ended)
-    let isDrag (x: int) (y: int) (rawX: int) (rawY: int) (time: int) =
-        eq Suppress (down Right x y time)
-        Windows.ForTests.sendWheelRaw rawX rawY
-        eq Suppress (up Right x y (time + 100))
-        let dragged = isScrolling ()
-        if dragged then
-            eq Suppress (down Right x y (time + 200))
-            eq Suppress (up Right x y (time + 250))
-            Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
-        else
-            Assert.True(isClick (sentInputs 2) Right)
-        notScrolling ()
-        dragged
-
+let ``dragThreshold: the room to the edge is found through the displays`` () =
+    // Two displays side by side, the right one taller (the clip rectangle not read)
     reset DataID.RightDrag DataID.None
-    Ctx.ForTests.setDraggedLock true
-    Ctx.ForTests.setNumber DataID.dragThreshold 5
     displays <- [ (0, 0, 1920, 1080); (1920, 0, 3840, 1200) ]
     cursorClip <- None
-
-    // 3 px from the right edge of the left one: the right one goes on, not near
-    Assert.False(isDrag 1916 500 30 0 1000)
-    // In the right one below the left one, 5 px from it: near on the left
-    Assert.True(isDrag 1925 1150 -6 0 2000)
-    // 6 px from it: not near
-    Assert.False(isDrag 1926 1150 -30 0 3000)
-    // Near the bottom of the left one (nothing below it), not near on its right (the right one)
-    Assert.True(isDrag 1916 1077 0 6 4000)
-    Assert.False(isDrag 1916 1077 30 0 5000)
-    // The clip rectangle cuts the displays: 2 px from its right edge in the left one
+    let room = Windows.ForTests.cursorRoom
+    // 3 px from the right edge of the left one: the right one goes on
+    Assert.Equal(6, room 1916 500 1 0 6)
+    Assert.Equal(1923, room 1916 500 1 0 5000)
+    // In the right one below the left one: to the left, 5 px of it
+    Assert.Equal(5, room 1925 1150 -1 0 6)
+    Assert.Equal(6, room 1926 1150 -1 0 6)
+    // Near the bottom of the left one (nothing below it)
+    Assert.Equal(2, room 1916 1077 0 1 6)
+    // At the top edge, and at the left of the screen
+    Assert.Equal(0, room 500 0 0 -1 6)
+    Assert.Equal(0, room 0 500 -1 0 6)
+    Assert.Equal(501, room 500 600 0 -1 501)
+    // The clip rectangle cuts the displays
     cursorClip <- Some(0, 0, 1918, 1080)
-    Assert.True(isDrag 1916 500 6 0 6000)
+    Assert.Equal(1, room 1916 500 1 0 6)
+    Assert.Equal(0, room 1925 1150 -1 0 6)
 
 [<Fact>]
 let ``dragThreshold holds only the drag triggers' scroll`` () =
