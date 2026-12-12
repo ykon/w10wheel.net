@@ -508,6 +508,23 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         tipOn [cb] tip key
         addRow [cb :> Control, 3]
 
+    // Check boxes side by side after a label (e.g. the modifier keys of the drag triggers): each its
+    // text, how it is read and set. enabled, indent: as AddCheck, for all; tip: on all of them.
+    member _.AddChecks (labelText: string, checks: (string * (unit -> bool) * (bool -> unit)) list,
+                        ?enabled: unit -> bool, ?indent: bool, ?tip: string, ?key: string) =
+        let l = label labelText
+        if defaultArg indent false then
+            l.Margin <- Padding(l.Margin.Left + 16, l.Margin.Top, l.Margin.Right, l.Margin.Bottom)
+        // The margins of a control of a row (3), the check boxes spaced by theirs
+        let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                        WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding.Empty)
+        let made = [ for (engText, get, set) in checks -> checkBox engText get set :> Control ]
+        made |> List.iter panel.Controls.Add
+        enabled |> Option.iter (fun f ->
+            register { refresh = (fun () -> let b = f() in l.Enabled <- b; panel.Enabled <- b); retext = ignore })
+        tipOn (l :> Control :: made) tip key
+        addRow [l :> Control, 1; panel :> Control, 2]
+
     // A check box with the ComboBox of its choice on its right, enabled while it is checked (e.g.
     // the keyboard trigger and its key). enabled: as AddCheck, for both.
     member _.AddCheckComboBox (engText: string, get: unit -> bool, set: bool -> unit,

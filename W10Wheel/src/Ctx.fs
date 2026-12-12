@@ -2433,6 +2433,14 @@ let private createSettingsDialog () =
     trigger.AddCheck("Dragged Lock", (fun () -> getBooleanOfName DataID.draggedLock),
                      setBooleanOfName DataID.draggedLock, enabled = isDragTrigger, indent = true,
                      tip = "After a drag with a Drag trigger, scroll mode stays locked", key = "draggedLock")
+    // The drag triggers only (EventHandler.passModifierKeys)
+    let modifierCheck text id = text, (fun () -> getBooleanOfName id), setBooleanOfName id
+    trigger.AddChecks("Not with",
+                      [ modifierCheck "Shift" DataID.ignoreDragWithShift; modifierCheck "Ctrl" DataID.ignoreDragWithCtrl
+                        modifierCheck "Alt" DataID.ignoreDragWithAlt; modifierCheck "Win" DataID.ignoreDragWithWin ],
+                      enabled = isDragTrigger, indent = true,
+                      tip = "A Drag trigger pressed with a key checked is not a trigger: the button works as it is (e.g. Alt + right drag of another tool)",
+                      key = "ignoreDragWithShift, ignoreDragWithCtrl, ignoreDragWithAlt, ignoreDragWithWin")
     trigger.AddCheckComboBox("Keyboard", isKeyboardTrigger, (fun b ->
                                  // Without a key (None, from the properties of 2.8.x and before:
                                  // not in the list), the default key: Keyboard checked would do nothing

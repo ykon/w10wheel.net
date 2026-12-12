@@ -149,6 +149,8 @@ let private JapaneseMessage =
         "The trigger pressed with Shift, Ctrl or Alt sends a middle click (Middle, X1, X2 only)",
             "Shift、Ctrl、Alt キーを押しながらトリガーを押すと中クリックを送ります (Middle、X1、X2 のみ)";
         "After a drag with a Drag trigger, scroll mode stays locked", "Drag のトリガーでドラッグした後、スクロールモードに固定します";
+        "A Drag trigger pressed with a key checked is not a trigger: the button works as it is (e.g. Alt + right drag of another tool)",
+            "チェックしたキーを押しながら Drag のトリガーを押すと、トリガーにせずボタンをそのまま使います (他のツールの Alt + 右ドラッグなど)";
         "The key that starts scroll mode\nThe keys sent by other software (autofill, macros, key remapping tools) are not triggers",
             "スクロールモードを始めるキーです\n他のソフトが送ったキー (自動入力、マクロ、キー割り当てツールなど) はトリガーになりません";
         "How long the LR, Left and Right triggers wait for the other button",
@@ -197,6 +199,7 @@ let private JapaneseMessage =
         "X2", "X2 (拡張2)";
         "Send MiddleClick", "中クリック送信";
         "Dragged Lock", "ドラッグ後固定";
+        "Not with", "無効にするキー";
         
         "Keyboard", "キーボード";
         "VK_CONVERT (Henkan)", "VK_CONVERT (変換)";
