@@ -39,6 +39,11 @@ let private ignoreDragWithShift = ref false
 let private ignoreDragWithCtrl = ref false
 let private ignoreDragWithAlt = ref false
 let private ignoreDragWithWin = ref false
+// Whether the hooks are installed again after a resume or an unlock (SessionEvents), first in the
+// chain again: ahead of the mouse software that installs its hook again then (e.g. X-Mouse Button
+// Control). Off, the software installed after W10Wheel keeps the input first (e.g. PowerToys Grab and
+// Move, which needs its Alt + right drag).
+let private reinstallHooksAfterResume = ref true
 
 let private keyboardHook = ref false
 // Whether to ask at startup to restart as administrator (when W10Wheel does not run as one)
@@ -65,6 +70,8 @@ let isIgnoreDragWithShift () = Volatile.Read(&ignoreDragWithShift.contents)
 let isIgnoreDragWithCtrl () = Volatile.Read(&ignoreDragWithCtrl.contents)
 let isIgnoreDragWithAlt () = Volatile.Read(&ignoreDragWithAlt.contents)
 let isIgnoreDragWithWin () = Volatile.Read(&ignoreDragWithWin.contents)
+
+let isReinstallHooksAfterResume () = Volatile.Read(&reinstallHooksAfterResume.contents)
 
 let private notifyIcon = new System.Windows.Forms.NotifyIcon()
 
@@ -907,6 +914,7 @@ let private getBooleanOfName (name: string): bool =
     | DataID.ignoreDragWithCtrl -> isIgnoreDragWithCtrl()
     | DataID.ignoreDragWithAlt -> isIgnoreDragWithAlt()
     | DataID.ignoreDragWithWin -> isIgnoreDragWithWin()
+    | DataID.reinstallHooks -> isReinstallHooksAfterResume()
     | e -> raise (ArgumentException(e))
 
 // The settings of the input written on the input thread (InputThread): a computation there (e.g.
@@ -939,6 +947,7 @@ let private setBooleanOfName (name:string) (b:bool) =
             | DataID.ignoreDragWithCtrl -> Volatile.Write(ignoreDragWithCtrl, b)
             | DataID.ignoreDragWithAlt -> Volatile.Write(ignoreDragWithAlt, b)
             | DataID.ignoreDragWithWin -> Volatile.Write(ignoreDragWithWin, b)
+            | DataID.reinstallHooks -> Volatile.Write(reinstallHooksAfterResume, b)
             | e -> raise (ArgumentException(e)))
 
 (*
@@ -1234,7 +1243,8 @@ let private BooleanNames: string[] =
      DataID.vhAdjusterMode; DataID.firstPreferVertical;
      DataID.adminCheck; DataID.notchSound;
      DataID.ignoreDragWithShift; DataID.ignoreDragWithCtrl;
-     DataID.ignoreDragWithAlt; DataID.ignoreDragWithWin|]
+     DataID.ignoreDragWithAlt; DataID.ignoreDragWithWin;
+     DataID.reinstallHooks|]
 
 let private isCreatedMenuItems (): bool =
     notifyIcon.ContextMenuStrip <> null
@@ -2406,6 +2416,9 @@ let private createSettingsDialog () =
                           tip = "Windows asks for permission (User Account Control)")
     addBool general "Ask to restart as administrator at startup" DataID.adminCheck
         "Asked when W10Wheel is not running as administrator"
+    // SessionEvents.scheduleReinstall
+    addBool general "Install the hooks again after a resume or an unlock" DataID.reinstallHooks
+        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nUnchecked: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)"
     // The auto start: registered and unregistered as administrator only (the task runs with the
     // highest privileges)
     general.AddGap()

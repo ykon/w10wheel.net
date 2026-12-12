@@ -181,6 +181,29 @@ let ``dragThreshold is loaded in 0 - 500, else it is its default 0`` () =
     Ctx.ForTests.setNumber DataID.dragThreshold 0
 
 [<Fact>]
+let ``the modifier keys of the drag triggers and reinstallHooks are loaded, else their defaults`` () =
+    loadEmpty ()
+    let modifiers =
+        [ DataID.ignoreDragWithShift, Ctx.isIgnoreDragWithShift; DataID.ignoreDragWithCtrl, Ctx.isIgnoreDragWithCtrl
+          DataID.ignoreDragWithAlt, Ctx.isIgnoreDragWithAlt; DataID.ignoreDragWithWin, Ctx.isIgnoreDragWithWin ]
+    for id, _ in modifiers do
+        Assert.Equal(Some false, Ctx.ForTests.defaultSetting id |> Option.map Boolean.Parse)
+    Assert.Equal(Some true, Ctx.ForTests.defaultSetting DataID.reinstallHooks |> Option.map Boolean.Parse)
+    let load (lines: string list) =
+        File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
+        Assert.True(Ctx.ForTests.reloadProperties ())
+    for id, isSet in modifiers do
+        load [ id + "=true" ]
+        Assert.True(isSet ())
+        // Missing (the properties of 2.17.0 and before)
+        load [ "cursorChange=true" ]
+        Assert.False(isSet ())
+    load [ "reinstallHooks=false" ]
+    Assert.False(Ctx.isReinstallHooksAfterResume ())
+    load [ "cursorChange=true" ]
+    Assert.True(Ctx.isReinstallHooksAfterResume ())
+
+[<Fact>]
 let ``the defaults are those of a start, not the settings of a test`` () =
     // Reset to defaults sets them back (resetSettings): kept before the tests changed any setting
     loadEmpty ()

@@ -66,6 +66,8 @@
     let ignoreDragWithAlt = "ignoreDragWithAlt"
     [<Literal>]
     let ignoreDragWithWin = "ignoreDragWithWin"
+    [<Literal>]
+    let reinstallHooks = "reinstallHooks"
 
     // String
     [<Literal>]
