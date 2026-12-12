@@ -454,6 +454,13 @@ URL:
                 この値以下の移動ではスクロールせず、離すとクリックを送ります。
                 トラックポイントなどのわずかなドリフトでクリックが送られない場合に設定します。
                 0 の場合は少しでも動かすとドラッグになります。
+        ignoreDragWithShift: bool (default: false) # *DragTrigger
+        ignoreDragWithCtrl: bool (default: false) # *DragTrigger
+        ignoreDragWithAlt: bool (default: false) # *DragTrigger
+        ignoreDragWithWin: bool (default: false) # *DragTrigger
+                有効にしたキーを押しながら *DragTrigger を押すと、トリガーにせず
+                ボタンをそのまま使います。(設定ダイアログの「無効にするキー」)
+                他のソフトの Alt + 右ドラッグなどと同時に使う場合に設定します。
 
         vhAdjusterMethod: string (default: Switching) # VHAdjuster
                 Fixed: 初回の移動量が多い方向に固定
