@@ -163,7 +163,8 @@ URL:
         X-Mouse Button Control などボタンを割り当て直すソフトのフックが
         W10Wheel より後に登録されると、マウスのトリガーが効かなくなります。
         (割り当て直したボタンは他のソフトからの入力として届き、W10Wheel は無視するため)
-        スリープからの復帰とロック解除の後は、W10Wheel がフックを登録し直します。
+        既定では、スリープからの復帰とロック解除の後に、W10Wheel がフックを登録し直します。
+        (設定項目の reinstallHooks を参照)
         それ以外 (X-Mouse Button Control の無効・有効の切り替えなど) で効かなくなったら、
         Pause (一時停止) を有効にしてから無効に戻してください。フックを登録し直します。
 
@@ -462,6 +463,7 @@ URL:
         ignoreDragWithWin: bool (default: false) # *DragTrigger
                 有効にしたキーを押しながら *DragTrigger を押すと、トリガーにせず
                 ボタンをそのまま使います。(設定ダイアログの「無効にするキー」)
+                リマップでボタンを置き換えている場合は、置き換えたボタンになります。
                 他のソフトの Alt + 右ドラッグなどと同時に使う場合に設定します。
 
         vhAdjusterMethod: string (default: Switching) # VHAdjuster
