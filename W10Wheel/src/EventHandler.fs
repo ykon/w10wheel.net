@@ -611,8 +611,9 @@ let private dragDown (me: MouseEvent): nativeint =
         checkExitScrollDown
         passNotDragTrigger
         checkExitOtherScroll
-        passExcludedWindow
+        // Before passExcludedWindow, which it passes as: no window looked up with a modifier key
         passModifierKeys
+        passExcludedWindow
         startScrollDrag
     ]
 
