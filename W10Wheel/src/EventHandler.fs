@@ -223,6 +223,23 @@ let private passExcludedWindow (down: MouseEvent): nativeint option =
     else
         None
 
+// The drag trigger pressed with one of the modifier keys chosen (ignoreDragWithShift...): as on an
+// excluded window, its down passes, and its up as the up of a down that did not start scroll mode
+// (passNotStartedTrigger), so that the press works as it does without W10Wheel (e.g. Alt + right
+// drag of a window tool). Only the keys down at the down: a key pressed or released after it does
+// not change the press. A state that cannot be read is a key up (the trigger as before).
+let private passModifierKeys (down: MouseEvent): nativeint option =
+    let pressed =
+        (Ctx.isIgnoreDragWithShift() && Windows.checkShiftState())
+        || (Ctx.isIgnoreDragWithCtrl() && Windows.checkCtrlState())
+        || (Ctx.isIgnoreDragWithAlt() && Windows.checkAltState())
+        || (Ctx.isIgnoreDragWithWin() && Windows.checkWinState())
+    if pressed then
+        debug "pass (modifier key)" down
+        callNextHook()
+    else
+        None
+
 let private checkExitScrollUp (me: MouseEvent): nativeint option =
     if Ctx.isPressedMouseScrollMode() then
         if Ctx.checkExitScroll me.Info.time then
@@ -595,6 +612,7 @@ let private dragDown (me: MouseEvent): nativeint =
         passNotDragTrigger
         checkExitOtherScroll
         passExcludedWindow
+        passModifierKeys
         startScrollDrag
     ]
 

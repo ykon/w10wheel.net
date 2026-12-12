@@ -33,6 +33,12 @@ let private firstTrigger: Trigger ref = ref RightDragTrigger
 let private pollTimeout = ref 200
 let private processPriority = ref ProcessPriority.AboveNormal
 let private sendMiddleClick = ref false
+// The modifier keys that, pressed with a drag trigger, keep it from being one (e.g. Alt with RightDrag
+// for a window tool's Alt + right drag): Shift, Ctrl, Alt, Win (EventHandler.passModifierKeys)
+let private ignoreDragWithShift = ref false
+let private ignoreDragWithCtrl = ref false
+let private ignoreDragWithAlt = ref false
+let private ignoreDragWithWin = ref false
 
 let private keyboardHook = ref false
 // Whether to ask at startup to restart as administrator (when W10Wheel does not run as one)
@@ -54,6 +60,11 @@ let isNoneTriggerKey () =
 
 let isSendMiddleClick () =
     Volatile.Read(&sendMiddleClick.contents)
+
+let isIgnoreDragWithShift () = Volatile.Read(&ignoreDragWithShift.contents)
+let isIgnoreDragWithCtrl () = Volatile.Read(&ignoreDragWithCtrl.contents)
+let isIgnoreDragWithAlt () = Volatile.Read(&ignoreDragWithAlt.contents)
+let isIgnoreDragWithWin () = Volatile.Read(&ignoreDragWithWin.contents)
 
 let private notifyIcon = new System.Windows.Forms.NotifyIcon()
 
@@ -892,6 +903,10 @@ let private getBooleanOfName (name: string): bool =
     | DataID.pause -> Pause.Mode
     | DataID.adminCheck -> Volatile.Read(&adminCheck.contents)
     | DataID.notchSound -> NotchSound.isEnabled()
+    | DataID.ignoreDragWithShift -> isIgnoreDragWithShift()
+    | DataID.ignoreDragWithCtrl -> isIgnoreDragWithCtrl()
+    | DataID.ignoreDragWithAlt -> isIgnoreDragWithAlt()
+    | DataID.ignoreDragWithWin -> isIgnoreDragWithWin()
     | e -> raise (ArgumentException(e))
 
 // The settings of the input written on the input thread (InputThread): a computation there (e.g.
@@ -920,6 +935,10 @@ let private setBooleanOfName (name:string) (b:bool) =
             | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical <- b
             | DataID.adminCheck -> Volatile.Write(adminCheck, b)
             | DataID.notchSound -> NotchSound.setEnabled b
+            | DataID.ignoreDragWithShift -> Volatile.Write(ignoreDragWithShift, b)
+            | DataID.ignoreDragWithCtrl -> Volatile.Write(ignoreDragWithCtrl, b)
+            | DataID.ignoreDragWithAlt -> Volatile.Write(ignoreDragWithAlt, b)
+            | DataID.ignoreDragWithWin -> Volatile.Write(ignoreDragWithWin, b)
             | e -> raise (ArgumentException(e)))
 
 (*
@@ -1213,7 +1232,9 @@ let private BooleanNames: string[] =
      DataID.draggedLock; DataID.swapScroll;
      DataID.sendMiddleClick; DataID.keyboardHook;
      DataID.vhAdjusterMode; DataID.firstPreferVertical;
-     DataID.adminCheck; DataID.notchSound|]
+     DataID.adminCheck; DataID.notchSound;
+     DataID.ignoreDragWithShift; DataID.ignoreDragWithCtrl;
+     DataID.ignoreDragWithAlt; DataID.ignoreDragWithWin|]
 
 let private isCreatedMenuItems (): bool =
     notifyIcon.ContextMenuStrip <> null

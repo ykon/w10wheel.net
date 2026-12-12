@@ -165,6 +165,8 @@ module VKey =
     let VK_CONTROL = 0x11
     let VK_MENU = 0x12
     let VK_ESCAPE = 0x1B
+    let VK_LWIN = 0x5B
+    let VK_RWIN = 0x5C
 
 // https://msdn.microsoft.com/ibrary/windows/desktop/ms646293.aspx
 // http://www.pinvoke.net/default.aspx/user32.getasynckeystate

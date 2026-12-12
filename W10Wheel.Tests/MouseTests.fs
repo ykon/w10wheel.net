@@ -526,6 +526,96 @@ let ``a resent down still queued when Pause is turned on is not sent`` () =
     Assert.Equal<(Button * bool) list>([ (Left, true); (Left, false) ], sentButtons 2)
     Assert.True(noneSent 50)
 
+// The virtual keys of the modifiers as GetAsyncKeyState is asked (Shift, Ctrl, Alt; Win by side)
+let private VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN = 0x10, 0x11, 0x12, 0x5B, 0x5C
+
+[<Fact>]
+let ``a drag trigger pressed with a modifier key chosen passes its down and up`` () =
+    for id, vk in [ (DataID.ignoreDragWithShift, VK_SHIFT); (DataID.ignoreDragWithCtrl, VK_CONTROL)
+                    (DataID.ignoreDragWithAlt, VK_MENU); (DataID.ignoreDragWithWin, VK_LWIN)
+                    (DataID.ignoreDragWithWin, VK_RWIN) ] do
+        reset DataID.RightDrag DataID.None
+        Ctx.ForTests.setBoolean id true
+        setKeyDown vk true
+        eq Pass (down Right 10 10 100)
+        notScrolling ()
+        eq Pass (move 40 40 120)
+        eq Pass (up Right 40 40 150)
+        Assert.True(noneSent 50)
+
+        // Without the key: the trigger
+        setKeyDown vk false
+        eq Suppress (down Right 10 10 200)
+        scrolling ()
+        eq Suppress (up Right 10 10 250)
+        notScrolling ()
+        Assert.True(isClick (sentInputs 2) Right)
+
+[<Fact>]
+let ``a modifier key not chosen keeps the drag trigger`` () =
+    // Alt chosen: Ctrl + drag still scrolls (e.g. to zoom); none chosen (the default): Alt too
+    for chosen in [ true; false ] do
+        reset DataID.RightDrag DataID.None
+        Ctx.ForTests.setBoolean DataID.ignoreDragWithAlt chosen
+        let vk = if chosen then VK_CONTROL else VK_MENU
+        setKeyDown vk true
+        eq Suppress (down Right 10 10 100)
+        scrolling ()
+        eq Suppress (move 12 10 120)
+        eq Suppress (up Right 12 10 200)
+        notScrolling ()
+        Assert.True(noneSent 50)
+
+[<Fact>]
+let ``the modifier keys are taken at the down of the drag trigger only`` () =
+    // Released before the up: the press passed, its up passes too
+    reset DataID.LeftDrag DataID.None
+    Ctx.ForTests.setBoolean DataID.ignoreDragWithShift true
+    setKeyDown VK_SHIFT true
+    eq Pass (down Left 10 10 100)
+    setKeyDown VK_SHIFT false
+    eq Pass (up Left 10 10 150)
+    Assert.True(noneSent 50)
+
+    // Pressed after the down: the scroll goes on, and the click is resent at the up
+    eq Suppress (down Left 10 10 200)
+    scrolling ()
+    setKeyDown VK_SHIFT true
+    eq Suppress (up Left 10 10 250)
+    notScrolling ()
+    Assert.True(isClick (sentInputs 2) Left)
+
+[<Fact>]
+let ``a drag trigger pressed with a modifier key chosen still ends a locked scroll`` () =
+    // As any down: the released scroll (draggedLock) ends, the down and its up suppressed
+    reset DataID.MiddleDrag DataID.None
+    Ctx.ForTests.setDraggedLock true
+    Ctx.ForTests.setBoolean DataID.ignoreDragWithAlt true
+    eq Suppress (down Middle 10 10 100)
+    eq Suppress (move 12 10 110)
+    eq Suppress (up Middle 12 10 200)
+    scrolling ()
+    setKeyDown VK_MENU true
+    eq Suppress (down Middle 12 10 300)
+    notScrolling ()
+    eq Suppress (up Middle 12 10 350)
+    Assert.True(noneSent 50)
+
+    // The next press with Alt passes
+    eq Pass (down Middle 12 10 400)
+    notScrolling ()
+    eq Pass (up Middle 12 10 450)
+
+[<Fact>]
+let ``the modifier keys chosen do not change the single triggers`` () =
+    reset DataID.Middle DataID.None
+    Ctx.ForTests.setBoolean DataID.ignoreDragWithAlt true
+    setKeyDown VK_MENU true
+    eq Suppress (down Middle 10 10 100)
+    scrolling ()
+    eq Suppress (up Middle 10 10 1000)
+    notScrolling ()
+
 [<Fact>]
 let ``a single or drag trigger whose scroll cannot start passes its down and up`` () =
     // RawInput refused: the button works as if it were not the trigger, its click not lost
