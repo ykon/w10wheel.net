@@ -1222,6 +1222,7 @@ let private checkAsyncKeyState (vKey:int) =
 let checkShiftState () = checkAsyncKeyState(VK_SHIFT)
 let checkCtrlState () = checkAsyncKeyState(VK_CONTROL)
 let checkAltState () = checkAsyncKeyState(VK_MENU)
+let checkWinState () = checkAsyncKeyState(VK_LWIN) || checkAsyncKeyState(VK_RWIN)
 let checkEscState () = checkAsyncKeyState(VK_ESCAPE)
 // Whether the key is down now (the state of the keyboard, not of the messages taken so far)
 let checkKeyState (vk: int) = checkAsyncKeyState(vk)

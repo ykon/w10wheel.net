@@ -409,6 +409,10 @@ let reset (trigger: string) (targetVK: string) =
     wheelScrollChars <- 3u
     Ctx.ForTests.setSendMiddleClick false
     Ctx.ForTests.setDraggedLock false
+    for id in [ DataID.ignoreDragWithShift; DataID.ignoreDragWithCtrl; DataID.ignoreDragWithAlt;
+                DataID.ignoreDragWithWin ] do
+        Ctx.ForTests.setBoolean id false
+    Ctx.ForTests.setBoolean DataID.reinstallHooks true
     Ctx.ForTests.setNumber DataID.scrollLocktime 200
     Ctx.ForTests.setNumber DataID.pollTimeout 200
     Ctx.ForTests.setNumber DataID.horizontalThreshold 75

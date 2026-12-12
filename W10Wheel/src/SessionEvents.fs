@@ -25,7 +25,8 @@ let private WM_APP_SESSION = 0x8000 + 2
 
 // After a resume or an unlock, the hooks are installed again (Ctx.reinstallHooks): some time after
 // the event, after the other software's, and once more later in case that software was late (2 s
-// and 10 s after it)
+// and 10 s after it). Not with reinstallHooks off (Ctx.isReinstallHooksAfterResume): the order of the
+// hooks is kept then, e.g. the software installed after W10Wheel stays first.
 let private REINSTALL_DELAYS_MS = [| 2000; 8000 |]
 let private reinstallTimer = new Timer()
 // The next of REINSTALL_DELAYS_MS after the one running
@@ -34,16 +35,19 @@ let mutable private reinstallStep = 0
 let private scheduleReinstall () =
     reinstallStep <- 1
     reinstallTimer.Stop()
-    reinstallTimer.Interval <- REINSTALL_DELAYS_MS.[0]
-    reinstallTimer.Start()
+    if Ctx.isReinstallHooksAfterResume () then
+        reinstallTimer.Interval <- REINSTALL_DELAYS_MS.[0]
+        reinstallTimer.Start()
 
 reinstallTimer.Tick.Add (fun _ ->
     reinstallTimer.Stop()
-    Ctx.reinstallHooks ()
-    if reinstallStep < REINSTALL_DELAYS_MS.Length then
-        reinstallTimer.Interval <- REINSTALL_DELAYS_MS.[reinstallStep]
-        reinstallStep <- reinstallStep + 1
-        reinstallTimer.Start())
+    // Not if turned off since it was scheduled
+    if Ctx.isReinstallHooksAfterResume () then
+        Ctx.reinstallHooks ()
+        if reinstallStep < REINSTALL_DELAYS_MS.Length then
+            reinstallTimer.Interval <- REINSTALL_DELAYS_MS.[reinstallStep]
+            reinstallStep <- reinstallStep + 1
+            reinstallTimer.Start())
 
 // A resume is notified once or twice: PBT_APMRESUMEAUTOMATIC first, always, and
 // PBT_APMRESUMESUSPEND after it when the user wakes the system, maybe much later: at the first input

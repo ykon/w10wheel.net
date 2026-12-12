@@ -58,7 +58,17 @@
     let adminCheck = "adminCheck"
     [<Literal>]
     let notchSound = "notchSound"
-    
+    [<Literal>]
+    let ignoreDragWithShift = "ignoreDragWithShift"
+    [<Literal>]
+    let ignoreDragWithCtrl = "ignoreDragWithCtrl"
+    [<Literal>]
+    let ignoreDragWithAlt = "ignoreDragWithAlt"
+    [<Literal>]
+    let ignoreDragWithWin = "ignoreDragWithWin"
+    [<Literal>]
+    let reinstallHooks = "reinstallHooks"
+
     // String
     [<Literal>]
     let firstTrigger = "firstTrigger"

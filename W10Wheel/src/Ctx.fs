@@ -33,6 +33,17 @@ let private firstTrigger: Trigger ref = ref RightDragTrigger
 let private pollTimeout = ref 200
 let private processPriority = ref ProcessPriority.AboveNormal
 let private sendMiddleClick = ref false
+// The modifier keys that, pressed with a drag trigger, keep it from being one (e.g. Alt with RightDrag
+// for a window tool's Alt + right drag): Shift, Ctrl, Alt, Win (EventHandler.passModifierKeys)
+let private ignoreDragWithShift = ref false
+let private ignoreDragWithCtrl = ref false
+let private ignoreDragWithAlt = ref false
+let private ignoreDragWithWin = ref false
+// Whether the hooks are installed again after a resume or an unlock (SessionEvents), first in the
+// chain again: ahead of the mouse software that installs its hook again then (e.g. X-Mouse Button
+// Control). Off, the software installed after W10Wheel keeps the input first (e.g. PowerToys Grab and
+// Move, which needs its Alt + right drag).
+let private reinstallHooksAfterResume = ref true
 
 let private keyboardHook = ref false
 // Whether to ask at startup to restart as administrator (when W10Wheel does not run as one)
@@ -54,6 +65,13 @@ let isNoneTriggerKey () =
 
 let isSendMiddleClick () =
     Volatile.Read(&sendMiddleClick.contents)
+
+let isIgnoreDragWithShift () = Volatile.Read(&ignoreDragWithShift.contents)
+let isIgnoreDragWithCtrl () = Volatile.Read(&ignoreDragWithCtrl.contents)
+let isIgnoreDragWithAlt () = Volatile.Read(&ignoreDragWithAlt.contents)
+let isIgnoreDragWithWin () = Volatile.Read(&ignoreDragWithWin.contents)
+
+let isReinstallHooksAfterResume () = Volatile.Read(&reinstallHooksAfterResume.contents)
 
 let private notifyIcon = new System.Windows.Forms.NotifyIcon()
 
@@ -892,6 +910,11 @@ let private getBooleanOfName (name: string): bool =
     | DataID.pause -> Pause.Mode
     | DataID.adminCheck -> Volatile.Read(&adminCheck.contents)
     | DataID.notchSound -> NotchSound.isEnabled()
+    | DataID.ignoreDragWithShift -> isIgnoreDragWithShift()
+    | DataID.ignoreDragWithCtrl -> isIgnoreDragWithCtrl()
+    | DataID.ignoreDragWithAlt -> isIgnoreDragWithAlt()
+    | DataID.ignoreDragWithWin -> isIgnoreDragWithWin()
+    | DataID.reinstallHooks -> isReinstallHooksAfterResume()
     | e -> raise (ArgumentException(e))
 
 // The settings of the input written on the input thread (InputThread): a computation there (e.g.
@@ -920,6 +943,11 @@ let private setBooleanOfName (name:string) (b:bool) =
             | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical <- b
             | DataID.adminCheck -> Volatile.Write(adminCheck, b)
             | DataID.notchSound -> NotchSound.setEnabled b
+            | DataID.ignoreDragWithShift -> Volatile.Write(ignoreDragWithShift, b)
+            | DataID.ignoreDragWithCtrl -> Volatile.Write(ignoreDragWithCtrl, b)
+            | DataID.ignoreDragWithAlt -> Volatile.Write(ignoreDragWithAlt, b)
+            | DataID.ignoreDragWithWin -> Volatile.Write(ignoreDragWithWin, b)
+            | DataID.reinstallHooks -> Volatile.Write(reinstallHooksAfterResume, b)
             | e -> raise (ArgumentException(e)))
 
 (*
@@ -1213,7 +1241,10 @@ let private BooleanNames: string[] =
      DataID.draggedLock; DataID.swapScroll;
      DataID.sendMiddleClick; DataID.keyboardHook;
      DataID.vhAdjusterMode; DataID.firstPreferVertical;
-     DataID.adminCheck; DataID.notchSound|]
+     DataID.adminCheck; DataID.notchSound;
+     DataID.ignoreDragWithShift; DataID.ignoreDragWithCtrl;
+     DataID.ignoreDragWithAlt; DataID.ignoreDragWithWin;
+     DataID.reinstallHooks|]
 
 let private isCreatedMenuItems (): bool =
     notifyIcon.ContextMenuStrip <> null
@@ -2385,6 +2416,9 @@ let private createSettingsDialog () =
                           tip = "Windows asks for permission (User Account Control)")
     addBool general "Ask to restart as administrator at startup" DataID.adminCheck
         "Asked when W10Wheel is not running as administrator"
+    // SessionEvents.scheduleReinstall
+    addBool general "Install the hooks again after a resume or an unlock" DataID.reinstallHooks
+        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nUnchecked: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)"
     // The auto start: registered and unregistered as administrator only (the task runs with the
     // highest privileges)
     general.AddGap()
@@ -2412,6 +2446,14 @@ let private createSettingsDialog () =
     trigger.AddCheck("Dragged Lock", (fun () -> getBooleanOfName DataID.draggedLock),
                      setBooleanOfName DataID.draggedLock, enabled = isDragTrigger, indent = true,
                      tip = "After a drag with a Drag trigger, scroll mode stays locked", key = "draggedLock")
+    // The drag triggers only (EventHandler.passModifierKeys)
+    let modifierCheck text id = text, (fun () -> getBooleanOfName id), setBooleanOfName id
+    trigger.AddChecks("Not with",
+                      [ modifierCheck "Shift" DataID.ignoreDragWithShift; modifierCheck "Ctrl" DataID.ignoreDragWithCtrl
+                        modifierCheck "Alt" DataID.ignoreDragWithAlt; modifierCheck "Win" DataID.ignoreDragWithWin ],
+                      enabled = isDragTrigger, indent = true,
+                      tip = "A Drag trigger pressed with a key checked is not a trigger: the button works as it is (e.g. Alt + right drag of another tool)",
+                      key = "ignoreDragWithShift, ignoreDragWithCtrl, ignoreDragWithAlt, ignoreDragWithWin")
     trigger.AddCheckComboBox("Keyboard", isKeyboardTrigger, (fun b ->
                                  // Without a key (None, from the properties of 2.8.x and before:
                                  // not in the list), the default key: Keyboard checked would do nothing
