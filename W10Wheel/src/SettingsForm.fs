@@ -208,7 +208,6 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     f.ActiveControl <- grid
     f.ResumeLayout(false)
     // The texts after the scaling, as askText
-    hint.MaximumSize <- Size(grid.Width, 0)
     hint.Text <- conv "A move is multiplied by the multiplier of the nearest threshold"
     thresholdColumn.HeaderText <- conv "Threshold"
     multiplierColumn.HeaderText <- conv "Multiplier"
@@ -217,14 +216,9 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     copyLabel.Text <- conv "Copy from:"
     tables |> List.iter (fun (text, _, _) -> tablesBox.Items.Add(conv text) |> ignore)
     if tablesBox.Items.Count > 0 then tablesBox.SelectedIndex <- 0
-    fitComboBox tablesBox
     copy.Text <- conv "Copy"
     ok.Text <- conv "OK"
     cancel.Text <- conv "Cancel"
-    // The reason keeps a line when there is none (the dialog does not change its size as it is
-    // entered), and wraps at the width of the grid
-    error.MaximumSize <- Size(grid.Width, 0)
-    error.MinimumSize <- Size(0, error.Font.Height)
 
     let inv = Globalization.CultureInfo.InvariantCulture
     let cur = Globalization.CultureInfo.CurrentCulture
@@ -291,8 +285,23 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
         for i in 0 .. max thresholds.Length multipliers.Length - 1 do
             grid.Rows.Add(box (at thresholds i), box (at multipliers i)) |> ignore
 
+    // The sizes that follow the texts, at the DPI of the dialog: at Load (with its handle, on its
+    // display: fitComboBox measures with it) and after it has moved to a display of another DPI (its
+    // controls scaled first). The hint and the reason wrap at the width of the grid: the reason after
+    // its icon (as high as a line, square: see makeNoteRow), not to widen the dialog. The reason keeps
+    // a line when there is none (the dialog does not change its size as it is entered). Checked again:
+    // the icon of the reason made at that DPI.
+    let fit () =
+        fitComboBox tablesBox
+        hint.MaximumSize <- Size(grid.Width, 0)
+        error.MaximumSize <- Size(grid.Width - error.Font.Height - error.Margin.Left, 0)
+        error.MinimumSize <- Size(0, error.Font.Height)
+        check ()
+
     setRows (fst initial) (snd initial)
-    check ()
+    fit ()
+    f.Load.Add(fun _ -> fit ())
+    f.DpiChanged.Add(fun _ -> f.BeginInvoke(Action(fun () -> if not f.IsDisposed then fit ())) |> ignore)
     grid.CellValueChanged.Add(fun _ -> check ())
     grid.RowsRemoved.Add(fun _ -> check ())
 
