@@ -1930,12 +1930,14 @@ type SettingsDialog(conv: string -> string) =
     member _.Owner = form :> IWin32Window
 
     // The page of engText (as given to AddPage) chosen, e.g. About from the tray menu: before Show,
-    // also the first time (Show puts the focus on the item chosen)
+    // also the first time (Show puts the focus on the item chosen). If the dialog is shown, its
+    // item is its active control: focused when Show activates it (the dialog is not active while
+    // the tray menu is: Focus would not move the focus).
     member _.SelectPage (engText: string) =
         let i = pageNames.IndexOf(engText)
         if i >= 0 then
             navButtons.[i].Checked <- true
-            if form.Visible then navButtons.[i].Focus() |> ignore
+            if form.Visible then form.ActiveControl <- navButtons.[i]
 
     // The dialog itself, for the tests
     member internal _.Form = form :> Form
