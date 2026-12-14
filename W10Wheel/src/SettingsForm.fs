@@ -846,7 +846,11 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 left.ResumeLayout(true)
                 c.ResumeLayout(true))
         keyTipOn (c :> Control :: texts) key
+        // The tips of its controls disabled: the mouse on one is seen by its parent, the card or
+        // the container of the controls on its right, which stays enabled (e.g. the number box of
+        // a card not active, the list of keys while its switch is off)
         watchTips c
+        right |> Option.iter watchTips
         addRow c
         c
 
