@@ -151,6 +151,18 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
                                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
                                 BackgroundColor = SystemColors.Window,
                                 Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
+    // The headers in the colors of the dialog: drawn by the visual styles, they stay light in dark
+    // mode. The glyphs of the row headers (the current row, the new row) are drawn in their
+    // ForeColor. Not highlighted for a selected cell (the selection is in the cells).
+    grid.EnableHeadersVisualStyles <- false
+    // Flat, in the color of the grid lines (Raised: light and dark edges)
+    grid.ColumnHeadersBorderStyle <- DataGridViewHeaderBorderStyle.Single
+    grid.RowHeadersBorderStyle <- DataGridViewHeaderBorderStyle.Single
+    for style in [ grid.ColumnHeadersDefaultCellStyle; grid.RowHeadersDefaultCellStyle ] do
+        style.BackColor <- SystemColors.Control
+        style.ForeColor <- SystemColors.ControlText
+        style.SelectionBackColor <- SystemColors.Control
+        style.SelectionForeColor <- SystemColors.ControlText
     // Left aligned: the icon of a cell that is not a number is drawn on the right, over its text
     let column () =
         let c = new DataGridViewTextBoxColumn(SortMode = DataGridViewColumnSortMode.NotSortable)
