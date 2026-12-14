@@ -171,7 +171,7 @@ let private JapaneseMessage =
         "Uses customAccelThreshold and customAccelMultiplier of the properties file (only when they are valid)",
             "設定ファイルの customAccelThreshold と customAccelMultiplier を使います (正しい値が存在する場合だけ選択可能)";
         "Scrolls as a real wheel does, a notch at a time\nThe accel table is not used",
-            "実際のホイールのように一回分ずつスクロールします\n加速テーブルは使われません";
+            "実際のホイールのように一回分ずつスクロールします\nアクセルテーブルは使われません";
         "The wheel value of a notch (a usual mouse sends 120)", "一回分のホイール値です (通常のマウスは 120)";
         "The vertical move made into a notch", "一回分の縦スクロールに変換する移動量です";
         "The horizontal move made into a notch", "一回分の横スクロールに変換する移動量です";
@@ -216,7 +216,7 @@ let private JapaneseMessage =
         "VK_LMENU (Left Alt)", "VK_LMENU (左 Alt)";
         "VK_RMENU (Right Alt)", "VK_RMENU (右 Alt)";
         
-        "Accel Table", "加速テーブル";
+        "Accel Table", "アクセルテーブル";
         "Custom Table", "カスタムテーブル";
         
         "Priority", "プロセス優先度";
