@@ -1198,14 +1198,6 @@ let startAsAdmin (openArg: string option): AdminStart =
 
 let isAdmin () = Host.isAdmin ()
 
-// See MessageForm.showAbout: a dialog of its own, dark as the settings dialog
-let private showAbout () =
-    MessageForm.showAbout convLang (isAdmin()) Dialog.shellOpen
-
-let private createInfoMenuItem () =
-    let item = createMenuItem_NonID "About"
-    addClick item (fun _ -> showAbout())
-
 // Before exiting without the message loop (Environment.Exit): the icon would remain in the tray
 let hideSystemTray () =
     notifyIcon.Visible <- false
@@ -2429,6 +2421,8 @@ let private editCustomTable (dialog: SettingsForm.SettingsDialog) =
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
 // menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
 // reloaded yet.
+let private AboutPage = "About"
+
 let private createSettingsDialog () =
     let dialog = SettingsForm.SettingsDialog(convLang)
     dialog.Changed <- (fun () ->
@@ -2710,6 +2704,20 @@ let private createSettingsDialog () =
         "Select windows for H-Scroll Compatibility" "Select programs for H-Scroll Compatibility"
         "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)"
 
+    // About, the last page (not a dialog of its own): the version, as administrator or not, the
+    // .NET runtime, the license and the links, then the libraries with their licenses (the .NET
+    // runtime is in the self-contained zip and the installer)
+    let about = dialog.AddPage AboutPage
+    let arch = Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()
+    about.AddInfo(AppDef.PROGRAM_NAME_NET,
+                  [ "Version", (fun () -> AppDef.PROGRAM_VERSION)
+                    "Running as administrator", (fun () -> convLang (if isAdmin() then "Yes" else "No"))
+                    ".NET", (fun () -> sprintf "%s (%s)" (string Environment.Version) arch)
+                    "License", (fun () -> "MIT") ],
+                  links = [ "GitHub", (fun () -> Dialog.shellOpen AppDef.PROJECT_URL)
+                            "Wiki", (fun () -> Dialog.shellOpen AppDef.WIKI_URL) ])
+    about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
+
     refreshSettingsDialog <- dialog.RefreshAllLater
     refreshSettingsLater <- dialog.RefreshLater
     retextSettingsDialog <- dialog.RetextLater
@@ -2727,6 +2735,15 @@ let showSettingsDialog () =
     readAutoStartStatus ()
     dialog.Show()
     if autoStartKey autoStartStatus <> autoStartShown then dialog.RefreshValues()
+
+// From the tray menu: the settings dialog on its last page, About
+let private showAbout () =
+    settingsDialog.Value.SelectPage AboutPage
+    showSettingsDialog ()
+
+let private createInfoMenuItem () =
+    let item = createMenuItem_NonID "About"
+    addClick item (fun _ -> showAbout())
 
 let private createRemapDialog () =
     let dialog =

@@ -111,3 +111,30 @@ let ``a wider dialog wraps the explanations at its width`` () =
         pump ()
         Assert.Equal(form.MinimumSize.Width, form.Width)
         Assert.True(explanation.Height >= before))
+
+// About from the tray menu: the last page chosen before the dialog is shown, its card and the focus
+// on its item of the list of the pages
+[<Fact>]
+let ``a page chosen before the dialog is shown is the one shown`` () =
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        let general = d.AddPage "General"
+        general.AddCheck("Setting", (fun () -> false), ignore)
+        let about = d.AddPage "About"
+        about.AddInfo("W10Wheel.NET", [ "Version", (fun () -> "1.2.3") ])
+        d.SelectPage "About"
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let version = all form |> Seq.pick (function :? Label as l when l.Text = "1.2.3" -> Some l | _ -> None)
+            Assert.True(version.Visible)
+            let setting = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Setting" -> Some c | _ -> None)
+            Assert.False(setting.Visible)
+            let nav = all form |> Seq.choose (function :? RadioButton as r when r.Appearance = Appearance.Button -> Some r | _ -> None)
+                      |> Array.ofSeq
+            Assert.True(nav.[1].Checked)
+            Assert.Same(nav.[1], form.ActiveControl)
+        finally
+            form.Dispose())

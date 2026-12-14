@@ -315,6 +315,8 @@ let private JapaneseMessage =
         "Running as administrator", "管理者として実行";
         "Yes", "はい";
         "No", "いいえ";
+        "License", "ライセンス";
+        "Libraries", "ライブラリ";
 
         "Delete these properties?", "この設定ファイルを削除しますか？";
         "Reset all the settings to their defaults?", "すべての設定を既定値に戻しますか？";

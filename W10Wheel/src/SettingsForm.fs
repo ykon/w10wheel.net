@@ -808,30 +808,35 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 fitComboBox cb) }
         cb
 
+    // Sets the font of c, scale times as large as that of the page (style), made at retext (at the DPI
+    // of the dialog) when its size changes. The fonts made are disposed with c only: one replaced was
+    // still used by it (measured with a disposed font, "Parameter is not valid").
+    let fontSetter (c: Control) (scale: float32) (style: FontStyle) =
+        let fonts = ResizeArray<Font>()
+        c.Disposed.Add(fun _ -> for f in fonts do f.Dispose())
+        fun () ->
+            let size = table.Font.Size * scale
+            if fonts.Count = 0 || fonts.[fonts.Count - 1].Size <> size then
+                fonts.Add(new Font(table.Font.FontFamily, size, style, table.Font.Unit))
+                c.Font <- fonts.[fonts.Count - 1]
+
     // toggle: drawn as a switch (an on/off setting, as in the settings of Windows), not as a check
     // box (one of several choices, e.g. the modifier keys). The switch is drawn with the modern
     // styles only (isModernStyles): a check box with the classic ones. A switch has no text: its
     // card shows the name (engText, its accessible name). The switch is drawn as large as its font
     // (28 x 14 with the font of the dialog at 96 DPI): its font is larger, as large as the switches of
     // Windows (40 x 20), made from that of the page at retext (at the DPI of the dialog) when its size
-    // changes. The fonts made are disposed with the switch only: one replaced was still used by it
-    // (measured with a disposed font, "Parameter is not valid"). byUser: called with what the user
-    // checked (not by refresh).
+    // changes (fontSetter). byUser: called with what the user checked (not by refresh).
     let makeCheckBox (toggle: bool) (engText: string) (get: unit -> bool) (byUser: bool -> unit) =
         let cb = new CheckBox(AutoSize = true, Anchor = AnchorStyles.Left)
         let switch = toggle && isModernStyles()
         if switch then cb.Appearance <- Appearance.ToggleSwitch
-        let fonts = ResizeArray<Font>()
-        cb.Disposed.Add(fun _ -> for f in fonts do f.Dispose())
+        let setFont = fontSetter cb 1.4f table.Font.Style
         cb.CheckedChanged.Add(fun _ -> if not (isRefreshing()) then byUser cb.Checked)
         register {
             refresh = (fun () -> cb.Checked <- get())
             retext = (fun () ->
-                if switch then
-                    let size = table.Font.Size * 1.4f
-                    if fonts.Count = 0 || fonts.[fonts.Count - 1].Size <> size then
-                        fonts.Add(new Font(table.Font.FontFamily, size, table.Font.Style, table.Font.Unit))
-                        cb.Font <- fonts.[fonts.Count - 1]
+                if switch then setFont ()
                 if toggle then cb.AccessibleName <- conv engText else cb.Text <- conv engText) }
         cb
 
@@ -962,6 +967,38 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                         l.Invalidate()) }
                 l)
         card title tip (Some b) None (defaultArg indent false) None |> ignore
+
+    // A card of facts (e.g. About): its heading (bold, larger: fontSetter), then each name
+    // (converted, in gray) and its value (read when the texts are set, e.g. Yes or No in the
+    // language). links: the texts of buttons on its right and what they do (e.g. open GitHub in the
+    // browser).
+    member _.AddInfo (heading: string, rows: (string * (unit -> string)) list,
+                      ?links: (string * (unit -> unit)) list) =
+        let title = label heading
+        let setFont = fontSetter title 1.2f FontStyle.Bold
+        register { refresh = ignore; retext = setFont }
+        let grid = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
+                                        Margin = Padding(0, 6, 0, 0))
+        rows |> List.iteri (fun i (name, value) ->
+            let n = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 2, 24, 2),
+                              ForeColor = SystemColors.GrayText)
+            let v = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 2, 3, 2))
+            register {
+                refresh = ignore
+                retext = (fun () ->
+                    n.Text <- conv name
+                    v.Text <- value ()) }
+            grid.Controls.Add(n, 0, i)
+            grid.Controls.Add(v, 1, i))
+        let buttons =
+            defaultArg links [] |> List.map (fun (engText, onClick) ->
+                let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
+                                   Padding = Padding(8, 2, 8, 2))
+                b.Click.Add(fun _ -> onClick ())
+                register { refresh = ignore; retext = (fun () -> b.Text <- conv engText) }
+                b :> Control)
+        let right = if buttons.IsEmpty then None else Some(side buttons :> Control)
+        card (Some title) None right (Some grid) false None |> ignore
 
     // A short note (e.g. what a setting of the page depends on): Info if no kind
     member _.AddNote (engText: string, ?kind: NoteKind) =
@@ -1354,6 +1391,8 @@ type SettingsDialog(conv: string -> string) =
     let content = new Panel(BackColor = SystemColors.Window, Padding = Padding(12), AutoScroll = true,
                             Dock = DockStyle.Fill)
     let navButtons = ResizeArray<RadioButton>()
+    // The names of the pages as given to AddPage (SelectPage)
+    let pageNames = ResizeArray<string>()
     let pages = ResizeArray<TableLayoutPanel>()
     // What wraps the texts of the pages at their width (SettingsPage: addFit)
     let fits = ResizeArray<int -> unit>()
@@ -1680,6 +1719,7 @@ type SettingsDialog(conv: string -> string) =
                 content.AutoScrollPosition <- Point.Empty)
         register { refresh = ignore; retext = (fun () -> item.Text <- conv engText) }
         navButtons.Add(item)
+        pageNames.Add(engText)
         nav.Controls.Add(item)
         if index = 0 then item.Checked <- true
 
@@ -1764,6 +1804,14 @@ type SettingsDialog(conv: string -> string) =
     // The owner of the dialogs opened from it (askText, the confirmations): they are modal to it
     // and centered on it
     member _.Owner = form :> IWin32Window
+
+    // The page of engText (as given to AddPage) chosen, e.g. About from the tray menu: before Show,
+    // also the first time (Show puts the focus on the item chosen)
+    member _.SelectPage (engText: string) =
+        let i = pageNames.IndexOf(engText)
+        if i >= 0 then
+            navButtons.[i].Checked <- true
+            if form.Visible then navButtons.[i].Focus() |> ignore
 
     // The dialog itself, for the tests
     member internal _.Form = form :> Form
