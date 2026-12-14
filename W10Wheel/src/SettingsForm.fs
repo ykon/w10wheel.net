@@ -1137,6 +1137,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             | Some(t, k) -> tipOn [rb] (Some t) (Some k)
             | None -> tipOn [rb] tip key
             panel.Controls.Add(rb))
+        // The tip of a choice disabled alone (itemEnabled): the mouse over it is seen by the panel,
+        // not by the page
+        watchTips panel
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> panel.Enabled <- f()); retext = ignore })
         addRow [panel :> Control, 3]
 
