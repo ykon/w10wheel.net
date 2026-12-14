@@ -2604,14 +2604,15 @@ let private createSettingsDialog () =
                               if id = CustomTableItem then
                                   Some("The table made with Edit... (only when it is valid)", "customAccelTable")
                               else None))
-    // The custom table as read from the properties: why it cannot be checked (a warning if it is
-    // not valid, else a plain text: the info icon is for the note of the page)
+    // The custom table as read from the properties or set: why it cannot be chosen (a warning if it
+    // is not valid, else a plain text: the info icon is for the note of the page), or its range (the
+    // multipliers as the tables show them: 1.0)
     accel.AddStatus((fun () ->
         match customTableState with
         | CustomNotWritten -> Some(DialogParts.NoteKind.Plain, convLang "Not made yet")
         | CustomInvalid why -> Some(DialogParts.NoteKind.Warning, convLang why)
         | CustomLoaded(t, m) ->
-            let num (d: float) = d.ToString(Globalization.CultureInfo.InvariantCulture)
+            let num = SettingsForm.multiplierText
             Some(DialogParts.NoteKind.Plain,
                  String.Format(convLang "Loaded: {0} steps (thresholds {1} ... {2}, multipliers {3} ... {4})",
                                t.Length, t.[0], t.[t.Length - 1], num m.[0], num m.[m.Length - 1]))), indent = true)
