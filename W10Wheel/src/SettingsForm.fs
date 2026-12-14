@@ -680,11 +680,14 @@ let private noteRow (getNote: unit -> (NoteKind * string) option): Control * Bin
 
 // The space of the pages at 96 DPI (scaled with the dialog): their width when the dialog is first
 // shown (the area of the pages, as wide as this or as the rows above and below it) and the least
-// one (the dialog made narrower), the indent of an option of the setting above
+// one (the dialog made narrower, wider if a card needs it: MIN_TEXT_WIDTH), the least width of the
+// texts of a card beside its controls (e.g. a wide list of keys and a switch: else its explanation
+// was wrapped in a narrow column of 20 lines), the indent of an option of the setting above
 // (e.g. of the mouse trigger), the space of the texts in a card from its sides, and the space added
 // between the groups of the settings (SettingsPage.AddGap)
 let private PAGE_WIDTH = 600
 let private MIN_PAGE_WIDTH = 400
+let private MIN_TEXT_WIDTH = 160
 let private INDENT = 24
 let private CARD_PADDING = 12
 let private GAP = 12
@@ -714,6 +717,15 @@ type internal Card() as this =
     member val Names: Control list = [] with get, set
     member val Grays: Control list = [] with get, set
     member val Inputs: Control list = [] with get, set
+    // Its controls on the right of its texts (e.g. a switch), if any
+    member val Right: Control option = None with get, set
+
+    // The width of the page it needs for its texts to be textWidth wide at least, beside its
+    // controls on the right (its margins, its padding, the margins of its texts)
+    member this.LeastWidth (textWidth: int) =
+        let right = this.Right |> Option.map (fun r -> r.GetPreferredSize(Size.Empty).Width + r.Margin.Horizontal)
+        let textMargin = this.Names @ this.Grays |> List.map (fun t -> t.Margin.Horizontal) |> List.fold max 0
+        this.Margin.Horizontal + this.Padding.Horizontal + textWidth + textMargin + defaultArg right 0
 
     // Whether the setting can be changed (e.g. Dragged Lock for a drag trigger only): else its
     // controls are disabled, its texts grayed (not disabled: readable)
@@ -806,6 +818,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         c.Names <- names
         c.Grays <- grays
         c.Inputs <- Option.toList right @ Option.toList below
+        c.Right <- right
         // The texts one under the other in one cell: a higher right (e.g. a number and its range)
         // does not space them
         let left = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -1614,15 +1627,23 @@ type SettingsDialog(conv: string -> string) =
         let besideNav =
             max (rowWidth top) (rowWidth bottom) - (navSize.Width + nav.Margin.Horizontal) - content.Margin.Horizontal
         let around = around navSize
-        form.MinimumSize <- Size(max (content.LogicalToDeviceUnits(MIN_PAGE_WIDTH)) besideNav + around.Width,
-                                 navSize.Height + around.Height)
+        // As wide as the cards need for their texts beside their controls (the place of the scroll
+        // bar too, as wrapPages)
+        let forCards =
+            let textWidth = content.LogicalToDeviceUnits(MIN_TEXT_WIDTH)
+            pages |> Seq.collect (fun page -> page.Controls |> Seq.cast<Control>)
+            |> Seq.choose (function :? Card as c -> Some(c.LeastWidth textWidth) | _ -> None)
+            |> Seq.fold max 0
+            |> fun w -> w + content.Padding.Horizontal + SystemInformation.GetVerticalScrollBarWidthForDpi(content.DeviceDpi)
+        let least = max (content.LogicalToDeviceUnits(MIN_PAGE_WIDTH)) forCards
+        form.MinimumSize <- Size(max least besideNav + around.Width, navSize.Height + around.Height)
         // First shown: the area of the pages as wide as PAGE_WIDTH, as high as the highest page (it
         // does not change with the page), but not higher than the working area of its display
         // allows (a higher page scrolls)
         let first = not sized
         if first then
             sized <- true
-            let width = max (content.LogicalToDeviceUnits(PAGE_WIDTH)) besideNav
+            let width = max (max (content.LogicalToDeviceUnits(PAGE_WIDTH)) least) besideNav
             let pageWidth = wrapPages width true true
             let h = pages |> Seq.map (fun page -> page.GetPreferredSize(Size(pageWidth, 0)).Height) |> Seq.fold max 0
             let limit = Screen.FromControl(form).WorkingArea.Height - around.Height

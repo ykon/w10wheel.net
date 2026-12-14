@@ -171,3 +171,23 @@ let ``an explanation is wrapped with its lines about as long`` () =
         Assert.True(balanced < 500)
         Assert.Equal(h, heightAt balanced)
         Assert.True(heightAt (balanced - 1) > h))
+
+// The least width of the dialog leaves the texts of each card a column of 160 (at 96 DPI) beside its
+// controls: a long choice (e.g. VK_NONCONVERT (Muhenkan) of the keyboard trigger) and a switch
+// left a column of 43, its explanation in 19 lines
+[<Fact>]
+let ``the least width leaves room for the explanation beside wide controls`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        let items = [ "a", "A choice with a long name, longer than the others (1)"; "b", "B" ]
+        page.AddCheckComboBox("Keyboard", (fun () -> true), ignore, items, (fun id -> id = "a"), ignore, tip = LONG)) (fun form ->
+        form.Width <- 0
+        pump ()
+        Assert.Equal(form.MinimumSize.Width, form.Width)
+        let explanation = all form |> Seq.pick (function :? Label as l when l.Text = LONG -> Some l | _ -> None)
+        let switch = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Keyboard" -> Some c | _ -> None)
+        // The controls on the right: the panel of the box and the switch
+        let right = switch.Parent
+        let texts = explanation.Parent
+        Assert.True(right.Left - texts.Left >= texts.LogicalToDeviceUnits(160),
+                    sprintf "Texts from %d, controls from %d" texts.Left right.Left))
