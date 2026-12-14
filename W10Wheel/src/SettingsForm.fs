@@ -126,8 +126,8 @@ type internal CustomTableDialog =
 // initial (the cells of the rows, e.g. the numbers of a table in the file that is not valid, to be
 // fixed), or from one of tables (its text, its thresholds, its multipliers) copied into it. A row is
 // added on the last row of the grid, inserted before the current one (Insert Row); the rows of the
-// selected cells are deleted (Delete Row, or the Delete key on rows selected by their headers). A
-// row left empty is not a step. The numbers are checked as they are entered: why they cannot be used
+// selected cells are deleted (Delete Row). No row headers: the current row is shown by its selected
+// cell, the last row is the one of a new step, and rows are deleted by Delete Row. A row left empty is not a step. The numbers are checked as they are entered: why they cannot be used
 // is shown under the grid (validate: as the file is checked, an English text), the cells that are
 // not numbers marked, and checked again by OK. A number is read in the invariant culture (as in the
 // file), else in the current one (e.g. a decimal comma). hidden: shown in the tests (DialogForm).
@@ -145,24 +145,23 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
 
     let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                      ColumnCount = 1, Padding = Padding(12))
-    let grid = new DataGridView(Width = 300, Height = 320, AllowUserToAddRows = true, AllowUserToDeleteRows = true,
+    let grid = new DataGridView(Width = 300, Height = 320, AllowUserToAddRows = true, AllowUserToDeleteRows = false,
+                                RowHeadersVisible = false,
                                 AllowUserToResizeRows = false, AllowUserToOrderColumns = false,
                                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
                                 BackgroundColor = SystemColors.Window,
                                 Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
-    // The headers in the colors of the dialog: drawn by the visual styles, they stay light in dark
-    // mode. The glyphs of the row headers (the current row, the new row) are drawn in their
-    // ForeColor. Not highlighted for a selected cell (the selection is in the cells).
+    // The column headers in the colors of the dialog: drawn by the visual styles, they stay light in
+    // dark mode. Not highlighted for a selected cell (the selection is in the cells).
     grid.EnableHeadersVisualStyles <- false
     // Flat, in the color of the grid lines (Raised: light and dark edges)
     grid.ColumnHeadersBorderStyle <- DataGridViewHeaderBorderStyle.Single
-    grid.RowHeadersBorderStyle <- DataGridViewHeaderBorderStyle.Single
-    for style in [ grid.ColumnHeadersDefaultCellStyle; grid.RowHeadersDefaultCellStyle ] do
-        style.BackColor <- SystemColors.Control
-        style.ForeColor <- SystemColors.ControlText
-        style.SelectionBackColor <- SystemColors.Control
-        style.SelectionForeColor <- SystemColors.ControlText
+    let style = grid.ColumnHeadersDefaultCellStyle
+    style.BackColor <- SystemColors.Control
+    style.ForeColor <- SystemColors.ControlText
+    style.SelectionBackColor <- SystemColors.Control
+    style.SelectionForeColor <- SystemColors.ControlText
     // Left aligned: the icon of a cell that is not a number is drawn on the right, over its text
     let column () =
         let c = new DataGridViewTextBoxColumn(SortMode = DataGridViewColumnSortMode.NotSortable)
