@@ -704,8 +704,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 fitComboBox cb) }
         cb
 
-    let checkBox (engText: string) (get: unit -> bool) (set: bool -> unit) =
+    // toggle: drawn as a switch (an on/off setting, as in the settings of Windows), not as a check
+    // box (one of several choices, e.g. the modifier keys). The switch is drawn with the modern
+    // styles only (isModernStyles): a check box with the classic ones.
+    let checkBox (toggle: bool) (engText: string) (get: unit -> bool) (set: bool -> unit) =
         let cb = new CheckBox(AutoSize = true, Anchor = AnchorStyles.Left)
+        if toggle && isModernStyles() then cb.Appearance <- Appearance.ToggleSwitch
         cb.CheckedChanged.Add(fun _ -> onChange (fun () -> set cb.Checked))
         register { refresh = (fun () -> cb.Checked <- get()); retext = (fun () -> cb.Text <- conv engText) }
         cb
@@ -741,7 +745,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // option of the setting above (e.g. of the mouse trigger)
     member _.AddCheck (engText: string, get: unit -> bool, set: bool -> unit, ?enabled: unit -> bool, ?indent: bool,
                        ?tip: string, ?key: string) =
-        let cb = checkBox engText get set
+        let cb = checkBox true engText get set
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> cb.Enabled <- f()); retext = ignore })
         if defaultArg indent false then
             cb.Margin <- Padding(cb.Margin.Left + 16, cb.Margin.Top, cb.Margin.Right, cb.Margin.Bottom)
@@ -758,7 +762,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         // The margins of a control of a row (3), the check boxes spaced by theirs
         let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                         WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding.Empty)
-        let made = [ for (engText, get, set) in checks -> checkBox engText get set :> Control ]
+        let made = [ for (engText, get, set) in checks -> checkBox false engText get set :> Control ]
         made |> List.iter panel.Controls.Add
         enabled |> Option.iter (fun f ->
             register { refresh = (fun () -> let b = f() in l.Enabled <- b; panel.Enabled <- b); retext = ignore })
@@ -770,7 +774,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     member _.AddCheckComboBox (engText: string, get: unit -> bool, set: bool -> unit,
                                items: (string * string) list, isCurrent: string -> bool, setItem: string -> unit,
                                ?enabled: unit -> bool, ?tip: string, ?key: string) =
-        let check = checkBox engText get set
+        let check = checkBox true engText get set
         let cb = comboBox items isCurrent setItem
         register {
             refresh = (fun () ->
