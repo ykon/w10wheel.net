@@ -881,9 +881,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 form.VisibleChanged.Add(fun _ -> if form.Visible && lv.Visible then describeAgain ()))
 
     // A group of its own (one panel): the other radio buttons of the page are not unchecked.
-    // enabled: as AddCheck.
+    // enabled: as AddCheck. itemEnabled: whether a choice (its ID) can be chosen (e.g. the custom
+    // table only if it is valid). itemTip: the tip and the key of a choice instead of tip and key
+    // (e.g. the custom table, of another setting).
     member _.AddRadioButtons (items: (string * string) list, isCurrent: string -> bool, set: string -> unit,
-                              ?enabled: unit -> bool, ?tip: string, ?key: string) =
+                              ?enabled: unit -> bool, ?tip: string, ?key: string,
+                              ?itemEnabled: string -> bool, ?itemTip: string -> (string * string) option) =
         let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                         FlowDirection = FlowDirection.TopDown, WrapContents = false,
                                         Margin = Padding(16, 0, 0, 0))
@@ -891,9 +894,13 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             let rb = new RadioButton(AutoSize = true)
             rb.CheckedChanged.Add(fun _ -> if rb.Checked then onChange (fun () -> set id))
             register {
-                refresh = (fun () -> rb.Checked <- isCurrent id)
+                refresh = (fun () ->
+                    itemEnabled |> Option.iter (fun f -> rb.Enabled <- f id)
+                    rb.Checked <- isCurrent id)
                 retext = (fun () -> rb.Text <- conv engText) }
-            tipOn [rb] tip key
+            match itemTip |> Option.bind (fun f -> f id) with
+            | Some(t, k) -> tipOn [rb] (Some t) (Some k)
+            | None -> tipOn [rb] tip key
             panel.Controls.Add(rb))
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> panel.Enabled <- f()); retext = ignore })
         addRow [panel :> Control, 3]

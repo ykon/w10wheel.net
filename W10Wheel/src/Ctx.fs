@@ -2333,6 +2333,9 @@ let private accelItems =
      DataID.M7, DataID.M7 + " (1.4 ... 6.7)"; DataID.M8, DataID.M8 + " (1.6 ... 7.7)";
      DataID.M9, DataID.M9 + " (1.8 ... 8.7)"]
 
+// The ID of the custom table among the choices of the table (not a value of accelMultiplier)
+let private CustomTableItem = "Custom"
+
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
 // menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
 // reloaded yet.
@@ -2502,14 +2505,27 @@ let private createSettingsDialog () =
     let customUsed () = not Accel.CustomDisabled && Accel.CustomTable
     addBoolIf accel "Enabled" DataID.accelTable accelUsed
         "Accelerates the scroll by the speed of the move, with the multipliers of the table"
-    // The multipliers are not used with the custom table (getAccelMultiplier)
-    accel.AddRadioButtons(accelItems, (fun id -> id = Accel.Multiplier.Name), setAccelMultiplier,
-                          enabled = (fun () -> accelUsed() && Accel.Table && not (customUsed())),
-                          tip = "The multipliers of the table", key = "accelMultiplier")
-    accel.AddCheck("Custom Table", (fun () -> getBooleanOfName DataID.customAccelTable),
-                   setBooleanOfName DataID.customAccelTable,
-                   enabled = (fun () -> accelUsed() && Accel.Table && not Accel.CustomDisabled),
-                   tip = "Uses customAccelThreshold and customAccelMultiplier of the properties file (only when they are valid)", key = "customAccelTable")
+    // The custom table is one of the choices of the table: chosen, it is used instead of the
+    // multipliers (getAccelMultiplier), which are kept (customAccelTable and accelMultiplier stay
+    // two settings, as in the files). Only a valid one can be chosen: if it is not (e.g. edited in
+    // the file), the multipliers used are shown chosen.
+    let isCurrentTable id =
+        if id = CustomTableItem then customUsed() else not (customUsed()) && id = Accel.Multiplier.Name
+    let setTable id =
+        if id = CustomTableItem then
+            setBooleanOfName DataID.customAccelTable true
+        else
+            setAccelMultiplier id
+            setBooleanOfName DataID.customAccelTable false
+    accel.AddRadioButtons(accelItems @ [CustomTableItem, "Custom Table"], isCurrentTable, setTable,
+                          enabled = (fun () -> accelUsed() && Accel.Table),
+                          tip = "The multipliers of the table", key = "accelMultiplier",
+                          itemEnabled = (fun id -> id <> CustomTableItem || not Accel.CustomDisabled),
+                          itemTip = (fun id ->
+                              if id = CustomTableItem then
+                                  Some("Uses customAccelThreshold and customAccelMultiplier of the properties file (only when they are valid)",
+                                       "customAccelTable")
+                              else None))
     // The custom table as read from the properties: why it cannot be checked (a warning if it is
     // not valid, else a plain text: the info icon is for the note of the page)
     accel.AddStatus((fun () ->
