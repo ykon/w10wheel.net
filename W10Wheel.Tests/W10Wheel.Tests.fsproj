@@ -16,6 +16,7 @@
     <Compile Include="WindowsDialogTests.fs" />
     <Compile Include="CustomTableDialogTests.fs" />
     <Compile Include="SettingsListTests.fs" />
+    <Compile Include="SettingsDialogTests.fs" />
     <Compile Include="StoreTests.fs" />
     <Compile Include="RemapTests.fs" />
     <Compile Include="CommandTests.fs" />

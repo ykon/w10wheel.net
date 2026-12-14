@@ -1,0 +1,95 @@
+﻿module SettingsDialogTests
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// The cards of the settings dialog (SettingsForm.SettingsDialog), shown hidden and never activated
+// (SettingsForm.showHiddenForTests): the explanations wrapped in them, the area of the pages scrolled
+
+open System
+open System.Drawing
+open System.Runtime.ExceptionServices
+open System.Threading
+open System.Windows.Forms
+open Xunit
+
+let private runOnSta (action: unit -> unit) =
+    let mutable err: exn option = None
+    let t = new Thread(fun () ->
+        try action ()
+        with e -> err <- Some e)
+    t.SetApartmentState(ApartmentState.STA)
+    t.Start()
+    t.Join()
+    match err with
+    | Some e -> ExceptionDispatchInfo.Capture(e).Throw()
+    | None -> ()
+
+let private pump () =
+    for _ in 1 .. 5 do
+        Application.DoEvents()
+        Thread.Sleep(10)
+
+let rec private all (c: Control) : Control seq =
+    seq {
+        yield c
+        for child in c.Controls do yield! all child }
+
+let private LONG =
+    "A long explanation of the setting, longer than the width of the page, so that it has to be wrapped "
+    + "into several lines in its card, with its switch kept on the right of the card"
+
+// A dialog with the pages made by addPages, shown hidden; closed after test
+let private withDialog (addPages: SettingsForm.SettingsDialog -> unit) (test: Form -> unit) =
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        addPages d
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            test form
+        finally
+            form.Dispose())
+
+[<Fact>]
+let ``a long explanation is wrapped in its card, the switch on its right`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddCheck("Name", (fun () -> true), ignore, tip = LONG, key = "name")
+        page.AddCheck("Option", (fun () -> false), ignore, indent = true, tip = LONG, key = "option")) (fun form ->
+        let cards = all form |> Seq.filter (fun c -> c :? SettingsForm.Card) |> Array.ofSeq
+        Assert.Equal(2, cards.Length)
+        for card in cards do
+            let check = all card |> Seq.pick (function :? CheckBox as c -> Some c | _ -> None)
+            let explanation = all card |> Seq.pick (function :? Label as l when l.Text = LONG -> Some l | _ -> None)
+            let inCard (c: Control) = card.RectangleToClient(c.RectangleToScreen(c.ClientRectangle))
+            // Wrapped: more than a line, left of the switch, in the card
+            Assert.True(explanation.Height >= 2 * explanation.Font.Height, sprintf "Height %d" explanation.Height)
+            Assert.True((inCard explanation).Right <= (inCard check).Left)
+            Assert.True((inCard check).Right <= card.ClientSize.Width)
+            // The name shown by the card, not by the switch
+            Assert.Equal("", check.Text))
+
+[<Fact>]
+let ``another page is shown from its top`` () =
+    withDialog (fun d ->
+        // Higher than any working area: the area of the pages scrolls
+        let high = d.AddPage "High"
+        for i in 1 .. 60 do
+            high.AddCheck(sprintf "Setting %d" i, (fun () -> false), ignore, tip = "Explanation", key = "k")
+        let other = d.AddPage "Other"
+        other.AddCheck("Setting", (fun () -> false), ignore)) (fun form ->
+        let content = all form |> Seq.pick (function :? Panel as p when p.AutoScroll -> Some p | _ -> None)
+        Assert.True(content.VerticalScroll.Visible)
+        Assert.True(form.Height <= Screen.FromControl(form).WorkingArea.Height)
+        content.AutoScrollPosition <- Point(0, 200)
+        Assert.NotEqual(0, content.AutoScrollPosition.Y)
+        let nav = all form |> Seq.choose (function :? RadioButton as r when r.Appearance = Appearance.Button -> Some r | _ -> None)
+                  |> Array.ofSeq
+        nav.[1].Checked <- true
+        pump ()
+        Assert.Equal(0, content.AutoScrollPosition.Y))

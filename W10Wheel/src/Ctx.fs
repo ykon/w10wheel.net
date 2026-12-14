@@ -2688,7 +2688,7 @@ let private createSettingsDialog () =
         page.AddList((fun () -> list.Programs), list.SetPrograms,
                      [ "Add from Window...", askWindows windowsTitle dialog.Owner
                        "Browse...", askPrograms programsTitle dialog.Owner ],
-                     "Remove", Apps.describeEntry, tip = tip)
+                     "Remove", Apps.describeEntry)
 
     addProgramListPage "Excluded Programs" "Scrolling Disabled" exclusions
         "Select windows to exclude" "Select programs to exclude"

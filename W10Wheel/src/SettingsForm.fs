@@ -50,11 +50,12 @@ let rec private commitNumbers (c: Control) =
 
 // The highlight color of the theme mixed with the window color (amount: 0.0 - 1.0 of the
 // highlight), as the selected item in the list of the settings of the browsers
-let private highlightTint (amount: float) =
-    let h = SystemColors.Highlight
+let private windowTint (c: Color) (amount: float) =
     let w = SystemColors.Window
     let mix (a: byte) (b: byte) = int (float b + (float a - float b) * amount)
-    Color.FromArgb(mix h.R w.R, mix h.G w.G, mix h.B w.B)
+    Color.FromArgb(mix c.R w.R, mix c.G w.G, mix c.B w.B)
+
+let private highlightTint (amount: float) = windowTint SystemColors.Highlight amount
 
 // A text asked in a small dialog centered on owner (e.g. the name of new properties), in the
 // language of W10Wheel (the input box of Visual Basic used the language of Windows and could not
@@ -636,54 +637,155 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
 
 // A note of a page (makeNoteRow; getNote: its kind and its text, already converted; None: empty),
 // and how it is refreshed and retexted. It keeps the height of a line when empty, so that its page
-// does not grow beyond its area when it shows (the area is fitted at Show). indent: as
-// SettingsPage.AddCheck.
-let private noteRow (getNote: unit -> (NoteKind * string) option) (indent: bool): Control * Binding =
+// does not grow beyond its area when it shows (the area is fitted at Show). Its wrap: the text
+// wrapped to fit in a width (that of a page: a long note does not go out of it).
+let private noteRow (getNote: unit -> (NoteKind * string) option): Control * Binding * (int -> unit) =
     let panel, icon, l, setIcon = makeNoteRow ()
-    if indent then panel.Margin <- Padding(19, 0, 3, 0)
     let show () =
         match getNote() with
         | Some(kind, text) -> showNote icon l setIcon kind text
         | None -> showNote icon l setIcon NoteKind.Plain ""
+    // The place of the icon (as high as a line: as wide) kept, also when it is hidden
+    let wrap (width: int) =
+        let w = width - panel.Margin.Horizontal - l.Font.Height - l.Margin.Horizontal
+        l.MaximumSize <- Size(max 1 w, 0)
     panel :> Control,
     { refresh = show
       retext = (fun () ->
           l.MinimumSize <- Size(0, l.Font.Height)
-          show ()) }
+          show ()) },
+    wrap
 
-// A page: rows of a label and a control (with the range of a number), or of a check box. A
-// change by the user sets the setting and calls changed (changedLater for a number); a change by
-// refresh (isRefreshing) does not. isReloading: the settings have been loaded (Reload, a switch of
-// the properties): a number being typed is dropped. tip (of the Add methods): an English text
-// shown on the controls (setTip), converted as the other texts; key: the name of the setting in
-// the properties file, shown after it (to find it in the file and the Readme).
+// The space of the pages at 96 DPI (scaled with the dialog): their width (the area of the pages, as
+// wide as this or as the rows above and below it), the indent of an option of the setting above
+// (e.g. of the mouse trigger), the space of the texts in a card from its sides, and the space added
+// between the groups of the settings (SettingsPage.AddGap)
+let private PAGE_WIDTH = 600
+let private INDENT = 24
+let private CARD_PADDING = 12
+let private GAP = 12
+
+// A card of a page (SettingsPage): a setting, its name and its explanation on the left, its controls
+// on the right, on a background of its own with rounded corners (as in the settings of Windows 11).
+// Its labels and check boxes take its color (BackColor, set by the page). In high contrast, a frame
+// in the color of the texts on the color of the window.
+type internal Card() as this =
+    inherit TableLayoutPanel()
+    do this.DoubleBuffered <- true
+
+    // The color of a card and of its frame: a little of the text color in the window color (lighter
+    // in the dark mode, darker in the light one)
+    static member Color = if SystemInformation.HighContrast then SystemColors.Window else windowTint SystemColors.WindowText 0.05
+    static member FrameColor =
+        if SystemInformation.HighContrast then SystemColors.WindowText else windowTint SystemColors.WindowText 0.1
+
+    override this.OnPaintBackground(e: PaintEventArgs) =
+        let g = e.Graphics
+        g.Clear(if isNull this.Parent then SystemColors.Window else this.Parent.BackColor)
+        g.SmoothingMode <- Drawing2D.SmoothingMode.AntiAlias
+        let r = Rectangle(0, 0, this.Width - 1, this.Height - 1)
+        let corner = Size(this.LogicalToDeviceUnits(8), this.LogicalToDeviceUnits(8))
+        use fill = new SolidBrush(this.BackColor)
+        g.FillRoundedRectangle(fill, r, corner)
+        use frame = new Pen(Card.FrameColor)
+        g.DrawRoundedRectangle(frame, r, corner)
+
+// A page: a card for each setting (Card: its name, its explanation and its controls), notes and
+// buttons between them. A change by the user sets the setting and calls changed (changedLater for
+// a number); a change by refresh (isRefreshing) does not. isReloading: the settings have been
+// loaded (Reload, a switch of the properties): a number being typed is dropped. tip (of the Add
+// methods): an English text, converted as the other texts, shown as the explanation of the
+// setting in its card; key: the name of the setting in the properties file, the tooltip of the
+// card and of its controls (setTip: to find it in the file and the Readme). addFit: what wraps
+// the texts of the page at its width (the dialog calls it with the width when it fits the pages).
 type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
                             isRefreshing: unit -> bool, changed: unit -> unit, changedLater: unit -> unit,
-                            flushChanged: unit -> unit, setTip: Control -> string -> string option -> unit,
-                            isReloading: unit -> bool, watchTips: Control -> unit) =
+                            flushChanged: unit -> unit, setTip: Control -> string option -> string option -> unit,
+                            isReloading: unit -> bool, watchTips: Control -> unit, addFit: (int -> unit) -> unit) =
     let mutable gap = false
 
-    let tipOn (controls: Control list) (tip: string option) (key: string option) =
-        tip |> Option.iter (fun t -> for c in controls do setTip c t key)
+    // The tooltip of the name of the setting alone (its explanation shown in its card)
+    let keyTipOn (controls: Control list) (key: string option) =
+        key |> Option.iter (fun k -> for c in controls do setTip c None (Some k))
 
-    let addRow (controls: (Control * int) list) =
+    // The tooltip of the explanation (and of the name of the setting, if any): on a control that
+    // does not show it (e.g. a button, a choice of its own)
+    let fullTipOn (controls: Control list) (tip: string option) (key: string option) =
+        tip |> Option.iter (fun t -> for c in controls do setTip c (Some t) key)
+
+    // A row of the page: across it
+    let addRow (c: Control) =
         // The space between the groups of settings (AddGap)
-        let extra = if gap then 10 else 0
+        let extra = if gap then GAP else 0
         gap <- false
 
         let row = table.RowCount
         table.RowCount <- row + 1
         table.RowStyles.Add(RowStyle(SizeType.AutoSize)) |> ignore
-        controls |> List.fold (fun col (c, span) ->
-            c.Margin <- Padding(c.Margin.Left, c.Margin.Top + extra, c.Margin.Right, c.Margin.Bottom)
-            table.Controls.Add(c, col, row)
-            table.SetColumnSpan(c, span)
-            col + span) 0 |> ignore
+        c.Margin <- Padding(c.Margin.Left, c.Margin.Top + extra, c.Margin.Right, c.Margin.Bottom)
+        table.Controls.Add(c, 0, row)
+        table.SetColumnSpan(c, table.ColumnCount)
 
     let label (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
         register { refresh = ignore; retext = (fun () -> l.Text <- conv engText) }
         l
+
+    // The explanation of a setting, in gray under its name
+    let explanation (engText: string) =
+        let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 2, 3, 0),
+                          ForeColor = SystemColors.GrayText)
+        register { refresh = ignore; retext = (fun () -> l.Text <- conv engText) }
+        l
+
+    // A card added to the page (Card): title (the name of the setting, if any) and tip (its
+    // explanation) on the left, wrapped to leave the place of right, which is on the right
+    // (centered on them); below under them (e.g. the choices). indent: an option of the setting
+    // above. key: the tooltip of the card and of its texts (keyTipOn: the callers put it on their
+    // controls). The tooltips of its disabled controls shown by the card (watchTips), and those of
+    // the card disabled by the page.
+    let card (title: Label option) (tip: string option) (right: Control option) (below: Control option)
+             (indent: bool) (key: string option) =
+        let c = new Card(ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                         Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
+                         Padding = Padding(CARD_PADDING - 3, 8, CARD_PADDING, 8),
+                         Margin = Padding((if indent then INDENT else 0), 0, 0, 4))
+        c.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+        c.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+        // At each retext (as the tints of the list of the pages)
+        register { refresh = ignore; retext = (fun () -> c.BackColor <- Card.Color) }
+        let texts = [ yield! Option.toList title |> List.map (fun l -> l :> Control)
+                      yield! Option.toList tip |> List.map (fun t -> explanation t :> Control) ]
+        // The texts one under the other in one cell: a higher right (e.g. a number and its range)
+        // does not space them
+        let left = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                       FlowDirection = FlowDirection.TopDown, WrapContents = false,
+                                       Anchor = AnchorStyles.Left, Margin = Padding.Empty)
+        texts |> List.iter left.Controls.Add
+        c.Controls.Add(left, 0, 0)
+        right |> Option.iter (fun r ->
+            r.Anchor <- AnchorStyles.Right
+            c.Controls.Add(r, 1, 0))
+        below |> Option.iter (fun b ->
+            c.Controls.Add(b, 0, 1)
+            c.SetColumnSpan(b, 2))
+        addFit (fun width ->
+            let rightWidth =
+                right |> Option.map (fun r -> r.GetPreferredSize(Size.Empty).Width + r.Margin.Horizontal)
+                |> Option.defaultValue 0
+            let w = width - c.Margin.Horizontal - c.Padding.Horizontal - rightWidth
+            for t in texts do t.MaximumSize <- Size(max 1 (w - t.Margin.Horizontal), 0))
+        keyTipOn (c :> Control :: texts) key
+        watchTips c
+        addRow c
+        c
+
+    // The controls on the right of a card, side by side
+    let side (controls: Control list) =
+        let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                        WrapContents = false, Margin = Padding.Empty)
+        controls |> List.iter panel.Controls.Add
+        panel
 
     let onChange (set: unit -> unit) =
         if not (isRefreshing()) then
@@ -706,26 +808,45 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
     // toggle: drawn as a switch (an on/off setting, as in the settings of Windows), not as a check
     // box (one of several choices, e.g. the modifier keys). The switch is drawn with the modern
-    // styles only (isModernStyles): a check box with the classic ones.
+    // styles only (isModernStyles): a check box with the classic ones. A switch has no text: its
+    // card shows the name (engText, its accessible name). The switch is drawn as large as its font
+    // (28 x 14 with the font of the dialog at 96 DPI): its font is larger, as large as the switches of
+    // Windows (40 x 20), made from that of the page at retext (at the DPI of the dialog) when its size
+    // changes. The fonts made are disposed with the switch only: one replaced was still used by it
+    // (measured with a disposed font, "Parameter is not valid").
     let checkBox (toggle: bool) (engText: string) (get: unit -> bool) (set: bool -> unit) =
         let cb = new CheckBox(AutoSize = true, Anchor = AnchorStyles.Left)
-        if toggle && isModernStyles() then cb.Appearance <- Appearance.ToggleSwitch
+        let switch = toggle && isModernStyles()
+        if switch then cb.Appearance <- Appearance.ToggleSwitch
+        let fonts = ResizeArray<Font>()
+        cb.Disposed.Add(fun _ -> for f in fonts do f.Dispose())
         cb.CheckedChanged.Add(fun _ -> onChange (fun () -> set cb.Checked))
-        register { refresh = (fun () -> cb.Checked <- get()); retext = (fun () -> cb.Text <- conv engText) }
+        register {
+            refresh = (fun () -> cb.Checked <- get())
+            retext = (fun () ->
+                if switch then
+                    let size = table.Font.Size * 1.4f
+                    if fonts.Count = 0 || fonts.[fonts.Count - 1].Size <> size then
+                        fonts.Add(new Font(table.Font.FontFamily, size, table.Font.Style, table.Font.Unit))
+                        cb.Font <- fonts.[fonts.Count - 1]
+                if toggle then cb.AccessibleName <- conv engText else cb.Text <- conv engText) }
         cb
 
-    // A note of the page (noteRow)
+    // A note of the page (noteRow), where the texts of the cards start (indent: of the indented
+    // cards), wrapped at the width of the page
     let addNote (getNote: unit -> (NoteKind * string) option) (indent: bool) =
-        let row, binding = noteRow getNote indent
+        let row, binding, wrap = noteRow getNote
+        row.Margin <- Padding((if indent then INDENT else 0) + CARD_PADDING, 0, 3, 4)
         register binding
-        addRow [row, 3]
+        addFit wrap
+        addRow row
 
     member _.AddGap () =
         gap <- true
 
     // A heading at the top of the page, larger and bold (e.g. what a list of programs is for, to
     // tell the pages of the lists apart). Its font made from that of the page at each retext (at
-    // the DPI of the dialog). tip: as AddCheck.
+    // the DPI of the dialog). tip: its explanation under it, wrapped at the width of the page.
     member _.AddHeading (engText: string, ?tip: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 0, 3, 6))
         let mutable font: Font = null
@@ -738,64 +859,59 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 l.Font <- font
                 if not (isNull old) then old.Dispose()
                 l.Text <- conv engText) }
-        tipOn [l] tip None
-        addRow [l :> Control, 3]
+        addRow l
+        tip |> Option.iter (fun t ->
+            let e = explanation t
+            e.Margin <- Padding(3, 0, 3, 8)
+            addFit (fun width -> e.MaximumSize <- Size(max 1 (width - e.Margin.Horizontal), 0))
+            addRow e)
 
-    // enabled: whether it can be changed (e.g. Dragged Lock for a drag trigger only); indent: an
-    // option of the setting above (e.g. of the mouse trigger)
+    // An on/off setting: a switch in its card. enabled: whether it can be changed (e.g. Dragged Lock
+    // for a drag trigger only), else its card is grayed; indent: an option of the setting above (e.g.
+    // of the mouse trigger).
     member _.AddCheck (engText: string, get: unit -> bool, set: bool -> unit, ?enabled: unit -> bool, ?indent: bool,
                        ?tip: string, ?key: string) =
         let cb = checkBox true engText get set
-        enabled |> Option.iter (fun f -> register { refresh = (fun () -> cb.Enabled <- f()); retext = ignore })
-        if defaultArg indent false then
-            cb.Margin <- Padding(cb.Margin.Left + 16, cb.Margin.Top, cb.Margin.Right, cb.Margin.Bottom)
-        tipOn [cb] tip key
-        addRow [cb :> Control, 3]
+        let c = card (Some(label engText)) tip (Some cb) None (defaultArg indent false) key
+        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Enabled <- f()); retext = ignore })
+        keyTipOn [cb] key
 
-    // Check boxes side by side after a label (e.g. the modifier keys of the drag triggers): each its
-    // text, how it is read and set. enabled, indent: as AddCheck, for all; tip: on all of them.
+    // Check boxes side by side in the card of labelText (e.g. the modifier keys of the drag
+    // triggers): each its text, how it is read and set. enabled, indent: as AddCheck.
     member _.AddChecks (labelText: string, checks: (string * (unit -> bool) * (bool -> unit)) list,
                         ?enabled: unit -> bool, ?indent: bool, ?tip: string, ?key: string) =
-        let l = label labelText
-        if defaultArg indent false then
-            l.Margin <- Padding(l.Margin.Left + 16, l.Margin.Top, l.Margin.Right, l.Margin.Bottom)
-        // The margins of a control of a row (3), the check boxes spaced by theirs
-        let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                        WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding.Empty)
         let made = [ for (engText, get, set) in checks -> checkBox false engText get set :> Control ]
-        made |> List.iter panel.Controls.Add
-        enabled |> Option.iter (fun f ->
-            register { refresh = (fun () -> let b = f() in l.Enabled <- b; panel.Enabled <- b); retext = ignore })
-        tipOn (l :> Control :: made) tip key
-        addRow [l :> Control, 1; panel :> Control, 2]
+        let c = card (Some(label labelText)) tip (Some(side made)) None (defaultArg indent false) key
+        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Enabled <- f()); retext = ignore })
+        keyTipOn made key
 
-    // A check box with the ComboBox of its choice on its right, enabled while it is checked (e.g.
-    // the keyboard trigger and its key). enabled: as AddCheck, for both.
+    // A switch with the ComboBox of its choice on its left, enabled while it is on (e.g. the keyboard
+    // trigger and its key). enabled: as AddCheck.
     member _.AddCheckComboBox (engText: string, get: unit -> bool, set: bool -> unit,
                                items: (string * string) list, isCurrent: string -> bool, setItem: string -> unit,
                                ?enabled: unit -> bool, ?tip: string, ?key: string) =
         let check = checkBox true engText get set
         let cb = comboBox items isCurrent setItem
+        check.Margin <- Padding(12, check.Margin.Top, check.Margin.Right, check.Margin.Bottom)
+        let c = card (Some(label engText)) tip (Some(side [cb; check])) None false key
         register {
             refresh = (fun () ->
                 let b = enabled |> Option.forall (fun f -> f())
-                check.Enabled <- b
+                c.Enabled <- b
                 cb.Enabled <- b && check.Checked)
             retext = ignore }
-        tipOn [check; cb] tip key
-        addRow [check :> Control, 1; cb :> Control, 2]
+        keyTipOn [check; cb] key
 
     // A button of an action (e.g. Restart as administrator), with an icon before its text (a stock
-    // icon of Windows, sized as the icons of the notes: also on a display of another DPI). enabled:
-    // as AddCheck (e.g. not while the action is in progress); indent: as AddCheck (e.g. an action of
-    // the choice above).
+    // icon of Windows, sized as the icons of the notes: also on a display of another DPI), where the
+    // texts of the cards start. enabled: as AddCheck (e.g. not while the action is in progress);
+    // indent: as AddCheck (e.g. an action of the choice above). tip: its tooltip (no card shows it).
     member _.AddButton (engText: string, onClick: unit -> unit, ?icon: StockIconId, ?enabled: unit -> bool,
                         ?tip: string, ?indent: bool) =
         // GrowAndShrink: GrowOnly kept a size scaled twice with an image (twice as high at 175%)
         let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
                            TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2))
-        if defaultArg indent false then
-            b.Margin <- Padding(b.Margin.Left + 16, b.Margin.Top, b.Margin.Right, b.Margin.Bottom)
+        b.Margin <- Padding((if defaultArg indent false then INDENT else 0) + CARD_PADDING, 0, 3, 4)
         let setIcon = stockIconSetter b b (fun () -> b.Image) (fun i -> b.Image <- i)
         // A number waiting to be stored first, as the buttons of the dialog do
         b.Click.Add(fun _ ->
@@ -806,16 +922,18 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             retext = (fun () ->
                 b.Text <- conv engText
                 icon |> Option.iter setIcon) }
-        tipOn [b] tip None
-        addRow [b :> Control, 3]
+        fullTipOn [b] tip None
+        addRow b
 
     // Buttons of actions side by side (e.g. Register and Unregister), each as AddButton without an
-    // icon: its text, its action and whether it is enabled. labelText: before them, as the label of a
-    // ComboBox (e.g. Auto start); tip: on all of them.
+    // icon: its text, its action and whether it is enabled. labelText: the name of their card (e.g.
+    // Auto start), tip its explanation; without labelText, a row where the texts of the cards start,
+    // tip the tooltip of the buttons.
     member _.AddButtons (buttons: (string * (unit -> unit) * (unit -> bool)) list, ?labelText: string, ?tip: string) =
         // The margins of a control of a row (3), the buttons spaced by theirs
         let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                        WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding.Empty)
+                                        WrapContents = false, Anchor = AnchorStyles.Left,
+                                        Margin = Padding(CARD_PADDING - 3, 0, 0, 4))
         let made =
             [ for (engText, onClick, enabled) in buttons ->
                 let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
@@ -832,12 +950,11 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         watchTips panel
         match labelText with
         | Some engText ->
-            let l = label engText
-            tipOn (l :> Control :: made) tip None
-            addRow [l :> Control, 1; panel :> Control, 2]
+            panel.Margin <- Padding.Empty
+            card (Some(label engText)) tip (Some panel) None false None |> ignore
         | None ->
-            tipOn made tip None
-            addRow [panel :> Control, 3]
+            fullTipOn made tip None
+            addRow panel
 
     // A short note (e.g. what a setting of the page depends on): Info if no kind
     member _.AddNote (engText: string, ?kind: NoteKind) =
@@ -849,8 +966,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     member _.AddStatus (getNote: unit -> (NoteKind * string) option, ?indent: bool) =
         addNote getNote (defaultArg indent false)
 
-    // A number out of its range cannot be entered (NumericUpDown keeps it in the range). enabled:
-    // as AddCheck; unit: shown after the range (e.g. ms).
+    // A number in its card, its range under it. A number out of its range cannot be entered
+    // (NumericUpDown keeps it in the range). enabled: as AddCheck; unit: shown after the range (e.g.
+    // ms).
     member _.AddNumber (name: string, low: int, up: int, get: unit -> int, set: int -> unit, ?enabled: unit -> bool,
                         ?unit: string, ?tip: string, ?key: string) =
         // Wider in the modern styles: their up and down buttons are side by side (at 96 DPI, scaled
@@ -890,26 +1008,26 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
         let rangeText =
             match unit with
-            | Some u -> sprintf "(%d - %d %s)" low up u
-            | None -> sprintf "(%d - %d)" low up
-        let range = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Text = rangeText)
-        let l = label name
-        enabled |> Option.iter (fun f ->
-            register {
-                refresh = (fun () ->
-                    let b = f()
-                    for c in [l :> Control; n; range] do c.Enabled <- b)
-                retext = ignore })
-        tipOn [l; n] tip key
-        addRow [l :> Control, 1; n :> Control, 1; range :> Control, 1]
+            | Some u -> sprintf "%d - %d %s" low up u
+            | None -> sprintf "%d - %d" low up
+        // Both centered (Anchor None): the range may be wider than the box (e.g. with ms)
+        n.Anchor <- AnchorStyles.None
+        let range = new Label(AutoSize = true, Anchor = AnchorStyles.None, Text = rangeText,
+                              ForeColor = SystemColors.GrayText)
+        let right = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1,
+                                         Margin = Padding.Empty)
+        right.Controls.Add(n, 0, 0)
+        right.Controls.Add(range, 0, 1)
+        let c = card (Some(label name)) tip (Some right) None false key
+        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Enabled <- f()); retext = ignore })
+        keyTipOn [n] key
 
     // items: the IDs of the choices and their texts; isCurrent: whether the ID is the setting
     member _.AddComboBox (engText: string, items: (string * string) list, isCurrent: string -> bool, set: string -> unit,
                           ?tip: string, ?key: string) =
         let cb = comboBox items isCurrent set
-        let l = label engText
-        tipOn [l; cb] tip key
-        addRow [l :> Control, 1; cb :> Control, 2]
+        card (Some(label engText)) tip (Some cb) None false key |> ignore
+        keyTipOn [cb] key
 
     // A list of items (e.g. the entries of the excluded programs) with the Add buttons and Remove
     // under it. get: the items; set: the items as they are to be (a change by the user). adds: the
@@ -922,14 +1040,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // stop the dialog (e.g. File.Exists waiting for a network share that does not answer), nor the
     // other items (up to 4 at a time, the others waiting): each is shown once looked up, meanwhile
     // as it was, or as it is written and found. An item still being looked up (or waiting) is not
-    // looked up again. A long item scrolls horizontally: the list keeps its width.
+    // looked up again. A long item scrolls horizontally: the list keeps its width (that of the page).
+    // No card: its explanation is that of the heading of the page (AddHeading).
     member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
-                      removeText: string, describe: string -> string * bool, ?tip: string, ?key: string) =
+                      removeText: string, describe: string -> string * bool, ?key: string) =
         // One column with no header: the items not found in gray after a warning icon. A key typed
         // selects an item by its text shown now (the search of the list, on the texts of its items).
         let lv = new ListView(View = View.Details, HeaderStyle = ColumnHeaderStyle.None, FullRowSelect = true,
-                              MultiSelect = true, HideSelection = false, Width = 380, Height = 150,
-                              Anchor = AnchorStyles.Left)
+                              MultiSelect = true, HideSelection = false, Height = 200,
+                              Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
         let column = lv.Columns.Add("")
         // The items shown (set by refresh), and their texts and whether they are found
         let mutable shown: string[] = [||]
@@ -1110,9 +1229,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 for (text, _, add) in addButtons do add.Text <- conv text
                 remove.Text <- conv removeText
                 fitList ()) }
-        tipOn [lv] tip key
-        addRow [lv :> Control, 3]
-        addRow [buttons :> Control, 3]
+        keyTipOn [lv] key
+        addRow lv
+        addRow buttons
 
         // The items looked up again when the list is shown
         let describeAgain () = describeLater ()
@@ -1127,16 +1246,16 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 // Only if the list is shown (its page): else when its page is shown (VisibleChanged above)
                 form.VisibleChanged.Add(fun _ -> if form.Visible && lv.Visible then describeAgain ()))
 
-    // A group of its own (one panel): the other radio buttons of the page are not unchecked.
-    // enabled: as AddCheck. itemEnabled: whether a choice (its ID) can be chosen (e.g. the custom
-    // table only if it is valid). itemTip: the tip and the key of a choice instead of tip and key
-    // (e.g. the custom table, of another setting).
+    // A group of its own (one panel): the other radio buttons of the page are not unchecked. In a
+    // card, under the explanation (tip). enabled: as AddCheck. itemEnabled: whether a choice (its
+    // ID) can be chosen (e.g. the custom table only if it is valid). itemTip: the tip and the key of
+    // a choice, its tooltip (e.g. the custom table, of another setting).
     member _.AddRadioButtons (items: (string * string) list, isCurrent: string -> bool, set: string -> unit,
                               ?enabled: unit -> bool, ?tip: string, ?key: string,
                               ?itemEnabled: string -> bool, ?itemTip: string -> (string * string) option) =
         let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                         FlowDirection = FlowDirection.TopDown, WrapContents = false,
-                                        Margin = Padding(16, 0, 0, 0))
+                                        Margin = Padding(0, 4, 0, 0))
         items |> List.iter (fun (id, engText) ->
             let rb = new RadioButton(AutoSize = true)
             rb.CheckedChanged.Add(fun _ -> if rb.Checked then onChange (fun () -> set id))
@@ -1146,14 +1265,17 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                     rb.Checked <- isCurrent id)
                 retext = (fun () -> rb.Text <- conv engText) }
             match itemTip |> Option.bind (fun f -> f id) with
-            | Some(t, k) -> tipOn [rb] (Some t) (Some k)
-            | None -> tipOn [rb] tip key
+            | Some(t, k) -> fullTipOn [rb] (Some t) (Some k)
+            | None -> keyTipOn [rb] key
             panel.Controls.Add(rb))
         // The tip of a choice disabled alone (itemEnabled): the mouse over it is seen by the panel,
         // not by the page
         watchTips panel
-        enabled |> Option.iter (fun f -> register { refresh = (fun () -> panel.Enabled <- f()); retext = ignore })
-        addRow [panel :> Control, 3]
+        let c = card None tip None (Some panel) false key
+        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Enabled <- f()); retext = ignore })
+
+// The settings dialog shown hidden and never activated, for the tests (as RemapForm)
+let mutable internal showHiddenForTests = false
 
 // The dialog: the properties at the top (AddPropertiesComboBox, AddPropertiesButton), the pages
 // (AddPage) with their list on the left, and Close. Closing hides it: it is made once, and shown
@@ -1193,7 +1315,7 @@ type SettingsDialog(conv: string -> string) =
     // again if RestorePending is called (e.g. Reload could not read the file)
     let mutable dropped = false
 
-    let form = new Form()
+    let form = new DialogForm(showHiddenForTests)
     // The layout is suspended until the first Show: see Show
     let mutable laidOut = false
     let root = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -1208,10 +1330,13 @@ type SettingsDialog(conv: string -> string) =
     let nav = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                   FlowDirection = FlowDirection.TopDown, WrapContents = false,
                                   Anchor = (AnchorStyles.Top ||| AnchorStyles.Left), Margin = Padding(3, 3, 8, 3))
-    let content = new Panel(BackColor = SystemColors.Window, Padding = Padding(12),
+    // A page higher than the screen allows scrolls (fitPages)
+    let content = new Panel(BackColor = SystemColors.Window, Padding = Padding(12), AutoScroll = true,
                             Anchor = (AnchorStyles.Top ||| AnchorStyles.Left))
     let navButtons = ResizeArray<RadioButton>()
     let pages = ResizeArray<TableLayoutPanel>()
+    // What wraps the texts of the pages at their width (SettingsPage: addFit)
+    let fits = ResizeArray<int -> unit>()
     // The buttons on the left (AddBottomButton, e.g. Reset to defaults), the hint, and Close
     let bottom = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                       ColumnCount = 3, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
@@ -1224,16 +1349,19 @@ type SettingsDialog(conv: string -> string) =
     // The short explanations of the settings, shown longer than the default (5 s) to be read
     let tips = new ToolTip(AutoPopDelay = 20000, InitialDelay = 500)
     // Also on the controls inside c: a NumericUpDown is covered by its text box and its buttons,
-    // which have their own tooltips (and are found under the mouse when it is disabled). key: the
-    // name of the setting in the properties file, on a line of its own.
-    let setTip (c: Control) (engText: string) (key: string option) =
+    // which have their own tooltips (and are found under the mouse when it is disabled). engText:
+    // the explanation (None: shown in the card); key: the name of the setting in the properties
+    // file, on a line of its own after it.
+    let setTip (c: Control) (engText: string option) (key: string option) =
         register {
             refresh = ignore
             retext = (fun () ->
                 let text =
-                    match key with
-                    | Some k -> sprintf "%s%s(%s)" (conv engText) Environment.NewLine k
-                    | None -> conv engText
+                    match engText, key with
+                    | Some t, Some k -> sprintf "%s%s(%s)" (conv t) Environment.NewLine k
+                    | Some t, None -> conv t
+                    | None, Some k -> k
+                    | None, None -> ""
                 tips.SetToolTip(c, text)
                 for child in c.Controls do tips.SetToolTip(child, text)) }
 
@@ -1242,8 +1370,8 @@ type SettingsDialog(conv: string -> string) =
     // text. The page shows it while the mouse is on such a control (also a radio button in a
     // disabled panel). As the ToolTip does: after its delay (InitialDelay, not as soon as the mouse
     // crosses such a control), and not again on the same control after it has gone (AutoPopDelay).
-    // Returns what watches a container of the page too (e.g. the panel of the buttons of a row):
-    // Windows sends the messages of its disabled controls to it, not to the page.
+    // Returns what watches a container of the page too (e.g. a card): Windows sends the messages of
+    // its disabled controls to it, not to the page.
     let showTipsOfDisabled (page: Control) : Control -> unit =
         // The control whose tip is shown, or waits for the delay
         let mutable shownFor: Control = null
@@ -1270,8 +1398,12 @@ type SettingsDialog(conv: string -> string) =
             // A NumericUpDown is covered by its text box and its buttons: the tip stays from one to
             // the other
             let c = match c.Parent with :? NumericUpDown as n -> n :> Control | _ -> c
-            let target =
-                if not (obj.ReferenceEquals(c, page)) && not c.Enabled && tips.GetToolTip(c) <> "" then c else null
+            // The outermost disabled control with a tip, up to the page: a card disabled (its texts
+            // and its controls in it), else a control disabled alone (e.g. a choice)
+            let rec outermost (c: Control) (found: Control) =
+                if isNull c || obj.ReferenceEquals(c, page) then found
+                else outermost c.Parent (if not c.Enabled && tips.GetToolTip(c) <> "" then c else found)
+            let target = outermost c null
             // Where the mouse is when it shows
             at <- Point(pt.X, pt.Y + page.LogicalToDeviceUnits(20))
             if not (obj.ReferenceEquals(target, shownFor)) then
@@ -1310,23 +1442,27 @@ type SettingsDialog(conv: string -> string) =
             let navW = navButtons |> Seq.map (fun b -> b.GetPreferredSize(Size.Empty).Width) |> Seq.fold max 0
             for b in navButtons do b.MinimumSize <- Size(navW, 0)
 
-            // The area of the pages does not size itself: as large as the largest page (it does
-            // not change with the page), as high as the list, and as wide as the rows above and
-            // below
-            let mutable w = 0
-            let mutable h = 0
-            for page in pages do
-                let size = page.GetPreferredSize(Size.Empty)
-                w <- max w size.Width
-                h <- max h size.Height
-
+            // The area of the pages does not size itself: as wide as PAGE_WIDTH or as the rows
+            // above and below, the texts of the pages wrapped at that width (with the place of the
+            // scroll bar); as high as the highest page (it does not change with the page) and as
+            // the list, but not higher than the working area of its display allows: a higher page
+            // scrolls
             let navSize = nav.GetPreferredSize(Size.Empty)
             let rowWidth (row: Control) = row.GetPreferredSize(Size.Empty).Width + row.Margin.Horizontal
             let besideNav =
                 max (rowWidth top) (rowWidth bottom)
                 - (navSize.Width + nav.Margin.Horizontal) - content.Margin.Horizontal
-            content.Size <- Size(max (w + content.Padding.Horizontal) besideNav,
-                                 max (h + content.Padding.Vertical) navSize.Height)
+            let width = max (content.LogicalToDeviceUnits(PAGE_WIDTH)) besideNav
+            let pageWidth =
+                width - content.Padding.Horizontal - SystemInformation.GetVerticalScrollBarWidthForDpi(content.DeviceDpi)
+            for fit in fits do fit pageWidth
+            let h = pages |> Seq.map (fun page -> page.GetPreferredSize(Size(pageWidth, 0)).Height) |> Seq.fold max 0
+            // The rest of the dialog as laid out (content as high as the list at least: the area
+            // of the pages makes its height)
+            let limit =
+                if form.IsHandleCreated then Screen.FromControl(form).WorkingArea.Height - (form.Height - content.Height)
+                else Int32.MaxValue
+            content.Size <- Size(width, max navSize.Height (min (h + content.Padding.Vertical) limit))
         finally
             nav.ResumeLayout(true)
             middle.ResumeLayout(true)
@@ -1386,6 +1522,9 @@ type SettingsDialog(conv: string -> string) =
         form.MaximizeBox <- false
         form.MinimizeBox <- false
         form.StartPosition <- FormStartPosition.CenterScreen
+        if showHiddenForTests then
+            form.Opacity <- 0.0
+            form.ShowInTaskbar <- false
         form.AutoSize <- true
         form.AutoSizeMode <- AutoSizeMode.GrowAndShrink
         try
@@ -1393,11 +1532,11 @@ type SettingsDialog(conv: string -> string) =
         with
             | _ -> ()
 
-        let hint, hintBinding =
+        let hint, hintBinding, _ =
             noteRow (fun () ->
                 match status () with
                 | Some note -> Some note
-                | None -> Some(NoteKind.Plain, conv "Changes are applied and saved at once")) false
+                | None -> Some(NoteKind.Plain, conv "Changes are applied and saved at once"))
         register hintBinding
         register { refresh = ignore; retext = (fun () -> closeButton.Text <- conv "Close") }
         closeButton.Click.Add(fun _ -> form.Close())
@@ -1458,9 +1597,11 @@ type SettingsDialog(conv: string -> string) =
 
     member _.AddPage (engText: string) =
         let index = pages.Count
-        // Top, not Fill: the rows would be spread over the height of the largest page
+        // Top, not Fill: the rows would be spread over the height of the largest page. As wide as
+        // the area of the pages (its rows across it), as high as its rows.
         let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                         ColumnCount = 3, Dock = DockStyle.Top, Visible = false)
+                                         ColumnCount = 1, Dock = DockStyle.Top, Visible = false)
+        table.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
         content.Controls.Add(table)
         pages.Add(table)
         let watchTips = showTipsOfDisabled table
@@ -1483,14 +1624,16 @@ type SettingsDialog(conv: string -> string) =
                     item.FlatAppearance.MouseDownBackColor <- highlightTint 0.3) }
         item.CheckedChanged.Add(fun _ ->
             if item.Checked then
-                pages |> Seq.iteri (fun i page -> page.Visible <- (i = index)))
+                pages |> Seq.iteri (fun i page -> page.Visible <- (i = index))
+                // From its top (another page may have been scrolled)
+                content.AutoScrollPosition <- Point.Empty)
         register { refresh = ignore; retext = (fun () -> item.Text <- conv engText) }
         navButtons.Add(item)
         nav.Controls.Add(item)
         if index = 0 then item.Checked <- true
 
         SettingsPage(conv, table, register, (fun () -> refreshing), (fun () -> changed ()), changedLater,
-                     flushChanged, setTip, (fun () -> readLists), watchTips)
+                     flushChanged, setTip, (fun () -> readLists), watchTips, fits.Add)
 
     member _.AddPropertiesLabel (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
@@ -1571,6 +1714,9 @@ type SettingsDialog(conv: string -> string) =
     // and centered on it
     member _.Owner = form :> IWin32Window
 
+    // The dialog itself, for the tests
+    member internal _.Form = form :> Form
+
     // Shows the settings again after a change in the dialog
     member _.RefreshValues () =
         refresh ()
@@ -1627,4 +1773,4 @@ type SettingsDialog(conv: string -> string) =
                     moveIntoWorkingArea form
             form.Show()
 
-        form.Activate()
+        if not showHiddenForTests then form.Activate()
