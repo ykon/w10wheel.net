@@ -1276,6 +1276,9 @@ type private CustomTableState =
 
 let mutable private customTableState = CustomNotWritten
 
+// The keys of the custom table in the properties
+let private CustomTableKeys = [DataID.customAccelThreshold; DataID.customAccelMultiplier]
+
 // Why a custom table cannot be used, as its lines are checked: the thresholds are looked up in
 // ascending order (Windows.getNearestIndex), and a multiplier that is not a number (NaN, Infinity:
 // parsed without error) would make the delta invalid
@@ -1817,9 +1820,16 @@ let private tryLoadProperties (name: string): exn option =
         Some(FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path))
     | Error e -> Some e
 
-// The settings changed since they were loaded or stored (current: as running)
+// The settings changed since they were loaded or stored (current: as running). The thresholds and
+// the multipliers of the custom table together: one written alone could be of another length than
+// the other in the file (e.g. a row added there, and the multipliers changed in W10Wheel).
 let private changedSettings (current: Properties.Properties) =
-    current.Keys |> List.filter (fun k -> current.GetPropertyOption k <> storedSettings.GetPropertyOption k)
+    let changed = current.Keys |> List.filter (fun k -> current.GetPropertyOption k <> storedSettings.GetPropertyOption k)
+    if CustomTableKeys |> List.exists (fun k -> List.contains k changed) then
+        let others = CustomTableKeys |> List.filter (fun k -> not (List.contains k changed) && (current.GetPropertyOption k).IsSome)
+        changed @ others
+    else
+        changed
 
 // Only the settings changed since they were loaded (or stored) are written, in the file as it is
 // now: what was edited in it meanwhile (other settings too), its other keys (e.g.

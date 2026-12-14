@@ -298,3 +298,20 @@ let ``a custom table set is stored, and its lines read are not written again`` (
     Assert.Contains("customAccelThreshold=0, 20 # mine", text)
     Assert.Contains("customAccelMultiplier=0.5, 3.25", text)
     Assert.Equal(None, status ())
+
+// The file edited outside W10Wheel and not reloaded
+let private editFile (lines: string[]) =
+    File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
+
+[<Fact>]
+let ``the thresholds and the multipliers of the custom table are written together`` () =
+    loadEmpty ()
+    editFile [| "customAccelThreshold=1,3"; "customAccelMultiplier=1.0,2.0" |]
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    // A row added in the file, then the multipliers only changed in the dialog
+    editFile [| "customAccelThreshold=1,3,5"; "customAccelMultiplier=1.0,2.0" |]
+    Ctx.ForTests.setCustomTable [| 1; 3 |] [| 1.0; 4.0 |]
+    Ctx.storeProperties ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=1, 3\r\n", text)
+    Assert.Contains("customAccelMultiplier=1.0, 4.0\r\n", text)
