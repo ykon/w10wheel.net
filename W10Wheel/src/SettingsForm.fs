@@ -815,14 +815,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // (28 x 14 with the font of the dialog at 96 DPI): its font is larger, as large as the switches of
     // Windows (40 x 20), made from that of the page at retext (at the DPI of the dialog) when its size
     // changes. The fonts made are disposed with the switch only: one replaced was still used by it
-    // (measured with a disposed font, "Parameter is not valid").
-    let checkBox (toggle: bool) (engText: string) (get: unit -> bool) (set: bool -> unit) =
+    // (measured with a disposed font, "Parameter is not valid"). byUser: called with what the user
+    // checked (not by refresh).
+    let makeCheckBox (toggle: bool) (engText: string) (get: unit -> bool) (byUser: bool -> unit) =
         let cb = new CheckBox(AutoSize = true, Anchor = AnchorStyles.Left)
         let switch = toggle && isModernStyles()
         if switch then cb.Appearance <- Appearance.ToggleSwitch
         let fonts = ResizeArray<Font>()
         cb.Disposed.Add(fun _ -> for f in fonts do f.Dispose())
-        cb.CheckedChanged.Add(fun _ -> onChange (fun () -> set cb.Checked))
+        cb.CheckedChanged.Add(fun _ -> if not (isRefreshing()) then byUser cb.Checked)
         register {
             refresh = (fun () -> cb.Checked <- get())
             retext = (fun () ->
@@ -833,6 +834,10 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                         cb.Font <- fonts.[fonts.Count - 1]
                 if toggle then cb.AccessibleName <- conv engText else cb.Text <- conv engText) }
         cb
+
+    // A check box (or a switch) of a setting: set, then changed
+    let checkBox (toggle: bool) (engText: string) (get: unit -> bool) (set: bool -> unit) =
+        makeCheckBox toggle engText get (fun b -> onChange (fun () -> set b))
 
     // A note of the page (noteRow), where the texts of the cards start (indent: of the indented
     // cards), wrapped at the width of the page
@@ -877,6 +882,20 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let c = card (Some(label engText)) tip (Some cb) None (defaultArg indent false) key
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Enabled <- f()); retext = ignore })
         keyTipOn [cb] key
+
+    // A switch of an action, not of a setting (e.g. the auto start, registered when it is turned
+    // on): get, what it shows (e.g. registered); toggled, called with what the user turned it to
+    // (nothing stored, changed not called: the action refreshes the dialog when it is done).
+    // enabled: of the switch only, as the button of AddButton (its explanation stays readable).
+    member _.AddSwitch (engText: string, get: unit -> bool, toggled: bool -> unit, ?enabled: unit -> bool,
+                        ?tip: string) =
+        let sw =
+            makeCheckBox true engText get (fun on ->
+                // A number waiting to be stored first, as the buttons of the dialog do
+                flushChanged ()
+                toggled on)
+        card (Some(label engText)) tip (Some sw) None false None |> ignore
+        enabled |> Option.iter (fun f -> register { refresh = (fun () -> sw.Enabled <- f()); retext = ignore })
 
     // Check boxes side by side in the card of labelText (e.g. the modifier keys of the drag
     // triggers): each its text, how it is read and set. enabled, indent: as AddCheck.
@@ -943,37 +962,6 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                         l.Invalidate()) }
                 l)
         card title tip (Some b) None (defaultArg indent false) None |> ignore
-
-    // Buttons of actions side by side (e.g. Register and Unregister), each as AddButton without an
-    // icon: its text, its action and whether it is enabled. labelText: the name of their card (e.g.
-    // Auto start), tip its explanation; without labelText, a row where the texts of the cards start,
-    // tip the tooltip of the buttons.
-    member _.AddButtons (buttons: (string * (unit -> unit) * (unit -> bool)) list, ?labelText: string, ?tip: string) =
-        // The margins of a control of a row (3), the buttons spaced by theirs
-        let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                        WrapContents = false, Anchor = AnchorStyles.Left,
-                                        Margin = Padding(CARD_PADDING - 3, 0, 0, 4))
-        let made =
-            [ for (engText, onClick, enabled) in buttons ->
-                let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
-                                   Padding = Padding(8, 2, 8, 2))
-                b.Click.Add(fun _ ->
-                    flushChanged ()
-                    onClick ())
-                register {
-                    refresh = (fun () -> b.Enabled <- enabled())
-                    retext = (fun () -> b.Text <- conv engText) }
-                panel.Controls.Add(b)
-                b :> Control ]
-        // The tips of the buttons disabled (e.g. not administrator)
-        watchTips panel
-        match labelText with
-        | Some engText ->
-            panel.Margin <- Padding.Empty
-            card (Some(label engText)) tip (Some panel) None false None |> ignore
-        | None ->
-            fullTipOn made tip None
-            addRow panel
 
     // A short note (e.g. what a setting of the page depends on): Info if no kind
     member _.AddNote (engText: string, ?kind: NoteKind) =

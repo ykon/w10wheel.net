@@ -19,14 +19,14 @@ let private JapaneseMessage =
             "W10Wheel が管理者として実行されていない場合に確認します";
 
         "Auto start", "自動起動";
-        "Registered for another W10Wheel.exe", "別の W10Wheel.exe で登録済み";
-        "Disabled in Task Scheduler (Register enables it)", "タスクスケジューラーで無効になっています (「登録」で有効化)";
-        "Changed in Task Scheduler (Register repairs it)", "タスクスケジューラーで変更されています (「登録」で修復)";
+        "Registered for another W10Wheel.exe (turned on, it is replaced)", "別の W10Wheel.exe で登録済みです (オンにすると置き換え)";
+        "Disabled in Task Scheduler (turned on, it is enabled)", "タスクスケジューラーで無効になっています (オンにすると有効化)";
+        "Changed in Task Scheduler (turned on, it is repaired)", "タスクスケジューラーで変更されています (オンにすると修復)";
         "The task could not be read", "タスクを読み取れません";
         "Register", "登録";
         "Unregister", "解除";
-        "A task of Task Scheduler: W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control",
-            "タスクスケジューラーのタスクとして登録し、サインイン時に W10Wheel を管理者として起動します (UAC の確認なし)";
+        "W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control\nRegistered as a task of Task Scheduler",
+            "サインイン時に W10Wheel を管理者として起動します (UAC の確認なし)\nタスクスケジューラーのタスクとして登録します";
         "Available when W10Wheel is running as administrator", "管理者として実行中のみ登録・解除できます";
         "Register the auto start?", "自動起動を登録しますか？";
         "W10Wheel starts as administrator when this user signs in (a task of Task Scheduler).",
