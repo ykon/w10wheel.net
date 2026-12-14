@@ -115,6 +115,9 @@ type SwitchBox() as this =
     // Drawn (animated): the place of the thumb and the color turned on (0 off, 1 on), the mouse
     // over it and the focus (0 - 1)
     let mutable initialized = false
+    // Between MouseEnter and MouseLeave (not the cursor over it: a dialog over the switch takes the
+    // mouse with the cursor still there)
+    let mutable hovered = false
     let mutable position = 0f
     let mutable hover = 0f
     let mutable focus = 0f
@@ -136,23 +139,29 @@ type SwitchBox() as this =
     // From where it is drawn to the targets: at once if the animations of Windows are off, or the
     // switch is not shown (e.g. set by refresh before the dialog is shown)
     let animate () =
-        if not initialized || not this.IsHandleCreated || not this.Visible
+        if position = toPosition && hover = toHover && focus = toFocus then
+            // Nothing to move (e.g. the focus taken by a click, with no focus cues)
+            timer.Stop()
+        elif not initialized || not this.IsHandleCreated || not this.Visible
            || not Application.SystemVisualSettings.ClientAreaAnimationEnabled then
             initialized <- true
             settle ()
+            this.Invalidate()
         else
             fromPosition <- position
             fromHover <- hover
             fromFocus <- focus
             clock.Restart()
             timer.Start()
-        this.Invalidate()
+            this.Invalidate()
+
+    let target () =
+        toPosition <- (if this.Checked then 1f else 0f)
+        toHover <- (if hovered && this.Enabled then 1f else 0f)
+        toFocus <- (if this.Focused && this.ShowFocusCues then 1f else 0f)
 
     let retarget () =
-        toPosition <- (if this.Checked then 1f else 0f)
-        toHover <- (if this.ClientRectangle.Contains(this.PointToClient(Cursor.Position)) && this.IsHandleCreated
-                       && this.Enabled then 1f else 0f)
-        toFocus <- (if this.Focused && this.ShowFocusCues then 1f else 0f)
+        target ()
         animate ()
 
     do
@@ -180,10 +189,12 @@ type SwitchBox() as this =
 
     override this.OnMouseEnter(e) =
         base.OnMouseEnter(e)
+        hovered <- true
         retarget ()
 
     override this.OnMouseLeave(e) =
         base.OnMouseLeave(e)
+        hovered <- false
         retarget ()
 
     override this.OnGotFocus(e) =
@@ -194,18 +205,32 @@ type SwitchBox() as this =
         base.OnLostFocus(e)
         retarget ()
 
+    // The focus cues shown by a key after a focus taken by a click
+    override this.OnChangeUICues(e) =
+        base.OnChangeUICues(e)
+        retarget ()
+
     override this.OnEnabledChanged(e) =
         base.OnEnabledChanged(e)
         retarget ()
+        // Its colors changed with no move
+        this.Invalidate()
 
     override this.OnVisibleChanged(e) =
         base.OnVisibleChanged(e)
+        if not this.Visible then
+            hovered <- false
+            target ()
         // Shown where it is, not moving from where it was hidden
         settle ()
 
     // Not Windows Forms' drawing (base.OnPaint)
     override this.OnPaint(e: PaintEventArgs) =
-        if not initialized then retarget ()
+        // Drawn where it is at first (in this paint, not asking for another)
+        if not initialized then
+            initialized <- true
+            target ()
+            settle ()
         let g = e.Graphics
         g.Clear(this.BackColor)
         let m = metricsOf this
