@@ -2490,12 +2490,12 @@ let private createSettingsDialog () =
                         (fun id -> ProcessPriority.getPriority id = getProcessPriority()), setPriority,
                         tip = "The priority of the process of W10Wheel", key = "processPriority")
     general.AddGap()
-    // Not as administrator: said, and the restart offered (as at startup)
+    // Not as administrator: said by the card of the restart, offered as at startup
     if not (isAdmin()) then
-        general.AddNote("W10Wheel is not running as administrator", DialogParts.NoteKind.Warning)
         general.AddButton("Restart as administrator", (fun () -> restartAsAdmin dialog.Owner),
                           icon = Drawing.StockIconId.Shield, enabled = (fun () -> not restarting),
-                          tip = "Windows asks for permission (User Account Control)")
+                          tip = "Windows asks for permission (User Account Control)",
+                          warning = "W10Wheel is not running as administrator")
     addBool general "Ask to restart as administrator at startup" DataID.adminCheck
         "Asked when W10Wheel is not running as administrator"
     // SessionEvents.scheduleReinstall

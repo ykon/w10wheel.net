@@ -904,16 +904,17 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             retext = ignore }
         keyTipOn [check; cb] key
 
-    // A button of an action (e.g. Restart as administrator), with an icon before its text (a stock
-    // icon of Windows, sized as the icons of the notes: also on a display of another DPI), where the
-    // texts of the cards start. enabled: as AddCheck (e.g. not while the action is in progress);
-    // indent: as AddCheck (e.g. an action of the choice above). tip: its tooltip (no card shows it).
+    // A button of an action (e.g. Restart as administrator) in a card, with its explanation (tip),
+    // and an icon before its text (a stock icon of Windows, sized as the icons of the notes: also on
+    // a display of another DPI). enabled: as AddCheck (e.g. not while the action is in progress),
+    // the button only; indent: as AddCheck (e.g. an action of the choice above). warning: the name
+    // of the card, after the warning icon (what the button is for, e.g. not running as
+    // administrator), as it is while the button is disabled.
     member _.AddButton (engText: string, onClick: unit -> unit, ?icon: StockIconId, ?enabled: unit -> bool,
-                        ?tip: string, ?indent: bool) =
+                        ?tip: string, ?indent: bool, ?warning: string) =
         // GrowAndShrink: GrowOnly kept a size scaled twice with an image (twice as high at 175%)
         let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
                            TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2))
-        b.Margin <- Padding((if defaultArg indent false then INDENT else 0) + CARD_PADDING, 0, 3, 4)
         let setIcon = stockIconSetter b b (fun () -> b.Image) (fun i -> b.Image <- i)
         // A number waiting to be stored first, as the buttons of the dialog do
         b.Click.Add(fun _ ->
@@ -924,8 +925,24 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             retext = (fun () ->
                 b.Text <- conv engText
                 icon |> Option.iter setIcon) }
-        fullTipOn [b] tip None
-        addRow b
+        // The icon drawn in the left padding of the label (in the middle of its height), its text
+        // after it: not its Image, drawn inside its padding (over the text)
+        let title =
+            warning |> Option.map (fun engText ->
+                let l = label engText
+                let mutable image: Image = null
+                let setWarning = stockIconSetter l l (fun () -> image) (fun i -> image <- i)
+                l.Paint.Add(fun e ->
+                    if not (isNull image) then
+                        e.Graphics.DrawImage(image, 0, (l.Height - image.Height) / 2, image.Width, image.Height))
+                register {
+                    refresh = ignore
+                    retext = (fun () ->
+                        setWarning StockIconId.Warning
+                        l.Padding <- Padding(image.Width + l.LogicalToDeviceUnits(4), 0, 0, 0)
+                        l.Invalidate()) }
+                l)
+        card title tip (Some b) None (defaultArg indent false) None |> ignore
 
     // Buttons of actions side by side (e.g. Register and Unregister), each as AddButton without an
     // icon: its text, its action and whether it is enabled. labelText: the name of their card (e.g.
