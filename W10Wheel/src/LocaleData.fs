@@ -11,7 +11,7 @@ let private JapaneseMessage =
         AdminMessage, "そのため、一部のプログラム (管理者として実行されているもの) のウィンドウでは機能しません。管理者として実行することを推奨します。";
         "Restart as administrator", "管理者として再起動";
         "Windows asks for permission (User Account Control)", "UAC の確認が表示されます";
-        "Continue without administrator rights", "このまま実行";
+        "Continue anyway", "このまま実行";
         "More info (Wiki)", "詳細 (Wiki)";
         "Do not ask again", "次回から表示しない";
         "Ask to restart as administrator at startup", "起動時に管理者として再起動するか確認する";

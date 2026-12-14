@@ -221,7 +221,7 @@ let askRestartAsAdmin (conv: string -> string) (openLink: string -> unit): bool 
     let dontAsk = new CheckBox(AutoSize = true, Margin = Padding(0, 0, 0, 8))
     let restart = new DialogButton(DialogResult = DialogResult.Yes, TextImageRelation = TextImageRelation.ImageBeforeText,
                                    Padding = Padding(8, 2, 8, 2))
-    let continueWithout = new DialogButton(DialogResult = DialogResult.No, Padding = Padding(8, 2, 8, 2))
+    let continueAnyway = new DialogButton(DialogResult = DialogResult.No, Padding = Padding(8, 2, 8, 2))
     // What the restart does: the note of the command link of the task dialog before, a tip as in the
     // Java version
     use tips = new ToolTip()
@@ -243,14 +243,14 @@ let askRestartAsAdmin (conv: string -> string) (openLink: string -> unit): bool 
                buttonsGap = 12
                footer = None
                body = [text; link; dontAsk]
-               buttons = [restart :> Button; continueWithout]
+               buttons = [restart :> Button; continueAnyway]
                texts = (fun () ->
                    text.Text <- conv LocaleData.AdminMessage
                    link.Text <- conv "More info (Wiki)"
                    setLinkColors link
                    dontAsk.Text <- conv "Do not ask again"
                    restart.Text <- conv "Restart as administrator"
-                   continueWithout.Text <- conv "Continue without administrator rights"
+                   continueAnyway.Text <- conv "Continue anyway"
                    tips.SetToolTip(restart, conv "Windows asks for permission (User Account Control)"))
                fit = setShield
                prepare = (fun form ->
