@@ -1292,14 +1292,11 @@ let internal checkCustomTable (thresholds: int[]) (multipliers: double[]): Custo
     else None
 
 // The custom table as written in the file: invariant numbers separated by ", " (as in the Readme),
-// a multiplier with its decimal point (1.0); "R": read back as the same number
+// a multiplier as the settings dialog shows it (SettingsForm.multiplierText)
 let internal formatCustomTable (thresholds: int[]) (multipliers: double[]): string * string =
     let inv = Globalization.CultureInfo.InvariantCulture
-    let num (d: double) =
-        let s = d.ToString("R", inv)
-        if s.Contains('.') || s.Contains('E') then s else s + ".0"
     String.Join(", ", thresholds |> Array.map (fun n -> n.ToString(inv))),
-    String.Join(", ", multipliers |> Array.map num)
+    String.Join(", ", multipliers |> Array.map SettingsForm.multiplierText)
 
 // Write the settings to p. The custom accel table too, if it is valid: its lines as they were read
 // are not written again (the same numbers, as at the load: storedSettings), only when it is set
@@ -2373,6 +2370,36 @@ let private accelItems =
 // The ID of the custom table among the choices of the table (not a value of accelMultiplier)
 let private CustomTableItem = "Custom"
 
+// The custom table edited in a dialog over the settings dialog: started from the table of the
+// properties (its numbers as they are in the file if it is not valid, to be fixed), else from the
+// table chosen. Set by OK, chosen (it is made to be used), and stored as the other settings.
+let private editCustomTable (dialog: SettingsForm.SettingsDialog) =
+    let inv = Globalization.CultureInfo.InvariantCulture
+    let texts (t: int[]) (m: double[]) =
+        t |> Array.map (fun n -> n.ToString(inv)), m |> Array.map SettingsForm.multiplierText
+    let initial =
+        match customTableState with
+        | CustomLoaded(t, m) -> texts t m
+        | CustomInvalid _ ->
+            let raw key = try prop.GetArray(key) with :? KeyNotFoundException -> [||]
+            raw DataID.customAccelThreshold, raw DataID.customAccelMultiplier
+        | CustomNotWritten -> texts DefaultAccelThreshold Accel.Multiplier.DArray
+    let tables = accelItems |> List.map (fun (id, text) -> text, DefaultAccelThreshold, (getAccelMultiplierOfName id).DArray)
+    // As the file is checked (setCustomAccelOfProperty): the rows have both numbers
+    let validate t m =
+        match checkCustomTable t m with
+        | Some ThresholdsInvalid -> Some "The thresholds must be ascending numbers of 0 or more"
+        | Some MultipliersInvalid -> Some "The multipliers must be numbers of 0 or more"
+        | Some LengthsDiffer -> Some "Not used: the numbers of thresholds and multipliers differ"
+        | None -> None
+    match SettingsForm.askCustomTable dialog.Owner convLang (convLang "Custom Table") initial tables validate with
+    | Some(t, m) ->
+        setCustomTable t m
+        setBooleanOfName DataID.customAccelTable true
+        storeProperties()
+        dialog.RefreshValues()
+    | None -> ()
+
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
 // menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
 // reloaded yet.
@@ -2560,20 +2587,21 @@ let private createSettingsDialog () =
                           itemEnabled = (fun id -> id <> CustomTableItem || not Accel.CustomDisabled),
                           itemTip = (fun id ->
                               if id = CustomTableItem then
-                                  Some("Uses customAccelThreshold and customAccelMultiplier of the properties file (only when they are valid)",
-                                       "customAccelTable")
+                                  Some("The table made with Edit... (only when it is valid)", "customAccelTable")
                               else None))
     // The custom table as read from the properties: why it cannot be checked (a warning if it is
     // not valid, else a plain text: the info icon is for the note of the page)
     accel.AddStatus((fun () ->
         match customTableState with
-        | CustomNotWritten -> Some(DialogParts.NoteKind.Plain, convLang "Not in the properties file")
+        | CustomNotWritten -> Some(DialogParts.NoteKind.Plain, convLang "Not made yet")
         | CustomInvalid why -> Some(DialogParts.NoteKind.Warning, convLang why)
         | CustomLoaded(t, m) ->
             let num (d: float) = d.ToString(Globalization.CultureInfo.InvariantCulture)
             Some(DialogParts.NoteKind.Plain,
                  String.Format(convLang "Loaded: {0} steps (thresholds {1} ... {2}, multipliers {3} ... {4})",
                                t.Length, t.[0], t.[t.Length - 1], num m.[0], num m.[m.Length - 1]))), indent = true)
+    accel.AddButton("Edit...", (fun () -> editCustomTable dialog), enabled = (fun () -> accelUsed() && Accel.Table),
+                    tip = "Makes the custom table: the multiplier of each threshold of the move", indent = true)
     accel.AddNote "Not used while Real Wheel Mode is enabled"
 
     let realWheel = dialog.AddPage "Real Wheel Mode"

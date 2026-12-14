@@ -1,0 +1,116 @@
+﻿module CustomTableDialogTests
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// The dialog of the custom accel table (SettingsForm.customTableDialog), shown hidden and never
+// activated (DialogForm): its cells set and its buttons clicked in code
+
+open System
+open System.Runtime.ExceptionServices
+open System.Threading
+open System.Windows.Forms
+open Xunit
+
+let private runOnSta (action: unit -> unit) =
+    let mutable err: exn option = None
+    let t = new Thread(fun () ->
+        try action ()
+        with e -> err <- Some e)
+    t.SetApartmentState(ApartmentState.STA)
+    t.Start()
+    t.Join()
+    match err with
+    | Some e -> ExceptionDispatchInfo.Capture(e).Throw()
+    | None -> ()
+
+let private M5 = "M5 (1.0 ... 4.8)", [| 1; 2; 3 |], [| 1.0; 1.3; 1.7 |]
+
+// As Ctx checks the numbers (Ctx.checkCustomTable)
+let private validate (t: int[]) (m: double[]) =
+    match Ctx.checkCustomTable t m with
+    | Some Ctx.ThresholdsInvalid -> Some "thresholds"
+    | Some Ctx.MultipliersInvalid -> Some "multipliers"
+    | Some Ctx.LengthsDiffer -> Some "lengths"
+    | None -> None
+
+// The dialog shown hidden, started from initial. An exception of an event of the dialog fails the
+// test (not shown in the dialog of WinForms).
+let private withDialog (initial: string[] * string[]) (test: SettingsForm.CustomTableDialog -> unit) =
+    runOnSta (fun () ->
+        let mutable error: exn option = None
+        let onError = ThreadExceptionEventHandler(fun _ e -> if error.IsNone then error <- Some e.Exception)
+        Application.add_ThreadException onError
+        let d = SettingsForm.customTableDialog id "Test" initial [ M5 ] validate true
+        try
+            d.form.Show()
+            Assert.Null(Form.ActiveForm)
+            test d
+        finally
+            d.form.Dispose()
+            Application.remove_ThreadException onError
+        error |> Option.iter raise)
+
+let private setCell (d: SettingsForm.CustomTableDialog) (row: int) (col: int) (text: string) =
+    d.grid.Rows.[row].Cells.[col].Value <- text
+
+// The rows of the grid (not the row of a new one)
+let private rowCount (d: SettingsForm.CustomTableDialog) =
+    d.grid.Rows.Count - (if d.grid.AllowUserToAddRows then 1 else 0)
+
+[<Fact>]
+let ``the table is read from the rows, an empty row skipped`` () =
+    withDialog ([| "1"; "10"; "" |], [| "1.0"; "2.5"; "" |]) (fun d ->
+        Assert.Equal(3, rowCount d)
+        Assert.Equal("", d.error.Text)
+        Assert.Equal(Some([| 1; 10 |], [| 1.0; 2.5 |]), d.table ()))
+
+[<Fact>]
+let ``the numbers of an invalid table are shown, with why`` () =
+    // As read from a file: more thresholds than multipliers, not ascending
+    withDialog ([| "5"; "1"; "x" |], [| "1.0"; "2.0" |]) (fun d ->
+        Assert.Equal(3, rowCount d)
+        Assert.Equal("The thresholds must be whole numbers", d.error.Text)
+        Assert.Equal("The thresholds must be whole numbers", d.grid.Rows.[2].Cells.[0].ErrorText)
+        Assert.Equal("The multipliers must be numbers", d.grid.Rows.[2].Cells.[1].ErrorText)
+        Assert.Equal(None, d.table ())
+
+        // The row fixed: the thresholds are not ascending
+        setCell d 2 0 "10"
+        setCell d 2 1 "3.0"
+        Assert.Equal("", d.grid.Rows.[2].Cells.[0].ErrorText)
+        Assert.Equal("thresholds", d.error.Text)
+        setCell d 0 0 "0"
+        Assert.Equal("", d.error.Text)
+        Assert.Equal(Some([| 0; 1; 10 |], [| 1.0; 2.0; 3.0 |]), d.table ()))
+
+[<Fact>]
+let ``Copy replaces the rows, Insert Row and Delete Row change them`` () =
+    withDialog ([||], [||]) (fun d ->
+        Assert.Equal(0, rowCount d)
+        Assert.Equal("Enter at least one row", d.error.Text)
+
+        d.copy.PerformClick()
+        Assert.Equal(Some([| 1; 2; 3 |], [| 1.0; 1.3; 1.7 |]), d.table ())
+        Assert.Equal("1.0", string d.grid.Rows.[0].Cells.[1].Value)
+
+        // Inserted before the current row (the second), empty: not a step yet
+        d.grid.CurrentCell <- d.grid.Rows.[1].Cells.[0]
+        d.insert.PerformClick()
+        Assert.Equal(4, rowCount d)
+        Assert.Equal(Some([| 1; 2; 3 |], [| 1.0; 1.3; 1.7 |]), d.table ())
+
+        // The rows of the selected cells deleted
+        d.grid.ClearSelection()
+        d.grid.Rows.[0].Cells.[1].Selected <- true
+        d.grid.Rows.[3].Cells.[0].Selected <- true
+        d.delete.PerformClick()
+        Assert.Equal(2, rowCount d)
+        Assert.Equal(Some([| 2 |], [| 1.3 |]), d.table ())
+
+        // A negative multiplier (of the row of 2)
+        setCell d 1 1 "-1"
+        Assert.Equal("multipliers", d.error.Text)
+        Assert.Equal(None, d.table ()))
