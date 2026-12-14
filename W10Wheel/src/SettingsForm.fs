@@ -1990,8 +1990,10 @@ type SettingsDialog(conv: string -> string) =
             // Shown again where it was closed: not if that display is gone (e.g. disconnected),
             // then on the display of the cursor. Else in the working area of its display: it may
             // have grown while it was hidden (e.g. a longer state of the custom table after
-            // --sendReloadProp), or been left partly out of it.
-            if form.IsHandleCreated then
+            // --sendReloadProp), or been left partly out of it. Not if it is maximized (the settings
+            // dialog can be): it is shown maximized where it was (Windows moves it if its display is
+            // gone).
+            if form.IsHandleCreated && form.WindowState = FormWindowState.Normal then
                 if not (Screen.AllScreens |> Array.exists (fun s -> s.WorkingArea.IntersectsWith(form.Bounds))) then
                     centerOn form (Screen.FromPoint(Cursor.Position))
                 else

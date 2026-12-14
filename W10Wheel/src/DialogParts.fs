@@ -46,12 +46,15 @@ type DialogForm(hidden: bool) =
         if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20
         cp
 
-// The dialog moved into the working area of its display (as far as it fits)
+// The dialog moved into the working area of its display (as far as it fits). Not if it is
+// maximized: its frame is out of the working area (e.g. at -8, -8), and moved, the maximized window
+// would be shifted.
 let moveIntoWorkingArea (form: Form) =
-    let wa = Screen.FromControl(form).WorkingArea
-    let x = max wa.Left (min form.Left (wa.Right - form.Width))
-    let y = max wa.Top (min form.Top (wa.Bottom - form.Height))
-    if x <> form.Left || y <> form.Top then form.Location <- Point(x, y)
+    if form.WindowState = FormWindowState.Normal then
+        let wa = Screen.FromControl(form).WorkingArea
+        let x = max wa.Left (min form.Left (wa.Right - form.Width))
+        let y = max wa.Top (min form.Top (wa.Bottom - form.Height))
+        if x <> form.Left || y <> form.Top then form.Location <- Point(x, y)
 
 // Runs f, which may resize the dialog, and moves it into the working area of its display if it has
 // grown out of it (e.g. a longer state of the custom table after Reload, with the dialog at the
