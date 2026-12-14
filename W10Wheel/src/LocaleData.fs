@@ -316,7 +316,7 @@ let private JapaneseMessage =
 
         "Delete these properties?", "この設定ファイルを削除しますか？";
         "Reset all the settings to their defaults?", "すべての設定を既定値に戻しますか？";
-        "The language is kept.", "言語は変わりません。";
+        "The language and the custom table are kept.", "言語とカスタムテーブルの内容は変わりません。";
 
         "Exit", "終了";
     ] |> Map.ofList

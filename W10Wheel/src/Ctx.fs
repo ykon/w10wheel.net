@@ -2313,7 +2313,7 @@ let private resetToDefaults () =
     refreshSettingsDialog()
 
 let private resetSettings (owner: IWin32Window) =
-    let text = sprintf "%s\n%s: %s" (convLang "The language is kept.") (convLang "Properties")
+    let text = sprintf "%s\n%s: %s" (convLang "The language and the custom table are kept.") (convLang "Properties")
                                     (shownPropertiesName (getSelectedProperties()))
     if confirm owner (convLang "Reset all the settings to their defaults?") text (convLang "Reset to defaults") then
         resetToDefaults ()
