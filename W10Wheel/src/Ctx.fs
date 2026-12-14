@@ -1267,7 +1267,43 @@ let private prop = Properties.Properties()
 // The settings before the first load (the default values), written as in a properties file
 let private defaultProp = Properties.Properties()
 
-// Write the settings to p (the custom accel table is not written: it is only read)
+// The custom table of the properties as read, or as set in the settings dialog (setCustomTable):
+// shown there, and why it is not used
+type private CustomTableState =
+    | CustomNotWritten
+    | CustomInvalid of string  // why (an English text)
+    | CustomLoaded of int[] * double[]
+
+let mutable private customTableState = CustomNotWritten
+
+// Why a custom table cannot be used, as its lines are checked: the thresholds are looked up in
+// ascending order (Windows.getNearestIndex), and a multiplier that is not a number (NaN, Infinity:
+// parsed without error) would make the delta invalid
+type internal CustomTableError =
+    | LengthsDiffer
+    | ThresholdsInvalid
+    | MultipliersInvalid
+
+let internal checkCustomTable (thresholds: int[]) (multipliers: double[]): CustomTableError option =
+    let isAscending = thresholds |> Array.pairwise |> Array.forall (fun (a, b) -> a < b)
+    if thresholds.Length <> multipliers.Length then Some LengthsDiffer
+    elif not (thresholds |> Array.forall (fun n -> n >= 0) && isAscending) then Some ThresholdsInvalid
+    elif not (multipliers |> Array.forall (fun d -> Double.IsFinite(d) && d >= 0.0)) then Some MultipliersInvalid
+    else None
+
+// The custom table as written in the file: invariant numbers separated by ", " (as in the Readme),
+// a multiplier with its decimal point (1.0); "R": read back as the same number
+let internal formatCustomTable (thresholds: int[]) (multipliers: double[]): string * string =
+    let inv = Globalization.CultureInfo.InvariantCulture
+    let num (d: double) =
+        let s = d.ToString("R", inv)
+        if s.Contains('.') || s.Contains('E') then s else s + ".0"
+    String.Join(", ", thresholds |> Array.map (fun n -> n.ToString(inv))),
+    String.Join(", ", multipliers |> Array.map num)
+
+// Write the settings to p. The custom accel table too, if it is valid: its lines as they were read
+// are not written again (the same numbers, as at the load: storedSettings), only when it is set
+// (setCustomTable). Not valid or not written: the lines of the file stay as they are.
 let private setSettings (p: Properties.Properties) =
     let set = fun key value -> p.[key] <- value
 
@@ -1281,6 +1317,13 @@ let private setSettings (p: Properties.Properties) =
 
     BooleanNames |> Array.iter (fun n -> p.SetBool(n, (getBooleanOfName n)))
     NumberNames |> Array.iter (fun n -> p.SetInt(n, (getNumberOfName n)))
+
+    match customTableState with
+    | CustomLoaded(t, m) ->
+        let ts, ms = formatCustomTable t m
+        set DataID.customAccelThreshold ts
+        set DataID.customAccelMultiplier ms
+    | _ -> ()
 
 let private isInvalidValue (e: exn) =
     e :? KeyNotFoundException || e :? FormatException || e :? OverflowException || e :? ArgumentException
@@ -1305,14 +1348,6 @@ let private setTriggerOfProperty (): unit =
 let private setAccelOfProperty (): unit =
     setStringOfProperty DataID.accelMultiplier setAccelMultiplier
 
-// The custom table of the properties as read (shown in the settings dialog): why it is not used
-type private CustomTableState =
-    | CustomNotWritten
-    | CustomInvalid of string  // why (an English text)
-    | CustomLoaded of int[] * double[]
-
-let mutable private customTableState = CustomNotWritten
-
 let private setCustomAccelOfProperty (): unit =
     // What the file has (shown in the settings dialog), checked here
     customTableState <- CustomNotWritten
@@ -1321,24 +1356,18 @@ let private setCustomAccelOfProperty (): unit =
         let cat = prop.GetIntArray(DataID.customAccelThreshold)
         let cam = prop.GetDoubleArray(DataID.customAccelMultiplier)
 
-        // The thresholds are looked up in ascending order (Windows.getNearestIndex), and a
-        // multiplier that is not a number (NaN, Infinity: parsed without error) would make the
-        // delta invalid
-        let isAscending = cat |> Array.pairwise |> Array.forall (fun (a, b) -> a < b)
-        let isValidThreshold = cat |> Array.forall (fun n -> n >= 0) && isAscending
-        let isValidMultiplier = cam |> Array.forall (fun d -> Double.IsFinite(d) && d >= 0.0)
-
-        if cat.Length = 0 && cam.Length = 0 then
+        match checkCustomTable cat cam with
+        | _ when cat.Length = 0 && cam.Length = 0 ->
             // Written without values (e.g. customAccelThreshold=): shown as not written (the state
             // set above), not as numbers that differ
             ()
-        elif cat.Length <> cam.Length then
+        | Some LengthsDiffer ->
             customTableState <- CustomInvalid "Not used: the numbers of thresholds and multipliers differ"
-        elif not isValidThreshold then
+        | Some ThresholdsInvalid ->
             customTableState <- CustomInvalid "Not used: the thresholds must be ascending numbers of 0 or more"
-        elif not isValidMultiplier then
+        | Some MultipliersInvalid ->
             customTableState <- CustomInvalid "Not used: the multipliers must be numbers of 0 or more"
-        else
+        | None ->
             Debug.WriteLine(sprintf "customAccelThreshold: %A" cat)
             Debug.WriteLine(sprintf "customAccelMultiplier: %A" cam)
             customTableState <- CustomLoaded(cat, cam)
@@ -1366,6 +1395,14 @@ let private setCustomAccelOfProperty (): unit =
             Accel.CustomMultiplier <- cam
             Accel.CustomDisabled <- false
         | _ -> Accel.CustomDisabled <- true)
+
+// The custom table set in the settings dialog (valid: checked there), in prop as its lines are read,
+// and applied as a load applies them: then stored with the settings (setSettings)
+let private setCustomTable (thresholds: int[]) (multipliers: double[]) =
+    let ts, ms = formatCustomTable thresholds multipliers
+    prop.[DataID.customAccelThreshold] <- ts
+    prop.[DataID.customAccelMultiplier] <- ms
+    setCustomAccelOfProperty ()
 
 let private setPriorityOfProperty (): unit =
     setStringOfProperty DataID.processPriority setPriority
@@ -2847,3 +2884,5 @@ module internal ForTests =
     // the settings as they are then)
     let saveDefaults () = saveDefaults ()
     let defaultSetting (key: string) = defaultProp.GetPropertyOption key
+    // The custom table set as by the settings dialog
+    let setCustomTable (thresholds: int[]) (multipliers: double[]) = setCustomTable thresholds multipliers

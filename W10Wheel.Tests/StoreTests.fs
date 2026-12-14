@@ -262,3 +262,39 @@ let ``H-Scroll Compatibility has Explorer by default, keeps an empty list, and R
     Assert.False(File.Exists(path ()))
     Assert.False(File.Exists(exclusionsPath ()))
     Assert.Equal(None, status ())
+
+[<Fact>]
+let ``a custom table set is stored, and its lines read are not written again`` () =
+    loadEmpty ()
+    Ctx.ForTests.setCustomTable [| 1; 5; 10 |] [| 1.0; 2.5; 4.0 |]
+    Ctx.ForTests.setBoolean DataID.customAccelTable true
+    Ctx.storeProperties ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=1, 5, 10", text)
+    Assert.Contains("customAccelMultiplier=1.0, 2.5, 4.0", text)
+
+    // Read back as the same table
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.Equal<int[]>([| 1; 5; 10 |], Ctx.getAccelThreshold ())
+    Assert.Equal<double[]>([| 1.0; 2.5; 4.0 |], Ctx.getAccelMultiplier ())
+
+    // The lines as written in the file (their spaces, a comment) stay when another setting is
+    // stored, valid or not
+    for threshold in [ "1,5,10 # mine"; "10,5,1 # mine" ] do
+        let lines = [| "customAccelThreshold=" + threshold; "customAccelMultiplier=1.0,2.5,4.0" |]
+        File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
+        Assert.True(Ctx.ForTests.reloadProperties ())
+        Ctx.ForTests.setNumber DataID.pollTimeout 300
+        Ctx.storeProperties ()
+        let text = File.ReadAllText(propertiesPath ())
+        Assert.Contains("customAccelThreshold=" + threshold + "\r\n", text)
+        Assert.Contains("customAccelMultiplier=1.0,2.5,4.0\r\n", text)
+        Assert.Contains("pollTimeout=300", text)
+
+    // Set again: written in place of the lines (the comment kept)
+    Ctx.ForTests.setCustomTable [| 0; 20 |] [| 0.5; 3.25 |]
+    Ctx.storeProperties ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=0, 20 # mine", text)
+    Assert.Contains("customAccelMultiplier=0.5, 3.25", text)
+    Assert.Equal(None, status ())
