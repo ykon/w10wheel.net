@@ -673,6 +673,7 @@ let private GAP = 12
 // in the color of the texts on the color of the window.
 type internal Card() as this =
     inherit TableLayoutPanel()
+    let mutable active = true
     do this.DoubleBuffered <- true
 
     // The color of a card and of its frame: a little of the text color in the window color (lighter
@@ -680,6 +681,27 @@ type internal Card() as this =
     static member Color = if SystemInformation.HighContrast then SystemColors.Window else windowTint SystemColors.WindowText 0.05
     static member FrameColor =
         if SystemInformation.HighContrast then SystemColors.WindowText else windowTint SystemColors.WindowText 0.1
+
+    // The gray texts of a card not active: less of the gray text color, still readable on the card
+    // (a disabled label is drawn in a darker color than its background: unreadable in the dark mode)
+    static member DimColor =
+        if SystemInformation.HighContrast then SystemColors.GrayText else windowTint SystemColors.GrayText 0.6
+
+    // Its parts (SettingsPage.card): its names, its gray texts (e.g. its explanation, the range of a
+    // number) and the controls that change the setting
+    member val Names: Control list = [] with get, set
+    member val Grays: Control list = [] with get, set
+    member val Inputs: Control list = [] with get, set
+
+    // Whether the setting can be changed (e.g. Dragged Lock for a drag trigger only): else its
+    // controls are disabled, its texts grayed (not disabled: readable)
+    member this.Active
+        with get () = active
+        and set (b: bool) =
+            active <- b
+            for c in this.Inputs do c.Enabled <- b
+            for c in this.Names do c.ForeColor <- (if b then Color.Empty else SystemColors.GrayText)
+            for c in this.Grays do c.ForeColor <- (if b then SystemColors.GrayText else Card.DimColor)
 
     override this.OnPaintBackground(e: PaintEventArgs) =
         let g = e.Graphics
@@ -756,8 +778,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         c.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
         // At each retext (as the tints of the list of the pages)
         register { refresh = ignore; retext = (fun () -> c.BackColor <- Card.Color) }
-        let texts = [ yield! Option.toList title |> List.map (fun l -> l :> Control)
-                      yield! Option.toList tip |> List.map (fun t -> explanation t :> Control) ]
+        let names = Option.toList title |> List.map (fun l -> l :> Control)
+        let grays = Option.toList tip |> List.map (fun t -> explanation t :> Control)
+        let texts = names @ grays
+        c.Names <- names
+        c.Grays <- grays
+        c.Inputs <- Option.toList right @ Option.toList below
         // The texts one under the other in one cell: a higher right (e.g. a number and its range)
         // does not space them
         let left = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -885,7 +911,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                        ?tip: string, ?key: string) =
         let cb = checkBox true engText get set
         let c = card (Some(label engText)) tip (Some cb) None (defaultArg indent false) key
-        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Enabled <- f()); retext = ignore })
+        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
         keyTipOn [cb] key
 
     // A switch of an action, not of a setting (e.g. the auto start, registered when it is turned
@@ -908,7 +934,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                         ?enabled: unit -> bool, ?indent: bool, ?tip: string, ?key: string) =
         let made = [ for (engText, get, set) in checks -> checkBox false engText get set :> Control ]
         let c = card (Some(label labelText)) tip (Some(side made)) None (defaultArg indent false) key
-        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Enabled <- f()); retext = ignore })
+        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
         keyTipOn made key
 
     // A switch with the ComboBox of its choice on its left, enabled while it is on (e.g. the keyboard
@@ -923,7 +949,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         register {
             refresh = (fun () ->
                 let b = enabled |> Option.forall (fun f -> f())
-                c.Enabled <- b
+                c.Active <- b
                 cb.Enabled <- b && check.Checked)
             retext = ignore }
         keyTipOn [check; cb] key
@@ -1063,7 +1089,10 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         right.Controls.Add(n, 0, 0)
         right.Controls.Add(range, 0, 1)
         let c = card (Some(label name)) tip (Some right) None false key
-        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Enabled <- f()); retext = ignore })
+        // Not active: the box disabled, its range grayed as the explanation
+        c.Inputs <- [ n ]
+        c.Grays <- c.Grays @ [ range ]
+        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
         keyTipOn [n] key
 
     // items: the IDs of the choices and their texts; isCurrent: whether the ID is the setting
@@ -1327,7 +1356,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         // not by the page
         watchTips panel
         let c = card None tip None (Some panel) false key
-        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Enabled <- f()); retext = ignore })
+        enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
 
 // The settings dialog shown hidden and never activated, for the tests (as RemapForm)
 let mutable internal showHiddenForTests = false
@@ -1457,8 +1486,9 @@ type SettingsDialog(conv: string -> string) =
             // A NumericUpDown is covered by its text box and its buttons: the tip stays from one to
             // the other
             let c = match c.Parent with :? NumericUpDown as n -> n :> Control | _ -> c
-            // The outermost disabled control with a tip, up to the page: a card disabled (its texts
-            // and its controls in it), else a control disabled alone (e.g. a choice)
+            // The outermost disabled control with a tip, up to the page: the controls of a card not
+            // active (Card.Active: e.g. a switch, the panel of the choices), else a control disabled
+            // alone (e.g. a choice)
             let rec outermost (c: Control) (found: Control) =
                 if isNull c || obj.ReferenceEquals(c, page) then found
                 else outermost c.Parent (if not c.Enabled && tips.GetToolTip(c) <> "" then c else found)

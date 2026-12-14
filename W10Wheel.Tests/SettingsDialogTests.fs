@@ -138,3 +138,19 @@ let ``a page chosen before the dialog is shown is the one shown`` () =
             Assert.Same(nav.[1], form.ActiveControl)
         finally
             form.Dispose())
+
+// A setting that cannot be changed (e.g. Dragged Lock for a drag trigger only): its switch disabled,
+// its texts not (a disabled label is drawn darker than its background: unreadable in the dark mode)
+// but grayed
+[<Fact>]
+let ``a card not active has its switch disabled, its texts readable`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddCheck("Name", (fun () -> false), ignore, enabled = (fun () -> false), tip = "Explanation")) (fun form ->
+        let switch = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Name" -> Some c | _ -> None)
+        Assert.False(switch.Enabled)
+        let label (text: string) = all form |> Seq.pick (function :? Label as l when l.Text = text -> Some l | _ -> None)
+        Assert.True((label "Name").Enabled)
+        Assert.Equal(SystemColors.GrayText, (label "Name").ForeColor)
+        Assert.True((label "Explanation").Enabled)
+        Assert.Equal(SettingsForm.Card.DimColor, (label "Explanation").ForeColor))
