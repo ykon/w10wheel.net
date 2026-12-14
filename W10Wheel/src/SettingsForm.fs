@@ -1796,6 +1796,9 @@ type SettingsDialog(conv: string -> string) =
         let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                          ColumnCount = 1, Dock = DockStyle.Top, Visible = false)
         table.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+        // Laid out once at the first Show (as the dialog), not at each row added: each laid the page
+        // out again, all its rows measured each time (seconds for a page of many settings)
+        if not laidOut then table.SuspendLayout()
         content.Controls.Add(table)
         pages.Add(table)
         fits.Add(ResizeArray())
@@ -1970,11 +1973,13 @@ type SettingsDialog(conv: string -> string) =
         // before retext measures the texts in the units of the display
         if not laidOut then
             form.ResumeLayout(false)
+            for page in pages do page.ResumeLayout(false)
             laidOut <- true
 
         if not form.Visible then
-            // The settings may have been changed (e.g. Reload) or the language since it was shown
-            retext ()
+            // The settings may have been changed (e.g. Reload) or the language since it was shown.
+            // Not before the first show: Load sets the texts (measured with the handle of the dialog).
+            if form.IsHandleCreated then retext ()
             // The focus on the list of the pages, not on the properties (the first control): its
             // text would be shown selected, as if it were to be changed
             navButtons |> Seq.tryFind (fun b -> b.Checked) |> Option.iter (fun b -> form.ActiveControl <- b)
@@ -1987,6 +1992,15 @@ type SettingsDialog(conv: string -> string) =
                     centerOn form (Screen.FromPoint(Cursor.Position))
                 else
                     moveIntoWorkingArea form
-            form.Show()
+            // The pages laid out once when the dialog is shown, as when a page is shown: each card
+            // made visible laid the area of the pages out again, with all the cards of the page
+            // (seconds for a page of many settings)
+            content.SuspendLayout()
+            for page in pages do page.SuspendLayout()
+            try
+                form.Show()
+            finally
+                for page in pages do page.ResumeLayout(page.Visible)
+                content.ResumeLayout(true)
 
         if not showHiddenForTests then form.Activate()
