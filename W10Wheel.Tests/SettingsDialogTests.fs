@@ -154,3 +154,20 @@ let ``a card not active has its switch disabled, its texts readable`` () =
         Assert.Equal(SystemColors.GrayText, (label "Name").ForeColor)
         Assert.True((label "Explanation").Enabled)
         Assert.Equal(SettingsForm.Card.DimColor, (label "Explanation").ForeColor))
+
+// A text of two lines or more wrapped in as many lines as at the width it has, but with lines about
+// as long: as narrow as it can be without one more line
+[<Fact>]
+let ``an explanation is wrapped with its lines about as long`` () =
+    runOnSta (fun () ->
+        use l = new Label(AutoSize = true, Text = LONG)
+        let heightAt (w: int) =
+            l.MaximumSize <- Size(w, 0)
+            l.GetPreferredSize(Size(w, Int32.MaxValue)).Height
+        let h = heightAt 500
+        Assert.True(h > 2 * l.Font.Height)
+        SettingsForm.wrapBalanced l 500
+        let balanced = l.MaximumSize.Width
+        Assert.True(balanced < 500)
+        Assert.Equal(h, heightAt balanced)
+        Assert.True(heightAt (balanced - 1) > h))

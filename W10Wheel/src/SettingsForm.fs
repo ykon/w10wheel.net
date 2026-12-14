@@ -57,6 +57,28 @@ let private windowTint (c: Color) (amount: float) =
 
 let private highlightTint (amount: float) = windowTint SystemColors.Highlight amount
 
+// A text (an auto sized label) wrapped at most as wide as width, in as many lines as at width but
+// as narrow as they allow: its lines about as long, not a short last line (e.g. "Account Control"
+// alone under a long line). Measured by the label (its font, its padding), not as wide as half of
+// width at least.
+let internal wrapBalanced (l: Control) (width: int) =
+    let width = max 1 width
+    l.MaximumSize <- Size(width, 0)
+    // Measured within MaximumSize (as wide as width at most)
+    let height (w: int) = l.GetPreferredSize(Size(w, Int32.MaxValue)).Height
+    let h = height width
+    // One line: nothing to balance (a line may be lower than the height of the font)
+    if 2 * (h - l.Padding.Vertical) > 3 * l.Font.Height then
+        // The narrowest width with no more lines than at width (lo: more lines, hi: as many)
+        let mutable lo = width / 2
+        let mutable hi = width
+        if height lo <= h then hi <- lo
+        else
+            while hi - lo > 1 do
+                let mid = (lo + hi) / 2
+                if height mid <= h then hi <- mid else lo <- mid
+        l.MaximumSize <- Size(hi, 0)
+
 // A text asked in a small dialog centered on owner (e.g. the name of new properties), in the
 // language of W10Wheel (the input box of Visual Basic used the language of Windows and could not
 // be centered on the settings dialog). None if canceled or empty.
@@ -802,7 +824,14 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 right |> Option.map (fun r -> r.GetPreferredSize(Size.Empty).Width + r.Margin.Horizontal)
                 |> Option.defaultValue 0
             let w = width - c.Margin.Horizontal - c.Padding.Horizontal - rightWidth
-            for t in texts do t.MaximumSize <- Size(max 1 (w - t.Margin.Horizontal), 0))
+            // Laid out once, not at each width tried
+            c.SuspendLayout()
+            left.SuspendLayout()
+            try
+                for t in texts do wrapBalanced t (w - t.Margin.Horizontal)
+            finally
+                left.ResumeLayout(true)
+                c.ResumeLayout(true))
         keyTipOn (c :> Control :: texts) key
         watchTips c
         addRow c
@@ -901,7 +930,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         tip |> Option.iter (fun t ->
             let e = explanation t
             e.Margin <- Padding(3, 0, 3, 8)
-            addFit (fun width -> e.MaximumSize <- Size(max 1 (width - e.Margin.Horizontal), 0))
+            addFit (fun width -> wrapBalanced e (width - e.Margin.Horizontal))
             addRow e)
 
     // An on/off setting: a switch in its card. enabled: whether it can be changed (e.g. Dragged Lock
@@ -1423,8 +1452,11 @@ type SettingsDialog(conv: string -> string) =
     // The names of the pages as given to AddPage (SelectPage)
     let pageNames = ResizeArray<string>()
     let pages = ResizeArray<TableLayoutPanel>()
-    // What wraps the texts of the pages at their width (SettingsPage: addFit)
-    let fits = ResizeArray<int -> unit>()
+    // What wraps the texts of each page at its width (SettingsPage: addFit), the width each page was
+    // wrapped at (-1: not yet, or its texts may have changed), and the width of the pages
+    let fits = ResizeArray<ResizeArray<int -> unit>>()
+    let wrappedAt = ResizeArray<int>()
+    let mutable wrapWidth = 0
     // The buttons on the left (AddBottomButton, e.g. Reset to defaults), the hint, and Close
     let bottom = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                       ColumnCount = 3, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
@@ -1520,13 +1552,32 @@ type SettingsDialog(conv: string -> string) =
         refreshing <- true
         try f () finally refreshing <- false
 
+    // The texts of page i wrapped at the width of the pages, if not yet
+    let wrapPage (i: int) =
+        if wrappedAt.[i] <> wrapWidth then
+            for fit in fits.[i] do fit wrapWidth
+            wrappedAt.[i] <- wrapWidth
+
     // The texts of the pages wrapped at the width of the area of the pages (width), with the place
     // of the scroll bar (the same width with it or without it: wrapped, a page may become higher
-    // and show it). Their width returned.
-    let wrapPages (width: int) =
+    // and show it). Their width returned. all: every page (e.g. to measure them), else the page
+    // shown, the others when they are shown (each text wrapped is measured several times: slow for
+    // all the pages at each size while the user sizes the dialog). changed: the texts may have
+    // changed (e.g. another language, the state of the custom table), wrapped again at any width.
+    let wrapPages (width: int) (all: bool) (changed: bool) =
         let pageWidth =
             width - content.Padding.Horizontal - SystemInformation.GetVerticalScrollBarWidthForDpi(content.DeviceDpi)
-        for fit in fits do fit pageWidth
+        wrapWidth <- pageWidth
+        if changed then
+            for i in 0 .. wrappedAt.Count - 1 do wrappedAt.[i] <- -1
+        // The pages laid out once at the end, not at each text wrapped (as when a page is shown)
+        content.SuspendLayout()
+        for page in pages do page.SuspendLayout()
+        try
+            pages |> Seq.iteri (fun i page -> if all || page.Visible then wrapPage i)
+        finally
+            for page in pages do page.ResumeLayout(page.Visible)
+            content.ResumeLayout(true)
         pageWidth
 
     // The size of the dialog around the area of the pages: its frame (border, title), its padding,
@@ -1568,16 +1619,18 @@ type SettingsDialog(conv: string -> string) =
         // First shown: the area of the pages as wide as PAGE_WIDTH, as high as the highest page (it
         // does not change with the page), but not higher than the working area of its display
         // allows (a higher page scrolls)
-        if not sized then
+        let first = not sized
+        if first then
             sized <- true
             let width = max (content.LogicalToDeviceUnits(PAGE_WIDTH)) besideNav
-            let pageWidth = wrapPages width
+            let pageWidth = wrapPages width true true
             let h = pages |> Seq.map (fun page -> page.GetPreferredSize(Size(pageWidth, 0)).Height) |> Seq.fold max 0
             let limit = Screen.FromControl(form).WorkingArea.Height - around.Height
             let height = max navSize.Height (min (h + content.Padding.Vertical) limit)
             form.Size <- Size(width + around.Width, height + around.Height)
-        // At the width of the dialog (content may not be laid out yet)
-        wrapPages (form.Width - around.Width) |> ignore
+        // At the width of the dialog (content may not be laid out yet): the texts may have changed
+        // since they were wrapped, unless they have just been (first shown)
+        wrapPages (form.Width - around.Width) false (not first) |> ignore
 
     // The pages fitted again after all the controls have been refreshed: a text that follows the
     // settings may have become wider or narrower (e.g. the state of the custom table after Reload).
@@ -1667,7 +1720,7 @@ type SettingsDialog(conv: string -> string) =
         middle.Controls.Add(nav, 0, 0)
         middle.Controls.Add(content, 1, 0)
         // The texts wrapped again when the user sizes the dialog
-        content.Resize.Add(fun _ -> if sized then wrapPages content.Width |> ignore)
+        content.Resize.Add(fun _ -> if sized then wrapPages content.Width false false |> ignore)
 
         root.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
         root.RowStyles.Add(RowStyle(SizeType.AutoSize)) |> ignore
@@ -1724,6 +1777,8 @@ type SettingsDialog(conv: string -> string) =
         table.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
         content.Controls.Add(table)
         pages.Add(table)
+        fits.Add(ResizeArray())
+        wrappedAt.Add(-1)
         let watchTips = showTipsOfDisabled table
 
         // A radio button drawn as a flat button: one is checked, and the arrow keys move in the list
@@ -1749,6 +1804,8 @@ type SettingsDialog(conv: string -> string) =
                 content.SuspendLayout()
                 for page in pages do page.SuspendLayout()
                 try
+                    // Wrapped at the width of the pages if it was not (the dialog sized meanwhile)
+                    if wrapWidth > 0 then wrapPage index
                     pages |> Seq.iteri (fun i page -> page.Visible <- (i = index))
                 finally
                     for page in pages do page.ResumeLayout(false)
@@ -1763,7 +1820,7 @@ type SettingsDialog(conv: string -> string) =
         if index = 0 then item.Checked <- true
 
         SettingsPage(conv, table, register, (fun () -> refreshing), (fun () -> changed ()), changedLater,
-                     flushChanged, setTip, (fun () -> readLists), watchTips, fits.Add)
+                     flushChanged, setTip, (fun () -> readLists), watchTips, fits.[index].Add)
 
     member _.AddPropertiesLabel (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
