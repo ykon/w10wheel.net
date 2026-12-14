@@ -2178,7 +2178,8 @@ let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) 
         failed.IsEmpty
     else false
 
-// The confirmation of registerAutoStart, once the other auto starts are found (others)
+// The confirmation of registerAutoStart, once the other auto starts are found (others). The state
+// read again by turnAutoStart after it.
 let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list) =
     let exe = Environment.ProcessPath
     // Registered for another W10Wheel.exe (e.g. the Java version, or a copy in another folder):
@@ -2212,8 +2213,6 @@ let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list)
        && confirmWith TaskDialogIcon.Shield owner (convLang heading) text (convLang action) then
         try AutoStart.register exe
         with e -> showError owner (convLang "The auto start could not be registered") e
-        readAutoStartStatus ()
-        refreshSettingsLater ()
 
 // Registered for this program (a task of Task Scheduler) after a confirmation. The state is read
 // again first: the confirmation says what it does as it is now (e.g. a replacement, after a read
@@ -2236,15 +2235,14 @@ let private registerAutoStart (owner: IWin32Window) =
     | Some(Ok AutoStart.Registered) | None -> ()
     | Some(Ok _) -> confirmRegister owner others
 
-// The task of W10Wheel deleted after a confirmation (the other auto starts are left as they are)
+// The task of W10Wheel deleted after a confirmation (the other auto starts are left as they are).
+// The state read again by turnAutoStart after it.
 let private unregisterAutoStart (owner: IWin32Window) =
     if confirm owner (convLang "Unregister the auto start?")
                (convLang "The task of W10Wheel is deleted from Task Scheduler: W10Wheel is no longer started at sign-in.")
                (convLang "Unregister") then
         try AutoStart.unregister ()
         with e -> showError owner (convLang "The auto start could not be unregistered") e
-        readAutoStartStatus ()
-        refreshSettingsLater ()
 
 // What the switch of the auto start was turned to, shown until the action is done (its questions,
 // the search): it does not go back meanwhile (e.g. the dialog refreshed when it is activated again
