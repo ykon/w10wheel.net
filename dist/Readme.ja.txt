@@ -390,6 +390,8 @@ URL:
                 縦スクロール閾値 (verticalThreshold)、横スクロール閾値 (horizontalThreshold):
                         数値をセット (設定項目を参照)
         「アクセルテーブル」ページ: 加速を有効にするか、どのテーブルを使うか # 1.0は1.0倍を表す
+                カスタムテーブル: 「編集...」で作成したテーブル (正しい値の場合だけ選択可能)
+                編集...: カスタムテーブルを閾値と倍率の表で作成 (OK で選択・保存)
         「リアルホイールモード」ページ: 実際のホイールに近いスクロール、ノッチ音 (設定項目を参照)
                 ノッチ音: チェック、種類の選択、音量の変更でその音を一度鳴らします
         「縦/横スクロール調整」ページ: 縦、横の方向固定、切り替え機能
@@ -531,6 +533,7 @@ URL:
                 選択されている乗数テーブル
         customAccelThreshold: Int Array # AccelTable
                 CustomTableで使われるThreshold
+                「アクセルテーブル」ページの「編集...」で作成できます (Multiplier も同様)。
                 0 以上の数を小さい順に (同じ数を繰り返さずに) 指定します。
         customAccelMultiplier: Double Array # AccelTable
                 CustomTableで使われるMultiplier
