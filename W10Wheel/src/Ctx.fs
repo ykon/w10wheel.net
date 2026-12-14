@@ -2690,7 +2690,8 @@ let private createSettingsDialog () =
 
     // A page of a list of programs, the same for each list with its texts: a heading (what the list
     // is for, to tell the pages apart at a glance), the list with Add from Window and Browse (their
-    // dialogs titled windowsTitle and programsTitle) and Remove, tip on the heading and the list
+    // dialogs titled windowsTitle and programsTitle) and Remove, tip under the heading; under the
+    // list, what the warning icon means while some programs are not found
     let addProgramListPage (title: string) (heading: string) (list: ProgramList) (windowsTitle: string)
                            (programsTitle: string) (tip: string) =
         let page = dialog.AddPage title
@@ -2698,15 +2699,16 @@ let private createSettingsDialog () =
         page.AddList((fun () -> list.Programs), list.SetPrograms,
                      [ "Add from Window...", askWindows windowsTitle dialog.Owner
                        "Browse...", askPrograms programsTitle dialog.Owner ],
-                     "Remove", Apps.describeEntry)
+                     "Remove", Apps.describeEntry,
+                     missingNote = "A warning icon: not found (e.g. uninstalled, or updated to another folder)")
 
     addProgramListPage "Excluded Programs" "Scrolling Disabled" exclusions
         "Select windows to exclude" "Select programs to exclude"
-        "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
+        "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed"
 
     addProgramListPage "H-Scroll Compatibility" "Horizontal Scroll by Scroll Bar" hScrollPrograms
         "Select windows for H-Scroll Compatibility" "Select programs for H-Scroll Compatibility"
-        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)\nJudged by the window under the cursor when scrolling starts\nUsed when Horizontal Scroll is enabled\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
+        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)"
 
     refreshSettingsDialog <- dialog.RefreshAllLater
     refreshSettingsLater <- dialog.RefreshLater

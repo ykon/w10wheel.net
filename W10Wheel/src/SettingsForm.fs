@@ -1048,9 +1048,10 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // other items (up to 4 at a time, the others waiting): each is shown once looked up, meanwhile
     // as it was, or as it is written and found. An item still being looked up (or waiting) is not
     // looked up again. A long item scrolls horizontally: the list keeps its width (that of the page).
-    // No card: its explanation is that of the heading of the page (AddHeading).
+    // No card: its explanation is that of the heading of the page (AddHeading). missingNote: what the
+    // warning icon means, under the list while some items are not found.
     member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
-                      removeText: string, describe: string -> string * bool, ?key: string) =
+                      removeText: string, describe: string -> string * bool, ?key: string, ?missingNote: string) =
         // One column with no header: the items not found in gray after a warning icon. A key typed
         // selects an item by its text shown now (the search of the list, on the texts of its items).
         let lv = new ListView(View = View.Details, HeaderStyle = ColumnHeaderStyle.None, FullRowSelect = true,
@@ -1099,6 +1100,14 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             if row.ImageIndex <> image then row.ImageIndex <- image
             if row.ForeColor <> color then row.ForeColor <- color
 
+        let missing =
+            missingNote |> Option.map (fun engText ->
+                let row, binding, wrap = noteRow (fun () -> Some(NoteKind.Plain, conv engText))
+                row.Visible <- false
+                register binding
+                addFit wrap
+                row)
+
         // The icon made again when the font changes (another DPI). The column as wide as the longest
         // text (scrolled), at least as the list: the selection is drawn across the list. Again at
         // retext (the dialog shown, on its display), and when the vertical scroll bar may have been
@@ -1113,6 +1122,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 images.Images.Add(icon)
             let icons = if described |> Array.forall snd then noIcons else images
             if not (obj.ReferenceEquals(lv.SmallImageList, icons)) then lv.SmallImageList <- icons
+            missing |> Option.iter (fun row -> row.Visible <- obj.ReferenceEquals(icons, images))
             if lv.IsHandleCreated then
                 lv.AutoResizeColumn(0, ColumnHeaderAutoResizeStyle.ColumnContent)
             column.Width <- max (if lv.IsHandleCreated then column.Width else 0) lv.ClientSize.Width
@@ -1238,6 +1248,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 fitList ()) }
         keyTipOn [lv] key
         addRow lv
+        missing |> Option.iter addRow
         addRow buttons
 
         // The items looked up again when the list is shown
