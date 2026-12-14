@@ -6,7 +6,8 @@
  *)
 
 // The cards of the settings dialog (SettingsForm.SettingsDialog), shown hidden and never activated
-// (SettingsForm.showHiddenForTests): the explanations wrapped in them, the area of the pages scrolled
+// (SettingsForm.showHiddenForTests): the explanations wrapped in them at the width of the dialog, the
+// area of the pages scrolled
 
 open System
 open System.Drawing
@@ -93,3 +94,20 @@ let ``another page is shown from its top`` () =
         nav.[1].Checked <- true
         pump ()
         Assert.Equal(0, content.AutoScrollPosition.Y))
+
+[<Fact>]
+let ``a wider dialog wraps the explanations at its width`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddCheck("Name", (fun () -> true), ignore, tip = LONG, key = "name")) (fun form ->
+        let explanation = all form |> Seq.pick (function :? Label as l when l.Text = LONG -> Some l | _ -> None)
+        let before = explanation.Height
+        Assert.True(before >= 2 * explanation.Font.Height)
+        form.Width <- form.Width + 1000
+        pump ()
+        Assert.True(explanation.Height < before, sprintf "Height %d, before %d" explanation.Height before)
+        // Not narrower than its least size (the explanation wrapped again)
+        form.Width <- 100
+        pump ()
+        Assert.Equal(form.MinimumSize.Width, form.Width)
+        Assert.True(explanation.Height >= before))

@@ -656,11 +656,13 @@ let private noteRow (getNote: unit -> (NoteKind * string) option): Control * Bin
           show ()) },
     wrap
 
-// The space of the pages at 96 DPI (scaled with the dialog): their width (the area of the pages, as
-// wide as this or as the rows above and below it), the indent of an option of the setting above
+// The space of the pages at 96 DPI (scaled with the dialog): their width when the dialog is first
+// shown (the area of the pages, as wide as this or as the rows above and below it) and the least
+// one (the dialog made narrower), the indent of an option of the setting above
 // (e.g. of the mouse trigger), the space of the texts in a card from its sides, and the space added
 // between the groups of the settings (SettingsPage.AddGap)
 let private PAGE_WIDTH = 600
+let private MIN_PAGE_WIDTH = 400
 let private INDENT = 24
 let private CARD_PADDING = 12
 let private GAP = 12
@@ -1318,21 +1320,23 @@ type SettingsDialog(conv: string -> string) =
     let form = new DialogForm(showHiddenForTests)
     // The layout is suspended until the first Show: see Show
     let mutable laidOut = false
-    let root = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                    ColumnCount = 1, Padding = Padding(8))
+    // Sized once, when it is first shown (fitPages): then as the user sizes it
+    let mutable sized = false
+    // The rows across the dialog, the middle one (the list and the pages) taking the rest of its
+    // height
+    let root = new TableLayoutPanel(ColumnCount = 1, RowCount = 3, Dock = DockStyle.Fill, Padding = Padding(8))
     let top = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                   WrapContents = false, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
                                   Margin = Padding(3, 3, 3, 8))
     // The pages are chosen in a list on the left (as in the settings of the browsers), and shown
     // on the right, one at a time
-    let middle = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                      ColumnCount = 2, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
+    let middle = new TableLayoutPanel(ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill)
     let nav = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                   FlowDirection = FlowDirection.TopDown, WrapContents = false,
                                   Anchor = (AnchorStyles.Top ||| AnchorStyles.Left), Margin = Padding(3, 3, 8, 3))
-    // A page higher than the screen allows scrolls (fitPages)
+    // The rest of the dialog: a page higher than it scrolls
     let content = new Panel(BackColor = SystemColors.Window, Padding = Padding(12), AutoScroll = true,
-                            Anchor = (AnchorStyles.Top ||| AnchorStyles.Left))
+                            Dock = DockStyle.Fill)
     let navButtons = ResizeArray<RadioButton>()
     let pages = ResizeArray<TableLayoutPanel>()
     // What wraps the texts of the pages at their width (SettingsPage: addFit)
@@ -1431,6 +1435,29 @@ type SettingsDialog(conv: string -> string) =
         refreshing <- true
         try f () finally refreshing <- false
 
+    // The texts of the pages wrapped at the width of the area of the pages (width), with the place
+    // of the scroll bar (the same width with it or without it: wrapped, a page may become higher
+    // and show it). Their width returned.
+    let wrapPages (width: int) =
+        let pageWidth =
+            width - content.Padding.Horizontal - SystemInformation.GetVerticalScrollBarWidthForDpi(content.DeviceDpi)
+        for fit in fits do fit pageWidth
+        pageWidth
+
+    // The size of the dialog around the area of the pages: its frame (border, title), its padding,
+    // the rows above and below, and the list (navSize). From the preferred sizes: retext measures
+    // with the layout of the dialog suspended.
+    let around (navSize: Size) =
+        let frame = form.Size - form.ClientSize
+        let rowHeight (row: Control) = row.GetPreferredSize(Size.Empty).Height + row.Margin.Vertical
+        Size(frame.Width + root.Padding.Horizontal + middle.Margin.Horizontal + navSize.Width + nav.Margin.Horizontal
+             + content.Margin.Horizontal,
+             frame.Height + root.Padding.Vertical + rowHeight top + rowHeight bottom + middle.Margin.Vertical
+             + content.Margin.Vertical)
+
+    // Once the dialog has its handle (its frame): its least size, and its size when it is first
+    // shown. Then the user sizes it (not changed again, but to its least size: e.g. a longer
+    // language), the texts of the pages wrapped at its width.
     let fitPages () =
         // Laid out once at the end: each minimum size set laid out the list, and the dialog with
         // it, again (twice for each item)
@@ -1441,31 +1468,31 @@ type SettingsDialog(conv: string -> string) =
             for b in navButtons do b.MinimumSize <- Size.Empty
             let navW = navButtons |> Seq.map (fun b -> b.GetPreferredSize(Size.Empty).Width) |> Seq.fold max 0
             for b in navButtons do b.MinimumSize <- Size(navW, 0)
-
-            // The area of the pages does not size itself: as wide as PAGE_WIDTH or as the rows
-            // above and below, the texts of the pages wrapped at that width (with the place of the
-            // scroll bar); as high as the highest page (it does not change with the page) and as
-            // the list, but not higher than the working area of its display allows: a higher page
-            // scrolls
-            let navSize = nav.GetPreferredSize(Size.Empty)
-            let rowWidth (row: Control) = row.GetPreferredSize(Size.Empty).Width + row.Margin.Horizontal
-            let besideNav =
-                max (rowWidth top) (rowWidth bottom)
-                - (navSize.Width + nav.Margin.Horizontal) - content.Margin.Horizontal
-            let width = max (content.LogicalToDeviceUnits(PAGE_WIDTH)) besideNav
-            let pageWidth =
-                width - content.Padding.Horizontal - SystemInformation.GetVerticalScrollBarWidthForDpi(content.DeviceDpi)
-            for fit in fits do fit pageWidth
-            let h = pages |> Seq.map (fun page -> page.GetPreferredSize(Size(pageWidth, 0)).Height) |> Seq.fold max 0
-            // The rest of the dialog as laid out (content as high as the list at least: the area
-            // of the pages makes its height)
-            let limit =
-                if form.IsHandleCreated then Screen.FromControl(form).WorkingArea.Height - (form.Height - content.Height)
-                else Int32.MaxValue
-            content.Size <- Size(width, max navSize.Height (min (h + content.Padding.Vertical) limit))
         finally
             nav.ResumeLayout(true)
             middle.ResumeLayout(true)
+
+        let navSize = nav.GetPreferredSize(Size.Empty)
+        let rowWidth (row: Control) = row.GetPreferredSize(Size.Empty).Width + row.Margin.Horizontal
+        // The area of the pages at least as wide as the rows above and below, and as high as the list
+        let besideNav =
+            max (rowWidth top) (rowWidth bottom) - (navSize.Width + nav.Margin.Horizontal) - content.Margin.Horizontal
+        let around = around navSize
+        form.MinimumSize <- Size(max (content.LogicalToDeviceUnits(MIN_PAGE_WIDTH)) besideNav + around.Width,
+                                 navSize.Height + around.Height)
+        // First shown: the area of the pages as wide as PAGE_WIDTH, as high as the highest page (it
+        // does not change with the page), but not higher than the working area of its display
+        // allows (a higher page scrolls)
+        if not sized then
+            sized <- true
+            let width = max (content.LogicalToDeviceUnits(PAGE_WIDTH)) besideNav
+            let pageWidth = wrapPages width
+            let h = pages |> Seq.map (fun page -> page.GetPreferredSize(Size(pageWidth, 0)).Height) |> Seq.fold max 0
+            let limit = Screen.FromControl(form).WorkingArea.Height - around.Height
+            let height = max navSize.Height (min (h + content.Padding.Vertical) limit)
+            form.Size <- Size(width + around.Width, height + around.Height)
+        // At the width of the dialog (content may not be laid out yet)
+        wrapPages (form.Width - around.Width) |> ignore
 
     // The pages fitted again after all the controls have been refreshed: a text that follows the
     // settings may have become wider or narrower (e.g. the state of the custom table after Reload).
@@ -1518,15 +1545,14 @@ type SettingsDialog(conv: string -> string) =
         // it moves to another display (Program.main: PerMonitorV2)
         form.AutoScaleDimensions <- SizeF(96.0f, 96.0f)
         form.AutoScaleMode <- AutoScaleMode.Dpi
-        form.FormBorderStyle <- FormBorderStyle.FixedDialog
-        form.MaximizeBox <- false
+        // Sized by the user (also maximized): the area of the pages takes the change
+        form.FormBorderStyle <- FormBorderStyle.Sizable
+        form.MaximizeBox <- true
         form.MinimizeBox <- false
         form.StartPosition <- FormStartPosition.CenterScreen
         if showHiddenForTests then
             form.Opacity <- 0.0
             form.ShowInTaskbar <- false
-        form.AutoSize <- true
-        form.AutoSizeMode <- AutoSizeMode.GrowAndShrink
         try
             form.Icon <- Icon.ExtractAssociatedIcon(Application.ExecutablePath)
         with
@@ -1550,9 +1576,18 @@ type SettingsDialog(conv: string -> string) =
         bottom.Controls.Add(hint, 1, 0)
         bottom.Controls.Add(closeButton, 2, 0)
 
+        middle.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+        middle.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+        middle.RowStyles.Add(RowStyle(SizeType.Percent, 100.0f)) |> ignore
         middle.Controls.Add(nav, 0, 0)
         middle.Controls.Add(content, 1, 0)
+        // The texts wrapped again when the user sizes the dialog
+        content.Resize.Add(fun _ -> if sized then wrapPages content.Width |> ignore)
 
+        root.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+        root.RowStyles.Add(RowStyle(SizeType.AutoSize)) |> ignore
+        root.RowStyles.Add(RowStyle(SizeType.Percent, 100.0f)) |> ignore
+        root.RowStyles.Add(RowStyle(SizeType.AutoSize)) |> ignore
         root.Controls.Add(top, 0, 0)
         root.Controls.Add(middle, 0, 1)
         root.Controls.Add(bottom, 0, 2)
