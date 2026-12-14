@@ -191,3 +191,17 @@ let ``the least width leaves room for the explanation beside wide controls`` () 
         let texts = explanation.Parent
         Assert.True(right.Left - texts.Left >= texts.LogicalToDeviceUnits(160),
                     sprintf "Texts from %d, controls from %d" texts.Left right.Left))
+
+// The switch drawn by W10Wheel (SwitchBox, until the runtime draws it as Windows 11): the thumb
+// turned on white in the light mode and black in the dark one, the track turned on readable with it
+// (a contrast of 3), the accent color kept when it is
+[<Fact>]
+let ``a switch turned on has the thumb of its mode on a track readable with it`` () =
+    Assert.Equal(Color.White.ToArgb(), (SwitchBox.thumbColor false 1f 0f).ToArgb())
+    Assert.Equal(Color.Black.ToArgb(), (SwitchBox.thumbColor true 1f 0f).ToArgb())
+    let blue = Color.FromArgb(0, 0x78, 0xD4)
+    Assert.Equal(blue, SwitchBox.onTrackColor blue false)
+    for accent in [ blue; Color.Yellow; Color.Navy; Color.FromArgb(0x60, 0xCD, 0xFF) ] do
+        for dark in [ false; true ] do
+            let ratio = SwitchBox.contrastRatio (SwitchBox.onThumbColor dark) (SwitchBox.onTrackColor accent dark)
+            Assert.True(ratio >= 3f, sprintf "%A dark=%b: %f" accent dark ratio)

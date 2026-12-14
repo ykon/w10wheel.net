@@ -904,9 +904,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // Windows (40 x 20), made from that of the page at retext (at the DPI of the dialog) when its size
     // changes (fontSetter). byUser: called with what the user checked (not by refresh).
     let makeCheckBox (toggle: bool) (engText: string) (get: unit -> bool) (byUser: bool -> unit) =
-        let cb = new CheckBox(AutoSize = true, Anchor = AnchorStyles.Left)
         let switch = toggle && isModernStyles()
-        if switch then cb.Appearance <- Appearance.ToggleSwitch
+        // Drawn by W10Wheel until the runtime draws it as Windows 11 (SwitchBox; to go back: a
+        // CheckBox with Appearance.ToggleSwitch)
+        let cb = if switch then new SwitchBox.SwitchBox() :> CheckBox else new CheckBox()
+        cb.AutoSize <- true
+        cb.Anchor <- AnchorStyles.Left
         let setFont = fontSetter cb 1.4f table.Font.Style
         cb.CheckedChanged.Add(fun _ -> if not (isRefreshing()) then byUser cb.Checked)
         register {
