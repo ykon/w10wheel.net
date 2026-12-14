@@ -1267,7 +1267,43 @@ let private prop = Properties.Properties()
 // The settings before the first load (the default values), written as in a properties file
 let private defaultProp = Properties.Properties()
 
-// Write the settings to p (the custom accel table is not written: it is only read)
+// The custom table of the properties as read, or as set in the settings dialog (setCustomTable):
+// shown there, and why it is not used
+type private CustomTableState =
+    | CustomNotWritten
+    | CustomInvalid of string  // why (an English text)
+    | CustomLoaded of int[] * double[]
+
+let mutable private customTableState = CustomNotWritten
+
+// The keys of the custom table in the properties
+let private CustomTableKeys = [DataID.customAccelThreshold; DataID.customAccelMultiplier]
+
+// Why a custom table cannot be used, as its lines are checked: the thresholds are looked up in
+// ascending order (Windows.getNearestIndex), and a multiplier that is not a number (NaN, Infinity:
+// parsed without error) would make the delta invalid
+type internal CustomTableError =
+    | LengthsDiffer
+    | ThresholdsInvalid
+    | MultipliersInvalid
+
+let internal checkCustomTable (thresholds: int[]) (multipliers: double[]): CustomTableError option =
+    let isAscending = thresholds |> Array.pairwise |> Array.forall (fun (a, b) -> a < b)
+    if thresholds.Length <> multipliers.Length then Some LengthsDiffer
+    elif not (thresholds |> Array.forall (fun n -> n >= 0) && isAscending) then Some ThresholdsInvalid
+    elif not (multipliers |> Array.forall (fun d -> Double.IsFinite(d) && d >= 0.0)) then Some MultipliersInvalid
+    else None
+
+// The custom table as written in the file: invariant numbers separated by ", " (as in the Readme),
+// a multiplier as the settings dialog shows it (SettingsForm.multiplierText)
+let internal formatCustomTable (thresholds: int[]) (multipliers: double[]): string * string =
+    let inv = Globalization.CultureInfo.InvariantCulture
+    String.Join(", ", thresholds |> Array.map (fun n -> n.ToString(inv))),
+    String.Join(", ", multipliers |> Array.map SettingsForm.multiplierText)
+
+// Write the settings to p. The custom accel table too, if it is valid: its lines as they were read
+// are not written again (the same numbers, as at the load: storedSettings), only when it is set
+// (setCustomTable). Not valid or not written: the lines of the file stay as they are.
 let private setSettings (p: Properties.Properties) =
     let set = fun key value -> p.[key] <- value
 
@@ -1281,6 +1317,13 @@ let private setSettings (p: Properties.Properties) =
 
     BooleanNames |> Array.iter (fun n -> p.SetBool(n, (getBooleanOfName n)))
     NumberNames |> Array.iter (fun n -> p.SetInt(n, (getNumberOfName n)))
+
+    match customTableState with
+    | CustomLoaded(t, m) ->
+        let ts, ms = formatCustomTable t m
+        set DataID.customAccelThreshold ts
+        set DataID.customAccelMultiplier ms
+    | _ -> ()
 
 let private isInvalidValue (e: exn) =
     e :? KeyNotFoundException || e :? FormatException || e :? OverflowException || e :? ArgumentException
@@ -1305,14 +1348,6 @@ let private setTriggerOfProperty (): unit =
 let private setAccelOfProperty (): unit =
     setStringOfProperty DataID.accelMultiplier setAccelMultiplier
 
-// The custom table of the properties as read (shown in the settings dialog): why it is not used
-type private CustomTableState =
-    | CustomNotWritten
-    | CustomInvalid of string  // why (an English text)
-    | CustomLoaded of int[] * double[]
-
-let mutable private customTableState = CustomNotWritten
-
 let private setCustomAccelOfProperty (): unit =
     // What the file has (shown in the settings dialog), checked here
     customTableState <- CustomNotWritten
@@ -1321,24 +1356,18 @@ let private setCustomAccelOfProperty (): unit =
         let cat = prop.GetIntArray(DataID.customAccelThreshold)
         let cam = prop.GetDoubleArray(DataID.customAccelMultiplier)
 
-        // The thresholds are looked up in ascending order (Windows.getNearestIndex), and a
-        // multiplier that is not a number (NaN, Infinity: parsed without error) would make the
-        // delta invalid
-        let isAscending = cat |> Array.pairwise |> Array.forall (fun (a, b) -> a < b)
-        let isValidThreshold = cat |> Array.forall (fun n -> n >= 0) && isAscending
-        let isValidMultiplier = cam |> Array.forall (fun d -> Double.IsFinite(d) && d >= 0.0)
-
-        if cat.Length = 0 && cam.Length = 0 then
+        match checkCustomTable cat cam with
+        | _ when cat.Length = 0 && cam.Length = 0 ->
             // Written without values (e.g. customAccelThreshold=): shown as not written (the state
             // set above), not as numbers that differ
             ()
-        elif cat.Length <> cam.Length then
+        | Some LengthsDiffer ->
             customTableState <- CustomInvalid "Not used: the numbers of thresholds and multipliers differ"
-        elif not isValidThreshold then
+        | Some ThresholdsInvalid ->
             customTableState <- CustomInvalid "Not used: the thresholds must be ascending numbers of 0 or more"
-        elif not isValidMultiplier then
+        | Some MultipliersInvalid ->
             customTableState <- CustomInvalid "Not used: the multipliers must be numbers of 0 or more"
-        else
+        | None ->
             Debug.WriteLine(sprintf "customAccelThreshold: %A" cat)
             Debug.WriteLine(sprintf "customAccelMultiplier: %A" cam)
             customTableState <- CustomLoaded(cat, cam)
@@ -1366,6 +1395,14 @@ let private setCustomAccelOfProperty (): unit =
             Accel.CustomMultiplier <- cam
             Accel.CustomDisabled <- false
         | _ -> Accel.CustomDisabled <- true)
+
+// The custom table set in the settings dialog (valid: checked there), in prop as its lines are read,
+// and applied as a load applies them: then stored with the settings (setSettings)
+let private setCustomTable (thresholds: int[]) (multipliers: double[]) =
+    let ts, ms = formatCustomTable thresholds multipliers
+    prop.[DataID.customAccelThreshold] <- ts
+    prop.[DataID.customAccelMultiplier] <- ms
+    setCustomAccelOfProperty ()
 
 let private setPriorityOfProperty (): unit =
     setStringOfProperty DataID.processPriority setPriority
@@ -1783,9 +1820,16 @@ let private tryLoadProperties (name: string): exn option =
         Some(FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path))
     | Error e -> Some e
 
-// The settings changed since they were loaded or stored (current: as running)
+// The settings changed since they were loaded or stored (current: as running). The thresholds and
+// the multipliers of the custom table together: one written alone could be of another length than
+// the other in the file (e.g. a row added there, and the multipliers changed in W10Wheel).
 let private changedSettings (current: Properties.Properties) =
-    current.Keys |> List.filter (fun k -> current.GetPropertyOption k <> storedSettings.GetPropertyOption k)
+    let changed = current.Keys |> List.filter (fun k -> current.GetPropertyOption k <> storedSettings.GetPropertyOption k)
+    if CustomTableKeys |> List.exists (fun k -> List.contains k changed) then
+        let others = CustomTableKeys |> List.filter (fun k -> not (List.contains k changed) && (current.GetPropertyOption k).IsSome)
+        changed @ others
+    else
+        changed
 
 // Only the settings changed since they were loaded (or stored) are written, in the file as it is
 // now: what was edited in it meanwhile (other settings too), its other keys (e.g.
@@ -2252,19 +2296,24 @@ let private resetToDefaults () =
         applyProperties ()
     with
         | e -> Debug.WriteLine("reset: " + (e.ToString()))
-    // All the settings written (not only those changed in W10Wheel: one edited in the file and
-    // not reloaded would stay), the other lines of the file kept
     // The lists of programs back to their defaults (no program excluded): their files deleted,
     // also if a list was as its defaults (the file may have been made since it was read)
     for f in programListFiles do
         f.list.SetPrograms f.defaults
         f.rewrite <- true
-    storedSettings <- Properties.Properties()
+    // All the settings written (not only those changed in W10Wheel: one edited in the file and
+    // not reloaded would stay), the other lines of the file kept. Not the custom table, which is
+    // kept (not a setting reset): written only if it has been set since it was stored, else the
+    // lines of the file stay (e.g. edited there and not reloaded).
+    let stored = Properties.Properties()
+    for k in CustomTableKeys do
+        storedSettings.GetPropertyOption k |> Option.iter (fun v -> stored.[k] <- v)
+    storedSettings <- stored
     storeProperties()
     refreshSettingsDialog()
 
 let private resetSettings (owner: IWin32Window) =
-    let text = sprintf "%s\n%s: %s" (convLang "The language is kept.") (convLang "Properties")
+    let text = sprintf "%s\n%s: %s" (convLang "The language and the custom table are kept.") (convLang "Properties")
                                     (shownPropertiesName (getSelectedProperties()))
     if confirm owner (convLang "Reset all the settings to their defaults?") text (convLang "Reset to defaults") then
         resetToDefaults ()
@@ -2332,6 +2381,39 @@ let private accelItems =
     [DataID.M5, DataID.M5 + " (1.0 ... 4.8)"; DataID.M6, DataID.M6 + " (1.2 ... 5.8)";
      DataID.M7, DataID.M7 + " (1.4 ... 6.7)"; DataID.M8, DataID.M8 + " (1.6 ... 7.7)";
      DataID.M9, DataID.M9 + " (1.8 ... 8.7)"]
+
+// The ID of the custom table among the choices of the table (not a value of accelMultiplier)
+let private CustomTableItem = "Custom"
+
+// The custom table edited in a dialog over the settings dialog: started from the table of the
+// properties (its numbers as they are in the file if it is not valid, to be fixed), else from the
+// table chosen. Set by OK, chosen (it is made to be used), and stored as the other settings.
+let private editCustomTable (dialog: SettingsForm.SettingsDialog) =
+    let inv = Globalization.CultureInfo.InvariantCulture
+    let texts (t: int[]) (m: double[]) =
+        t |> Array.map (fun n -> n.ToString(inv)), m |> Array.map SettingsForm.multiplierText
+    let initial =
+        match customTableState with
+        | CustomLoaded(t, m) -> texts t m
+        | CustomInvalid _ ->
+            let raw key = try prop.GetArray(key) with :? KeyNotFoundException -> [||]
+            raw DataID.customAccelThreshold, raw DataID.customAccelMultiplier
+        | CustomNotWritten -> texts DefaultAccelThreshold Accel.Multiplier.DArray
+    let tables = accelItems |> List.map (fun (id, text) -> text, DefaultAccelThreshold, (getAccelMultiplierOfName id).DArray)
+    // As the file is checked (setCustomAccelOfProperty): the rows have both numbers
+    let validate t m =
+        match checkCustomTable t m with
+        | Some ThresholdsInvalid -> Some "The thresholds must be ascending numbers of 0 or more"
+        | Some MultipliersInvalid -> Some "The multipliers must be numbers of 0 or more"
+        | Some LengthsDiffer -> Some "Not used: the numbers of thresholds and multipliers differ"
+        | None -> None
+    match SettingsForm.askCustomTable dialog.Owner convLang (convLang "Custom Table") initial tables validate with
+    | Some(t, m) ->
+        setCustomTable t m
+        setBooleanOfName DataID.customAccelTable true
+        storeProperties()
+        dialog.RefreshValues()
+    | None -> ()
 
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
 // menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
@@ -2502,25 +2584,40 @@ let private createSettingsDialog () =
     let customUsed () = not Accel.CustomDisabled && Accel.CustomTable
     addBoolIf accel "Enabled" DataID.accelTable accelUsed
         "Accelerates the scroll by the speed of the move, with the multipliers of the table"
-    // The multipliers are not used with the custom table (getAccelMultiplier)
-    accel.AddRadioButtons(accelItems, (fun id -> id = Accel.Multiplier.Name), setAccelMultiplier,
-                          enabled = (fun () -> accelUsed() && Accel.Table && not (customUsed())),
-                          tip = "The multipliers of the table", key = "accelMultiplier")
-    accel.AddCheck("Custom Table", (fun () -> getBooleanOfName DataID.customAccelTable),
-                   setBooleanOfName DataID.customAccelTable,
-                   enabled = (fun () -> accelUsed() && Accel.Table && not Accel.CustomDisabled),
-                   tip = "Uses customAccelThreshold and customAccelMultiplier of the properties file (only when they are valid)", key = "customAccelTable")
-    // The custom table as read from the properties: why it cannot be checked (a warning if it is
-    // not valid, else a plain text: the info icon is for the note of the page)
+    // The custom table is one of the choices of the table: chosen, it is used instead of the
+    // multipliers (getAccelMultiplier), which are kept (customAccelTable and accelMultiplier stay
+    // two settings, as in the files). Only a valid one can be chosen: if it is not (e.g. edited in
+    // the file), the multipliers used are shown chosen.
+    let isCurrentTable id =
+        if id = CustomTableItem then customUsed() else not (customUsed()) && id = Accel.Multiplier.Name
+    let setTable id =
+        if id = CustomTableItem then
+            setBooleanOfName DataID.customAccelTable true
+        else
+            setAccelMultiplier id
+            setBooleanOfName DataID.customAccelTable false
+    accel.AddRadioButtons(accelItems @ [CustomTableItem, "Custom Table"], isCurrentTable, setTable,
+                          enabled = (fun () -> accelUsed() && Accel.Table),
+                          tip = "The multipliers of the table", key = "accelMultiplier",
+                          itemEnabled = (fun id -> id <> CustomTableItem || not Accel.CustomDisabled),
+                          itemTip = (fun id ->
+                              if id = CustomTableItem then
+                                  Some("The table made with Edit... (only when it is valid)", "customAccelTable")
+                              else None))
+    // The custom table as read from the properties or set: why it cannot be chosen (a warning if it
+    // is not valid, else a plain text: the info icon is for the note of the page), or its range (the
+    // multipliers as the tables show them: 1.0)
     accel.AddStatus((fun () ->
         match customTableState with
-        | CustomNotWritten -> Some(DialogParts.NoteKind.Plain, convLang "Not in the properties file")
+        | CustomNotWritten -> Some(DialogParts.NoteKind.Plain, convLang "Not made yet")
         | CustomInvalid why -> Some(DialogParts.NoteKind.Warning, convLang why)
         | CustomLoaded(t, m) ->
-            let num (d: float) = d.ToString(Globalization.CultureInfo.InvariantCulture)
+            let num = SettingsForm.multiplierText
             Some(DialogParts.NoteKind.Plain,
                  String.Format(convLang "Loaded: {0} steps (thresholds {1} ... {2}, multipliers {3} ... {4})",
                                t.Length, t.[0], t.[t.Length - 1], num m.[0], num m.[m.Length - 1]))), indent = true)
+    accel.AddButton("Edit...", (fun () -> editCustomTable dialog), enabled = (fun () -> accelUsed() && Accel.Table),
+                    tip = "Makes the custom table: the multiplier of each threshold of the move", indent = true)
     accel.AddNote "Not used while Real Wheel Mode is enabled"
 
     let realWheel = dialog.AddPage "Real Wheel Mode"
@@ -2831,3 +2928,5 @@ module internal ForTests =
     // the settings as they are then)
     let saveDefaults () = saveDefaults ()
     let defaultSetting (key: string) = defaultProp.GetPropertyOption key
+    // The custom table set as by the settings dialog
+    let setCustomTable (thresholds: int[]) (multipliers: double[]) = setCustomTable thresholds multipliers

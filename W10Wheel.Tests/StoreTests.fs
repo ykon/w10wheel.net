@@ -262,3 +262,81 @@ let ``H-Scroll Compatibility has Explorer by default, keeps an empty list, and R
     Assert.False(File.Exists(path ()))
     Assert.False(File.Exists(exclusionsPath ()))
     Assert.Equal(None, status ())
+
+[<Fact>]
+let ``a custom table set is stored, and its lines read are not written again`` () =
+    loadEmpty ()
+    Ctx.ForTests.setCustomTable [| 1; 5; 10 |] [| 1.0; 2.5; 4.0 |]
+    Ctx.ForTests.setBoolean DataID.customAccelTable true
+    Ctx.storeProperties ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=1, 5, 10", text)
+    Assert.Contains("customAccelMultiplier=1.0, 2.5, 4.0", text)
+
+    // Read back as the same table
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.Equal<int[]>([| 1; 5; 10 |], Ctx.getAccelThreshold ())
+    Assert.Equal<double[]>([| 1.0; 2.5; 4.0 |], Ctx.getAccelMultiplier ())
+
+    // The lines as written in the file (their spaces, a comment) stay when another setting is
+    // stored, valid or not
+    for threshold in [ "1,5,10 # mine"; "10,5,1 # mine" ] do
+        let lines = [| "customAccelThreshold=" + threshold; "customAccelMultiplier=1.0,2.5,4.0" |]
+        File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
+        Assert.True(Ctx.ForTests.reloadProperties ())
+        Ctx.ForTests.setNumber DataID.pollTimeout 300
+        Ctx.storeProperties ()
+        let text = File.ReadAllText(propertiesPath ())
+        Assert.Contains("customAccelThreshold=" + threshold + "\r\n", text)
+        Assert.Contains("customAccelMultiplier=1.0,2.5,4.0\r\n", text)
+        Assert.Contains("pollTimeout=300", text)
+
+    // Set again: written in place of the lines (the comment kept)
+    Ctx.ForTests.setCustomTable [| 0; 20 |] [| 0.5; 3.25 |]
+    Ctx.storeProperties ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=0, 20 # mine", text)
+    Assert.Contains("customAccelMultiplier=0.5, 3.25", text)
+    Assert.Equal(None, status ())
+
+// The file edited outside W10Wheel and not reloaded
+let private editFile (lines: string[]) =
+    File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
+
+[<Fact>]
+let ``the thresholds and the multipliers of the custom table are written together`` () =
+    loadEmpty ()
+    editFile [| "customAccelThreshold=1,3"; "customAccelMultiplier=1.0,2.0" |]
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    // A row added in the file, then the multipliers only changed in the dialog
+    editFile [| "customAccelThreshold=1,3,5"; "customAccelMultiplier=1.0,2.0" |]
+    Ctx.ForTests.setCustomTable [| 1; 3 |] [| 1.0; 4.0 |]
+    Ctx.storeProperties ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=1, 3\r\n", text)
+    Assert.Contains("customAccelMultiplier=1.0, 4.0\r\n", text)
+
+[<Fact>]
+let ``Reset to defaults keeps the custom table of the file`` () =
+    loadEmpty ()
+    editFile [| "customAccelThreshold=1,3"; "customAccelMultiplier=1.0,2.0" |]
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    // Edited in the file and not reloaded: kept, as the other keys that are not settings
+    editFile [| "customAccelThreshold=1,3,5 # mine"; "customAccelMultiplier=1.0,2.0,3.0" |]
+    Ctx.ForTests.resetToDefaults ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=1,3,5 # mine\r\n", text)
+    Assert.Contains("customAccelMultiplier=1.0,2.0,3.0\r\n", text)
+    Assert.Contains("pollTimeout=", text)
+
+    // Set and not stored yet (e.g. the file could not be written): written by the reset
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    do
+        use _f = locked (propertiesPath ())
+        Ctx.ForTests.setCustomTable [| 2; 4 |] [| 1.5; 2.5 |]
+        Ctx.storeProperties ()
+    Ctx.ForTests.resetToDefaults ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=2, 4 # mine\r\n", text)
+    Assert.Contains("customAccelMultiplier=1.5, 2.5\r\n", text)
+    Assert.Equal(None, status ())

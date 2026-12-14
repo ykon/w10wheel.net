@@ -111,6 +111,246 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
 
     if f.ShowDialog(owner) = DialogResult.OK && box.Text <> "" then Some(box.Text) else None
 
+// A multiplier of an accel table as it is shown and written in the properties: invariant, with its
+// decimal point (1.0, as the tables in the Readme); "R": read back as the same number
+let multiplierText (d: double) =
+    let s = d.ToString("R", Globalization.CultureInfo.InvariantCulture)
+    if s.Contains('.') || s.Contains('E') then s else s + ".0"
+
+type internal CustomTableDialog =
+    { form: Form; grid: DataGridView; tables: ComboBox; copy: Button; insert: Button; delete: Button
+      ok: Button; error: Label; table: unit -> (int[] * double[]) option }
+
+// The custom accel table edited in a dialog (askCustomTable): a row for each step, its threshold and
+// its multiplier, in the order of the file (the thresholds ascending). Started from the texts of
+// initial (the cells of the rows, e.g. the numbers of a table in the file that is not valid, to be
+// fixed), or from one of tables (its text, its thresholds, its multipliers) copied into it. A row is
+// added on the last row of the grid, inserted before the current one (Insert Row); the rows of the
+// selected cells are deleted (Delete Row). No row headers: the current row is shown by its selected
+// cell, the last row is the one of a new step, and rows are deleted by Delete Row. A row left empty is not a step. The numbers are checked as they are entered: why they cannot be used
+// is shown under the grid (validate: as the file is checked, an English text), the cells that are
+// not numbers marked, and checked again by OK. A number is read in the invariant culture (as in the
+// file), else in the current one (e.g. a decimal comma). hidden: shown in the tests (DialogForm).
+let internal customTableDialog (conv: string -> string) (title: string) (initial: string[] * string[])
+                               (tables: (string * int[] * double[]) list)
+                               (validate: int[] -> double[] -> string option) (hidden: bool): CustomTableDialog =
+    let f = new DialogForm(hidden, Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
+                           MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
+                           AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink)
+    if hidden then f.Opacity <- 0.0
+    f.SuspendLayout()
+    // Built at 96 DPI and scaled when the layout resumes, as askText
+    f.AutoScaleDimensions <- SizeF(96.0f, 96.0f)
+    f.AutoScaleMode <- AutoScaleMode.Dpi
+
+    let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                     ColumnCount = 1, Padding = Padding(12))
+    let grid = new DataGridView(Width = 300, Height = 320, AllowUserToAddRows = true, AllowUserToDeleteRows = false,
+                                RowHeadersVisible = false,
+                                AllowUserToResizeRows = false, AllowUserToOrderColumns = false,
+                                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+                                BackgroundColor = SystemColors.Window,
+                                Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
+    // The column headers in the colors of the dialog: drawn by the visual styles, they stay light in
+    // dark mode. Not highlighted for a selected cell (the selection is in the cells).
+    grid.EnableHeadersVisualStyles <- false
+    // Flat, in the color of the grid lines (Raised: light and dark edges)
+    grid.ColumnHeadersBorderStyle <- DataGridViewHeaderBorderStyle.Single
+    let style = grid.ColumnHeadersDefaultCellStyle
+    style.BackColor <- SystemColors.Control
+    style.ForeColor <- SystemColors.ControlText
+    style.SelectionBackColor <- SystemColors.Control
+    style.SelectionForeColor <- SystemColors.ControlText
+    // Left aligned: the icon of a cell that is not a number is drawn on the right, over its text
+    let column () =
+        let c = new DataGridViewTextBoxColumn(SortMode = DataGridViewColumnSortMode.NotSortable)
+        grid.Columns.Add(c) |> ignore
+        c
+    let thresholdColumn = column ()
+    let multiplierColumn = column ()
+    // How a move is accelerated (Windows.getNearestIndex), above the grid
+    let hint = new Label(AutoSize = true, ForeColor = SystemColors.GrayText, Margin = Padding(3, 0, 3, 6))
+    let insert = new Button(AutoSize = true)
+    let delete = new Button(AutoSize = true)
+    let rowButtons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                         WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(0, 6, 0, 0))
+    rowButtons.Controls.Add(insert)
+    rowButtons.Controls.Add(delete)
+    // Copy from: a table chosen, copied by Copy
+    let copyLabel = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
+    let tablesBox = new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left)
+    let copy = new Button(AutoSize = true, Anchor = AnchorStyles.Left)
+    let copyRow = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                      WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(0, 6, 0, 0))
+    copyRow.Controls.Add(copyLabel)
+    copyRow.Controls.Add(tablesBox)
+    copyRow.Controls.Add(copy)
+    let noteRow, noteIcon, error, setNoteIcon = makeNoteRow ()
+    noteRow.Margin <- Padding(3, 8, 3, 0)
+    let ok = new Button(AutoSize = true)
+    let cancel = new Button(AutoSize = true, DialogResult = DialogResult.Cancel)
+    // OK on the left of Cancel, both on the right (as askText)
+    let buttons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                      WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding(0, 8, 0, 0))
+    buttons.Controls.Add(ok)
+    buttons.Controls.Add(cancel)
+    table.Controls.Add(hint)
+    table.Controls.Add(grid)
+    table.Controls.Add(rowButtons)
+    table.Controls.Add(copyRow)
+    table.Controls.Add(noteRow)
+    table.Controls.Add(buttons)
+    f.Controls.Add(table)
+    f.AcceptButton <- ok
+    f.CancelButton <- cancel
+    f.ActiveControl <- grid
+    f.ResumeLayout(false)
+    // The texts after the scaling, as askText
+    hint.Text <- conv "A move is multiplied by the multiplier of the nearest threshold"
+    thresholdColumn.HeaderText <- conv "Threshold"
+    multiplierColumn.HeaderText <- conv "Multiplier"
+    insert.Text <- conv "Insert Row"
+    delete.Text <- conv "Delete Row"
+    copyLabel.Text <- conv "Copy from:"
+    tables |> List.iter (fun (text, _, _) -> tablesBox.Items.Add(conv text) |> ignore)
+    if tablesBox.Items.Count > 0 then tablesBox.SelectedIndex <- 0
+    copy.Text <- conv "Copy"
+    ok.Text <- conv "OK"
+    cancel.Text <- conv "Cancel"
+
+    let inv = Globalization.CultureInfo.InvariantCulture
+    let cur = Globalization.CultureInfo.CurrentCulture
+    let parseInt (s: string) =
+        match Int32.TryParse(s, Globalization.NumberStyles.Integer, inv) with
+        | true, n -> Some n
+        | _ ->
+            match Int32.TryParse(s, Globalization.NumberStyles.Integer, cur) with
+            | true, n -> Some n
+            | _ -> None
+    let parseDouble (s: string) =
+        match Double.TryParse(s, Globalization.NumberStyles.Float, inv) with
+        | true, d -> Some d
+        | _ ->
+            match Double.TryParse(s, Globalization.NumberStyles.Float, cur) with
+            | true, d -> Some d
+            | _ -> None
+    let cellText (c: DataGridViewCell) =
+        match c.Value with
+        | null -> ""
+        | v -> (string v).Trim()
+
+    // The steps of the rows (Error: why not, an English text), the cells that are not numbers marked
+    let read (): Result<int[] * double[], string> =
+        let rows = grid.Rows |> Seq.cast<DataGridViewRow> |> Seq.filter (fun r -> not r.IsNewRow) |> List.ofSeq
+        let mutable why = None
+        let mark (c: DataGridViewCell) (ok: bool) (engText: string) =
+            c.ErrorText <- if ok then "" else conv engText
+            if not ok && why.IsNone then why <- Some engText
+        let steps =
+            rows |> List.choose (fun r ->
+                let tc, mc = r.Cells.[0], r.Cells.[1]
+                let tt, mt = cellText tc, cellText mc
+                if tt = "" && mt = "" then
+                    mark tc true ""
+                    mark mc true ""
+                    None
+                else
+                    let t = parseInt tt
+                    let m = parseDouble mt
+                    mark tc t.IsSome "The thresholds must be whole numbers"
+                    mark mc m.IsSome "The multipliers must be numbers"
+                    match t, m with
+                    | Some t, Some m -> Some(t, m)
+                    | _ -> None)
+        match why with
+        | Some w -> Error w
+        | None when steps.IsEmpty -> Error "Enter at least one row"
+        | None ->
+            let t = steps |> List.map fst |> Array.ofList
+            let m = steps |> List.map snd |> Array.ofList
+            match validate t m with
+            | Some w -> Error w
+            | None -> Ok(t, m)
+
+    let check () =
+        match read () with
+        | Ok _ -> showNote noteIcon error setNoteIcon NoteKind.Plain ""
+        | Error w -> showNote noteIcon error setNoteIcon NoteKind.Warning (conv w)
+
+    let setRows (thresholds: string[]) (multipliers: string[]) =
+        grid.Rows.Clear()
+        let at (a: string[]) i = if i < a.Length then a.[i] else ""
+        for i in 0 .. max thresholds.Length multipliers.Length - 1 do
+            grid.Rows.Add(box (at thresholds i), box (at multipliers i)) |> ignore
+
+    // The sizes that follow the texts, at the DPI of the dialog: at Load (with its handle, on its
+    // display: fitComboBox measures with it) and after it has moved to a display of another DPI (its
+    // controls scaled first). The hint and the reason wrap at the width of the grid: the reason after
+    // its icon (as high as a line, square: see makeNoteRow), not to widen the dialog. The reason keeps
+    // a line when there is none (the dialog does not change its size as it is entered). Checked again:
+    // the icon of the reason made at that DPI.
+    let fit () =
+        fitComboBox tablesBox
+        hint.MaximumSize <- Size(grid.Width, 0)
+        error.MaximumSize <- Size(grid.Width - error.Font.Height - error.Margin.Left, 0)
+        error.MinimumSize <- Size(0, error.Font.Height)
+        check ()
+
+    setRows (fst initial) (snd initial)
+    fit ()
+    f.Load.Add(fun _ -> fit ())
+    f.DpiChanged.Add(fun _ -> f.BeginInvoke(Action(fun () -> if not f.IsDisposed then fit ())) |> ignore)
+    grid.CellValueChanged.Add(fun _ -> check ())
+    grid.RowsRemoved.Add(fun _ -> check ())
+
+    insert.Click.Add(fun _ ->
+        grid.EndEdit() |> ignore
+        // Before the current row, else at the end (before the row of a new one)
+        let index =
+            match grid.CurrentCell with
+            | null -> grid.Rows.Count - (if grid.AllowUserToAddRows then 1 else 0)
+            | c -> c.RowIndex
+        grid.Rows.Insert(index, 1)
+        grid.CurrentCell <- grid.Rows.[index].Cells.[0]
+        grid.Focus() |> ignore)
+
+    delete.Click.Add(fun _ ->
+        grid.EndEdit() |> ignore
+        let rows =
+            grid.SelectedCells |> Seq.cast<DataGridViewCell> |> Seq.map (fun c -> c.OwningRow)
+            |> Seq.filter (fun r -> not r.IsNewRow) |> Seq.distinct |> List.ofSeq
+        for r in rows do grid.Rows.Remove(r)
+        grid.Focus() |> ignore)
+
+    copy.Click.Add(fun _ ->
+        if tablesBox.SelectedIndex >= 0 then
+            grid.EndEdit() |> ignore
+            let _, t, m = List.item tablesBox.SelectedIndex tables
+            setRows (t |> Array.map (fun n -> n.ToString(inv))) (m |> Array.map multiplierText)
+            check ())
+
+    // Closed only with a table that can be used: the cell being edited first
+    ok.Click.Add(fun _ ->
+        grid.EndEdit() |> ignore
+        check ()
+        match read () with
+        | Ok _ -> f.DialogResult <- DialogResult.OK
+        | Error _ -> ())
+
+    { form = f; grid = grid; tables = tablesBox; copy = copy; insert = insert; delete = delete
+      ok = ok; error = error
+      table = (fun () -> match read () with Ok t -> Some t | Error _ -> None) }
+
+// The custom accel table edited in a dialog centered on owner (customTableDialog): its thresholds and
+// its multipliers, None if canceled
+let askCustomTable (owner: IWin32Window) (conv: string -> string) (title: string) (initial: string[] * string[])
+                   (tables: (string * int[] * double[]) list)
+                   (validate: int[] -> double[] -> string option): (int[] * double[]) option =
+    let dialog = customTableDialog conv title initial tables validate false
+    use f = dialog.form
+    if f.ShowDialog(owner) = DialogResult.OK then dialog.table () else None
+
 // A label of a path on a line, cut in its middle when it is too long (as Explorer does: the file
 // name kept). Its Text is read whole by a screen reader.
 type private PathLabel() =
@@ -543,12 +783,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
     // A button of an action (e.g. Restart as administrator), with an icon before its text (a stock
     // icon of Windows, sized as the icons of the notes: also on a display of another DPI). enabled:
-    // as AddCheck (e.g. not while the action is in progress).
+    // as AddCheck (e.g. not while the action is in progress); indent: as AddCheck (e.g. an action of
+    // the choice above).
     member _.AddButton (engText: string, onClick: unit -> unit, ?icon: StockIconId, ?enabled: unit -> bool,
-                        ?tip: string) =
+                        ?tip: string, ?indent: bool) =
         // GrowAndShrink: GrowOnly kept a size scaled twice with an image (twice as high at 175%)
         let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
                            TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2))
+        if defaultArg indent false then
+            b.Margin <- Padding(b.Margin.Left + 16, b.Margin.Top, b.Margin.Right, b.Margin.Bottom)
         let setIcon = stockIconSetter b b (fun () -> b.Image) (fun i -> b.Image <- i)
         // A number waiting to be stored first, as the buttons of the dialog do
         b.Click.Add(fun _ ->
@@ -881,9 +1124,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 form.VisibleChanged.Add(fun _ -> if form.Visible && lv.Visible then describeAgain ()))
 
     // A group of its own (one panel): the other radio buttons of the page are not unchecked.
-    // enabled: as AddCheck.
+    // enabled: as AddCheck. itemEnabled: whether a choice (its ID) can be chosen (e.g. the custom
+    // table only if it is valid). itemTip: the tip and the key of a choice instead of tip and key
+    // (e.g. the custom table, of another setting).
     member _.AddRadioButtons (items: (string * string) list, isCurrent: string -> bool, set: string -> unit,
-                              ?enabled: unit -> bool, ?tip: string, ?key: string) =
+                              ?enabled: unit -> bool, ?tip: string, ?key: string,
+                              ?itemEnabled: string -> bool, ?itemTip: string -> (string * string) option) =
         let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                         FlowDirection = FlowDirection.TopDown, WrapContents = false,
                                         Margin = Padding(16, 0, 0, 0))
@@ -891,10 +1137,17 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             let rb = new RadioButton(AutoSize = true)
             rb.CheckedChanged.Add(fun _ -> if rb.Checked then onChange (fun () -> set id))
             register {
-                refresh = (fun () -> rb.Checked <- isCurrent id)
+                refresh = (fun () ->
+                    itemEnabled |> Option.iter (fun f -> rb.Enabled <- f id)
+                    rb.Checked <- isCurrent id)
                 retext = (fun () -> rb.Text <- conv engText) }
-            tipOn [rb] tip key
+            match itemTip |> Option.bind (fun f -> f id) with
+            | Some(t, k) -> tipOn [rb] (Some t) (Some k)
+            | None -> tipOn [rb] tip key
             panel.Controls.Add(rb))
+        // The tip of a choice disabled alone (itemEnabled): the mouse over it is seen by the panel,
+        // not by the page
+        watchTips panel
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> panel.Enabled <- f()); retext = ignore })
         addRow [panel :> Control, 3]
 

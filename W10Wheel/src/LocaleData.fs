@@ -132,7 +132,7 @@ let private JapaneseMessage =
         "Used when Horizontal Scroll is enabled", "横スクロールが有効な場合に使われます";
         "The thresholds are not used while VH Adjuster is enabled", "縦/横スクロール調整が有効な場合、閾値は使われません";
         "Scrolling is disabled", "スクロール機能が無効になっています";
-        "Not in the properties file", "設定ファイルに存在しません";
+        "Not made yet", "まだ作成されていません";
         "Not used: the numbers of thresholds and multipliers differ", "使われていません: 閾値と倍率の個数が違います";
         "Not used: the thresholds must be ascending numbers of 0 or more", "使われていません: 閾値は 0 以上の昇順にしてください";
         "Not used: the multipliers must be numbers of 0 or more", "使われていません: 倍率は 0 以上の数にしてください";
@@ -168,10 +168,11 @@ let private JapaneseMessage =
         "Accelerates the scroll by the speed of the move, with the multipliers of the table",
             "移動の速さに応じて、テーブルの倍率でスクロールを加速します";
         "The multipliers of the table", "テーブルの倍率です";
-        "Uses customAccelThreshold and customAccelMultiplier of the properties file (only when they are valid)",
-            "設定ファイルの customAccelThreshold と customAccelMultiplier を使います (正しい値が存在する場合だけ選択可能)";
+        "The table made with Edit... (only when it is valid)", "「編集...」で作成したテーブルです (正しい値の場合だけ選択可能)";
+        "Makes the custom table: the multiplier of each threshold of the move",
+            "カスタムテーブルを作成します (移動量の閾値ごとの倍率)";
         "Scrolls as a real wheel does, a notch at a time\nThe accel table is not used",
-            "実際のホイールのように一回分ずつスクロールします\n加速テーブルは使われません";
+            "実際のホイールのように一回分ずつスクロールします\nアクセルテーブルは使われません";
         "The wheel value of a notch (a usual mouse sends 120)", "一回分のホイール値です (通常のマウスは 120)";
         "The vertical move made into a notch", "一回分の縦スクロールに変換する移動量です";
         "The horizontal move made into a notch", "一回分の横スクロールに変換する移動量です";
@@ -216,8 +217,21 @@ let private JapaneseMessage =
         "VK_LMENU (Left Alt)", "VK_LMENU (左 Alt)";
         "VK_RMENU (Right Alt)", "VK_RMENU (右 Alt)";
         
-        "Accel Table", "加速テーブル";
+        "Accel Table", "アクセルテーブル";
         "Custom Table", "カスタムテーブル";
+        "Edit...", "編集...";
+        "A move is multiplied by the multiplier of the nearest threshold", "移動量に最も近い閾値の倍率を、移動量に掛けます";
+        "Threshold", "閾値";
+        "Multiplier", "倍率";
+        "Insert Row", "行を挿入";
+        "Delete Row", "行を削除";
+        "Copy from:", "コピー元:";
+        "Copy", "コピー";
+        "The thresholds must be whole numbers", "閾値は整数にしてください";
+        "The multipliers must be numbers", "倍率は数値にしてください";
+        "Enter at least one row", "1 行以上入力してください";
+        "The thresholds must be ascending numbers of 0 or more", "閾値は 0 以上の昇順にしてください";
+        "The multipliers must be numbers of 0 or more", "倍率は 0 以上の数にしてください";
         
         "Priority", "プロセス優先度";
         "High", "高";
@@ -302,7 +316,7 @@ let private JapaneseMessage =
 
         "Delete these properties?", "この設定ファイルを削除しますか？";
         "Reset all the settings to their defaults?", "すべての設定を既定値に戻しますか？";
-        "The language is kept.", "言語は変わりません。";
+        "The language and the custom table are kept.", "言語とカスタムテーブルの内容は変わりません。";
 
         "Exit", "終了";
     ] |> Map.ofList
