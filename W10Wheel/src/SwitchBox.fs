@@ -102,6 +102,11 @@ let private metricsOf (c: Control) =
 
 let private ANIMATION_MS = 150.0
 
+// Around the track: room for the half of its border out of its bounds and the antialiasing, and
+// for the focus rectangle (1 pixel in from the edge) apart from it; the same on all sides (no gap
+// for a text: the switch has none), so that it is aligned with the controls above and below it
+let private marginOf (c: Control) (m: Metrics) = max 1 (m.Border / 2 + 1) + c.LogicalToDeviceUnits(2)
+
 // A check box drawn as a switch with no text (its name is its AccessibleName, shown by its card):
 // Appearance.ToggleSwitch kept for what it is to the accessibility, its drawing and size its own
 type SwitchBox() as this =
@@ -166,7 +171,8 @@ type SwitchBox() as this =
 
     override this.GetPreferredSize(_: Size) =
         let m = metricsOf this
-        Size(m.Width + m.TextGap + this.Padding.Horizontal, m.Height + this.Padding.Vertical)
+        let margin = marginOf this m
+        Size(m.Width + 2 * margin + this.Padding.Horizontal, m.Height + 2 * margin + this.Padding.Vertical)
 
     override this.OnCheckedChanged(e) =
         base.OnCheckedChanged(e)
@@ -208,8 +214,8 @@ type SwitchBox() as this =
                                 max 0 (this.ClientSize.Height - this.Padding.Vertical))
         if content.Width > 0 && content.Height > 0 then
             // On the left of its place, in the middle of its height
-            let inset = max 1 (m.Border / 2 + 1)
-            let x = max content.Left (min (max content.Left (content.Right - m.Width)) (content.Left + inset))
+            let margin = marginOf this m
+            let x = max content.Left (min (max content.Left (content.Right - m.Width)) (content.Left + margin))
             let y = content.Top + max 0 ((content.Height - m.Height) / 2)
             let r = Rectangle(x, y, m.Width, m.Height)
 

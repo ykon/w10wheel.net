@@ -205,3 +205,18 @@ let ``a switch turned on has the thumb of its mode on a track readable with it``
         for dark in [ false; true ] do
             let ratio = SwitchBox.contrastRatio (SwitchBox.onThumbColor dark) (SwitchBox.onTrackColor accent dark)
             Assert.True(ratio >= 3f, sprintf "%A dark=%b: %f" accent dark ratio)
+
+// The switch drawn in its size with room around: its border and antialiasing not cut at the edges
+[<Fact>]
+let ``a switch is drawn inside its size`` () =
+    for on in [ false; true ] do
+        use s = new SwitchBox.SwitchBox(AutoSize = true, BackColor = Color.White, Checked = on)
+        s.Size <- s.GetPreferredSize(Size.Empty)
+        use b = new Bitmap(s.Width, s.Height)
+        s.DrawToBitmap(b, Rectangle(Point.Empty, s.Size))
+        let edges =
+            [ for x in 0 .. s.Width - 1 do yield b.GetPixel(x, 0); yield b.GetPixel(x, s.Height - 1)
+              for y in 0 .. s.Height - 1 do yield b.GetPixel(0, y); yield b.GetPixel(s.Width - 1, y) ]
+        Assert.All(edges, fun c -> Assert.Equal(Color.White.ToArgb(), c.ToArgb()))
+        // The track drawn (not all of it in the margin)
+        Assert.NotEqual(Color.White.ToArgb(), b.GetPixel(s.Width / 2, s.Height / 2).ToArgb())
