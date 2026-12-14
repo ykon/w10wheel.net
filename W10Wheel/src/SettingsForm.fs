@@ -69,8 +69,9 @@ let internal wrapBalanced (l: Control) (width: int) =
     let h = height width
     // One line: nothing to balance (a line may be lower than the height of the font)
     if 2 * (h - l.Padding.Vertical) > 3 * l.Font.Height then
-        // The narrowest width with no more lines than at width (lo: more lines, hi: as many)
-        let mutable lo = width / 2
+        // The narrowest width with no more lines than at width (lo: more lines, hi: as many). Not
+        // 0: a MaximumSize of 0 is no limit.
+        let mutable lo = max 1 (width / 2)
         let mutable hi = width
         if height lo <= h then hi <- lo
         else
@@ -740,13 +741,16 @@ type internal Card() as this =
     override this.OnPaintBackground(e: PaintEventArgs) =
         let g = e.Graphics
         g.Clear(if isNull this.Parent then SystemColors.Window else this.Parent.BackColor)
-        g.SmoothingMode <- Drawing2D.SmoothingMode.AntiAlias
-        let r = Rectangle(0, 0, this.Width - 1, this.Height - 1)
-        let corner = Size(this.LogicalToDeviceUnits(8), this.LogicalToDeviceUnits(8))
-        use fill = new SolidBrush(this.BackColor)
-        g.FillRoundedRectangle(fill, r, corner)
-        use frame = new Pen(Card.FrameColor)
-        g.DrawRoundedRectangle(frame, r, corner)
+        // Nothing to draw in a card of no size (e.g. before it is laid out): a rectangle of no
+        // width or height is not valid for the rounded rectangles
+        if this.Width > 1 && this.Height > 1 then
+            g.SmoothingMode <- Drawing2D.SmoothingMode.AntiAlias
+            let r = Rectangle(0, 0, this.Width - 1, this.Height - 1)
+            let corner = Size(this.LogicalToDeviceUnits(8), this.LogicalToDeviceUnits(8))
+            use fill = new SolidBrush(this.BackColor)
+            g.FillRoundedRectangle(fill, r, corner)
+            use frame = new Pen(Card.FrameColor)
+            g.DrawRoundedRectangle(frame, r, corner)
 
 // A page: a card for each setting (Card: its name, its explanation and its controls), notes and
 // buttons between them. A change by the user sets the setting and calls changed (changedLater for
@@ -1760,7 +1764,8 @@ type SettingsDialog(conv: string -> string) =
             form.PerformLayout()
             centerOn form (Screen.FromControl(form)))
         // After the controls have been scaled to the new DPI: the texts are measured again
-        form.DpiChanged.Add(fun _ -> form.BeginInvoke(Action(retext)) |> ignore)
+        // (not if the dialog has been disposed meanwhile, as the posts below)
+        form.DpiChanged.Add(fun _ -> form.BeginInvoke(Action(fun () -> if not form.IsDisposed then retext ())) |> ignore)
 
         form.FormClosing.Add(fun e ->
             // A number being typed is set (as leaving its box would), however the dialog is closed
@@ -1948,8 +1953,9 @@ type SettingsDialog(conv: string -> string) =
     member _.RefreshAllLater () =
         if form.IsHandleCreated then
             form.BeginInvoke(Action(fun () ->
-                readLists <- true
-                try refresh () finally readLists <- false)) |> ignore
+                if not form.IsDisposed then
+                    readLists <- true
+                    try refresh () finally readLists <- false)) |> ignore
 
     // From the onClick of a button that drops the change waiting to be stored (dropPending): it
     // waits again, stored as it would have been (nothing if there was none)
@@ -1962,12 +1968,12 @@ type SettingsDialog(conv: string -> string) =
     // properties again, nor dropping a number being typed: e.g. after a Reload that could not read
     // the file (nothing has been loaded)
     member _.RefreshLater () =
-        if form.IsHandleCreated then form.BeginInvoke(Action(refresh)) |> ignore
+        if form.IsHandleCreated then form.BeginInvoke(Action(fun () -> if not form.IsDisposed then refresh ())) |> ignore
 
     // The language has changed. Later: maybe called from the handler of a control that retext
     // changes (the language ComboBox)
     member _.RetextLater () =
-        if form.IsHandleCreated then form.BeginInvoke(Action(retext)) |> ignore
+        if form.IsHandleCreated then form.BeginInvoke(Action(fun () -> if not form.IsDisposed then retext ())) |> ignore
 
     member _.Show () =
         // The controls are scaled from 96 DPI when the layout resumes: after all the pages have
