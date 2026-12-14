@@ -1712,9 +1712,18 @@ type SettingsDialog(conv: string -> string) =
                     item.FlatAppearance.CheckedBackColor <- highlightTint 0.2
                     item.FlatAppearance.MouseOverBackColor <- highlightTint 0.1
                     item.FlatAppearance.MouseDownBackColor <- highlightTint 0.3) }
+        // The pages laid out once when one is shown: each card shown (with its page) laid the page
+        // out again, all its cards measured each time (slow, more for the larger pages)
         item.CheckedChanged.Add(fun _ ->
             if item.Checked then
-                pages |> Seq.iteri (fun i page -> page.Visible <- (i = index))
+                content.SuspendLayout()
+                for page in pages do page.SuspendLayout()
+                try
+                    pages |> Seq.iteri (fun i page -> page.Visible <- (i = index))
+                finally
+                    for page in pages do page.ResumeLayout(false)
+                    table.PerformLayout()
+                    content.ResumeLayout(true)
                 // From its top (another page may have been scrolled)
                 content.AutoScrollPosition <- Point.Empty)
         register { refresh = ignore; retext = (fun () -> item.Text <- conv engText) }
