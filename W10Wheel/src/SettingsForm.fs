@@ -929,19 +929,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         gap <- true
 
     // A heading at the top of the page, larger and bold (e.g. what a list of programs is for, to
-    // tell the pages of the lists apart). Its font made from that of the page at each retext (at
-    // the DPI of the dialog). tip: its explanation under it, wrapped at the width of the page.
+    // tell the pages of the lists apart). Its font made from that of the page at retext (at the DPI
+    // of the dialog: fontSetter). tip: its explanation under it, wrapped at the width of the page.
     member _.AddHeading (engText: string, ?tip: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 0, 3, 6))
-        let mutable font: Font = null
-        l.Disposed.Add(fun _ -> if not (isNull font) then font.Dispose())
+        let setFont = fontSetter l 1.3f FontStyle.Bold
         register {
             refresh = ignore
             retext = (fun () ->
-                let old = font
-                font <- new Font(table.Font.FontFamily, table.Font.Size * 1.3f, FontStyle.Bold, table.Font.Unit)
-                l.Font <- font
-                if not (isNull old) then old.Dispose()
+                setFont ()
                 l.Text <- conv engText) }
         addRow l
         tip |> Option.iter (fun t ->
