@@ -144,8 +144,8 @@ let private JapaneseMessage =
         // The tips of the settings dialog (from the Readme)
         "The language of the menu and the dialogs", "メニューとダイアログの言語です";
         "The priority of the process of W10Wheel", "W10Wheel のプロセスの優先度です";
-        "The mouse buttons that start scroll mode\nUnchecked: no mouse trigger (the keyboard trigger only)",
-            "スクロールモードを始めるマウスのボタンです\nチェックを外すとマウスのトリガーを使いません (キーボードトリガーのみの場合)";
+        "The mouse buttons that start scroll mode\nOff: no mouse trigger (the keyboard trigger only)",
+            "スクロールモードを始めるマウスのボタンです\nオフにするとマウスのトリガーを使いません (キーボードトリガーのみの場合)";
         "The trigger pressed with Shift, Ctrl or Alt sends a middle click (Middle, X1, X2 only)",
             "Shift、Ctrl、Alt キーを押しながらトリガーを押すと中クリックを送ります (Middle、X1、X2 のみ)";
         "After a drag with a Drag trigger, scroll mode stays locked", "Drag のトリガーでドラッグした後、スクロールモードに固定します";
@@ -201,8 +201,8 @@ let private JapaneseMessage =
         "Send MiddleClick", "中クリック送信";
         "Dragged Lock", "ドラッグ後固定";
         "Install the hooks again after a resume or an unlock", "スリープ復帰とロック解除の後にフックを登録し直す";
-        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nUnchecked: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)",
-            "復帰時にフックを登録し直す他のソフト (X-Mouse Button Control など) より先に、W10Wheel がマウスの入力を受け取ります\nチェックを外すと、W10Wheel より後に起動したソフトが先のままになります (PowerToys のつかんで移動など)";
+        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nOff: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)",
+            "復帰時にフックを登録し直す他のソフト (X-Mouse Button Control など) より先に、W10Wheel がマウスの入力を受け取ります\nオフにすると、W10Wheel より後に起動したソフトが先のままになります (PowerToys のつかんで移動など)";
         "Not with", "無効にするキー";
         
         "Keyboard", "キーボード";

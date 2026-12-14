@@ -2503,7 +2503,7 @@ let private createSettingsDialog () =
         "Asked when W10Wheel is not running as administrator"
     // SessionEvents.scheduleReinstall
     addBool general "Install the hooks again after a resume or an unlock" DataID.reinstallHooks
-        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nUnchecked: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)"
+        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nOff: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)"
     // The auto start: registered and unregistered as administrator only (the task runs with the
     // highest privileges)
     general.AddGap()
@@ -2523,7 +2523,7 @@ let private createSettingsDialog () =
     trigger.AddCheckComboBox("Mouse", (fun () -> not (isNoneTrigger())),
                              (fun b -> setTrigger (if b then lastMouseTrigger.Name else DataID.None)),
                              triggerItems, (fun id -> Mouse.getTriggerOfStr id = getShownMouseTrigger()), setTrigger,
-                             tip = "The mouse buttons that start scroll mode\nUnchecked: no mouse trigger (the keyboard trigger only)", key = "firstTrigger")
+                             tip = "The mouse buttons that start scroll mode\nOff: no mouse trigger (the keyboard trigger only)", key = "firstTrigger")
     trigger.AddCheck("Send MiddleClick", (fun () -> getBooleanOfName DataID.sendMiddleClick),
                      setBooleanOfName DataID.sendMiddleClick, enabled = isSingleTrigger, indent = true,
                      tip = "The trigger pressed with Shift, Ctrl or Alt sends a middle click (Middle, X1, X2 only)", key = "sendMiddleClick")
