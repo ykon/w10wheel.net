@@ -315,3 +315,28 @@ let ``the thresholds and the multipliers of the custom table are written togethe
     let text = File.ReadAllText(propertiesPath ())
     Assert.Contains("customAccelThreshold=1, 3\r\n", text)
     Assert.Contains("customAccelMultiplier=1.0, 4.0\r\n", text)
+
+[<Fact>]
+let ``Reset to defaults keeps the custom table of the file`` () =
+    loadEmpty ()
+    editFile [| "customAccelThreshold=1,3"; "customAccelMultiplier=1.0,2.0" |]
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    // Edited in the file and not reloaded: kept, as the other keys that are not settings
+    editFile [| "customAccelThreshold=1,3,5 # mine"; "customAccelMultiplier=1.0,2.0,3.0" |]
+    Ctx.ForTests.resetToDefaults ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=1,3,5 # mine\r\n", text)
+    Assert.Contains("customAccelMultiplier=1.0,2.0,3.0\r\n", text)
+    Assert.Contains("pollTimeout=", text)
+
+    // Set and not stored yet (e.g. the file could not be written): written by the reset
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    do
+        use _f = locked (propertiesPath ())
+        Ctx.ForTests.setCustomTable [| 2; 4 |] [| 1.5; 2.5 |]
+        Ctx.storeProperties ()
+    Ctx.ForTests.resetToDefaults ()
+    let text = File.ReadAllText(propertiesPath ())
+    Assert.Contains("customAccelThreshold=2, 4 # mine\r\n", text)
+    Assert.Contains("customAccelMultiplier=1.5, 2.5\r\n", text)
+    Assert.Equal(None, status ())

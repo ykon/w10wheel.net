@@ -2296,14 +2296,19 @@ let private resetToDefaults () =
         applyProperties ()
     with
         | e -> Debug.WriteLine("reset: " + (e.ToString()))
-    // All the settings written (not only those changed in W10Wheel: one edited in the file and
-    // not reloaded would stay), the other lines of the file kept
     // The lists of programs back to their defaults (no program excluded): their files deleted,
     // also if a list was as its defaults (the file may have been made since it was read)
     for f in programListFiles do
         f.list.SetPrograms f.defaults
         f.rewrite <- true
-    storedSettings <- Properties.Properties()
+    // All the settings written (not only those changed in W10Wheel: one edited in the file and
+    // not reloaded would stay), the other lines of the file kept. Not the custom table, which is
+    // kept (not a setting reset): written only if it has been set since it was stored, else the
+    // lines of the file stay (e.g. edited there and not reloaded).
+    let stored = Properties.Properties()
+    for k in CustomTableKeys do
+        storedSettings.GetPropertyOption k |> Option.iter (fun v -> stored.[k] <- v)
+    storedSettings <- stored
     storeProperties()
     refreshSettingsDialog()
 
