@@ -2038,6 +2038,22 @@ type SettingsDialog(conv: string -> string) =
         middle.SetRowSpan(content, 2)
         content.Controls.Add(nothingFound)
         searchBox.TextChanged.Add(fun _ -> search ())
+        // Esc ends the search; with no search it closes the dialog (CancelButton, given the key if
+        // the box does not take it). Enter does nothing (the settings are found as it is typed). Both
+        // without the beep of a key that a box of one line does not take.
+        searchBox.PreviewKeyDown.Add(fun e ->
+            if e.KeyData = Keys.Escape && searchBox.TextLength > 0 then e.IsInputKey <- true)
+        searchBox.KeyDown.Add(fun e ->
+            if e.KeyData = Keys.Escape || e.KeyData = Keys.Enter then
+                if e.KeyData = Keys.Escape then endSearch ()
+                e.SuppressKeyPress <- true)
+        // Ctrl+F from any control: the text of the last search selected, to be typed over
+        form.KeyPreview <- true
+        form.KeyDown.Add(fun e ->
+            if e.KeyData = (Keys.Control ||| Keys.F) then
+                form.ActiveControl <- searchBox
+                searchBox.SelectAll()
+                e.SuppressKeyPress <- true)
         register {
             refresh = ignore
             retext = (fun () ->

@@ -412,6 +412,44 @@ let ``the setting found is at the top of its page`` () =
         box.Text <- ""
         Assert.Equal<int[]>(tops, cards |> Array.map (fun c -> c.Top)))
 
+// A key given to c as the message loop does: to the dialog first (Esc: its Close button), then to c
+// if it is not taken. Without its modifiers (the keyboard is the user's).
+let private press (c: Control) (key: Keys) =
+    let mutable m = Message.Create(c.Handle, 0x100, nativeint (int key), 0n)
+    if c.PreProcessControlMessage(&m) <> PreProcessControlState.MessageProcessed then
+        WinAPI.SendMessage(c.Handle, 0x100u, nativeint (int key), 0n) |> ignore
+    pump ()
+
+[<Fact>]
+let ``Esc ends the search, then closes the dialog`` () =
+    withDialog searchPages (fun form ->
+        let box = searchBoxOf form
+        form.ActiveControl <- box
+        box.Text <- "uiLanguage"
+        press box Keys.Enter
+        Assert.Equal("uiLanguage", box.Text)
+        press box Keys.Escape
+        Assert.Equal("", box.Text)
+        Assert.Equal(4, (navShown form).Length)
+        Assert.True(form.Visible)
+        press box Keys.Escape
+        Assert.False(form.Visible))
+
+[<Fact>]
+let ``Ctrl+F goes to the search, its text selected`` () =
+    withDialog searchPages (fun form ->
+        let search = searchBoxOf form
+        search.Text <- "wheel"
+        Assert.NotSame(search, form.ActiveControl)
+        Assert.True(form.KeyPreview)
+        // Raised by the dialog, not typed: Ctrl is the user's
+        let e = KeyEventArgs(Keys.Control ||| Keys.F)
+        typeof<Form>.GetMethod("OnKeyDown", Reflection.BindingFlags.Instance ||| Reflection.BindingFlags.NonPublic)
+            .Invoke(form, [| box e |]) |> ignore
+        Assert.True(e.SuppressKeyPress)
+        Assert.Same(search, form.ActiveControl)
+        Assert.Equal("wheel", search.SelectedText))
+
 // The size of the dialog does not follow the search, also refreshed during it (e.g. a setting found
 // changed); closed or on another page (About from the tray menu), the search is ended
 [<Fact>]
