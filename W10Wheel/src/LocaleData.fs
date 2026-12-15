@@ -275,6 +275,8 @@ let private JapaneseMessage =
         "A warning icon: not found (e.g. uninstalled, or updated to another folder)",
             "警告アイコン: 見つからないもの (アンインストール済み、更新で別のフォルダーに移ったものなど)";
         "Select windows to exclude", "除外するウィンドウの選択";
+        "Find a setting", "設定の検索";
+        "No settings found", "見つかりません";
         "Filter:", "絞り込み:";
         "Window", "ウィンドウ";
         "Program", "プログラム";

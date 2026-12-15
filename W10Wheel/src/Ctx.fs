@@ -2564,7 +2564,7 @@ let private createSettingsDialog () =
             Some(DialogParts.NoteKind.Warning, convLang "Scrolling is disabled")
         elif isAdmin () then
             Remap.getPausedMessage () |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)
-        else None))
+        else None), ofPage = true)
 
     let scroll = dialog.AddPage "Scroll"
     addBool scroll "Cursor Change" DataID.cursorChange "Changes the cursor in scroll mode"
@@ -2619,7 +2619,8 @@ let private createSettingsDialog () =
                  String.Format(convLang "Loaded: {0} steps (thresholds {1} ... {2}, multipliers {3} ... {4})",
                                t.Length, t.[0], t.[t.Length - 1], num m.[0], num m.[m.Length - 1]))), indent = true)
     accel.AddButton("Edit...", (fun () -> editCustomTable dialog), enabled = (fun () -> accelUsed() && Accel.Table),
-                    tip = "Makes the custom table: the multiplier of each threshold of the move", indent = true)
+                    tip = "Makes the custom table: the multiplier of each threshold of the move", indent = true,
+                    key = "customAccelThreshold, customAccelMultiplier")
     accel.AddNote "Not used while Real Wheel Mode is enabled"
 
     let realWheel = dialog.AddPage "Real Wheel Mode"

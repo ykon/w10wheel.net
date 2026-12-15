@@ -7,7 +7,7 @@
 
 // The cards of the settings dialog (SettingsForm.SettingsDialog), shown hidden and never activated
 // (SettingsForm.showHiddenForTests): the explanations wrapped in them at the width of the dialog, the
-// area of the pages scrolled
+// area of the pages scrolled, the search of the settings
 
 open System
 open System.Drawing
@@ -281,6 +281,173 @@ let ``the least width leaves room for the explanation and for a wide choice unde
         Assert.True(name.Right <= box.Left, sprintf "Name to %d, box from %d" name.Right box.Left)
         Assert.True(row.Left + box.Right <= card.ClientSize.Width - card.Padding.Right,
                     sprintf "Box to %d, card %d" (row.Left + box.Right) card.ClientSize.Width))
+
+// The search of the settings: its box above the list of the pages, the pages in the list (their
+// items not hidden by it), and the labels shown
+let private searchBoxOf (form: Form) =
+    all form |> Seq.pick (function :? TextBox as t when t.PlaceholderText <> "" -> Some t | _ -> None)
+
+let private navOf (form: Form) =
+    all form |> Seq.choose (function :? RadioButton as r when r.Appearance = Appearance.Button -> Some r | _ -> None)
+    |> Array.ofSeq
+
+let private navShown (form: Form) = navOf form |> Array.filter (fun r -> r.Visible) |> Array.map (fun r -> r.Text)
+let private navChecked (form: Form) = navOf form |> Array.filter (fun r -> r.Checked) |> Array.map (fun r -> r.Text)
+
+let private isShown (form: Form) (text: string) =
+    all form |> Seq.exists (function :? Label as l -> l.Visible && textOf l = text | _ -> false)
+
+let private searchPages (d: SettingsForm.SettingsDialog) =
+    let general = d.AddPage "General"
+    general.AddComboBox("Language", [ "en", "English"; "ja", "Japanese" ], (fun id -> id = "en"), ignore,
+                        tip = "The language of the menu", key = "uiLanguage")
+    general.AddSwitch("Auto start", (fun () -> false), ignore, tip = LONG)
+    general.AddStatus(fun () -> Some(DialogParts.NoteKind.Plain, "Not registered"))
+    let real = d.AddPage "Real Wheel Mode"
+    real.AddCheck("Enabled", (fun () -> true), ignore, tip = "Scrolls a notch at a time", key = "realWheelMode")
+    real.AddNumber("Wheel delta", 10, 500, (fun () -> 120), ignore, tip = "The value of a notch", key = "wheelDelta")
+    real.AddNote "A note of the page"
+    let table = d.AddPage "アクセルテーブル"
+    table.AddRadioButtons([ "a", "Table A"; "c", "Custom Table" ], (fun id -> id = "a"), ignore, key = "accelMultiplier",
+                          itemTip = (fun id -> if id = "c" then Some("Made with Edit", "customAccelTable") else None))
+    let list = d.AddPage "Excluded Programs"
+    list.AddHeading("Scrolling Disabled", tip = "The programs to exclude")
+    list.AddList((fun () -> [||]), ignore, [ "Browse...", (fun () -> [||]) ], "Remove", (fun s -> s, true))
+
+[<Fact>]
+let ``the search shows the settings found and their pages only`` () =
+    withDialog searchPages (fun form ->
+        let box = searchBoxOf form
+        let pages = navShown form
+        Assert.Equal(4, pages.Length)
+        let search (text: string) =
+            box.Text <- text
+            pump ()
+        // By a key, in any case: the page of the setting shown, the other settings of it not, the
+        // note of the page with it
+        search "WHEELdelta"
+        Assert.Equal<string[]>([| "Real Wheel Mode" |], navShown form)
+        Assert.Equal<string[]>([| "Real Wheel Mode" |], navChecked form)
+        Assert.True(isShown form "Wheel delta")
+        Assert.False(isShown form "Enabled")
+        Assert.True(isShown form "A note of the page")
+        // By the name of the page: all of it
+        search " real wheel mode "
+        Assert.True(isShown form "Wheel delta")
+        Assert.True(isShown form "Enabled")
+        // By the explanation, across the lines it is wrapped in; the state of the setting with it
+        search LONG
+        Assert.Equal<string[]>([| "General" |], navShown form)
+        Assert.True(isShown form "Auto start")
+        Assert.True(isShown form "Not registered")
+        Assert.False(isShown form "Language")
+        // By a choice of a list, without the state of another setting
+        search "japanese"
+        Assert.True(isShown form "Language")
+        Assert.False(isShown form "Not registered")
+        // By the key of a choice, and a Japanese name in hiragana or half width katakana
+        for text in [ "customAccelTable"; "あくせる"; "ｱｸｾﾙ" ] do
+            search text
+            Assert.Equal<string[]>([| "アクセルテーブル" |], navShown form)
+        // A list with its heading
+        search "browse"
+        Assert.Equal<string[]>([| "Excluded Programs" |], navShown form)
+        Assert.True(isShown form "Scrolling Disabled")
+        Assert.True(all form |> Seq.exists (fun c -> c :? ListView && c.Visible))
+        // Nothing found, then all again: the first page, the one chosen before the search
+        search "no such setting"
+        Assert.Empty(navShown form)
+        Assert.True(isShown form "No settings found")
+        Assert.False(isShown form "Scrolling Disabled")
+        search ""
+        Assert.Equal<string[]>(pages, navShown form)
+        Assert.Equal<string[]>([| "General" |], navChecked form)
+        Assert.False(isShown form "No settings found")
+        for text in [ "Language"; "Auto start"; "Not registered" ] do Assert.True(isShown form text, text)
+        // Each setting of the other pages shown again with its page
+        for i, texts in [ 1, [ "Enabled"; "Wheel delta"; "A note of the page" ]; 3, [ "Scrolling Disabled" ] ] do
+            (navOf form).[i].Checked <- true
+            for text in texts do Assert.True(isShown form text, text))
+
+[<Fact>]
+let ``the page chosen is shown again after the search`` () =
+    withDialog searchPages (fun form ->
+        let box = searchBoxOf form
+        let nav = navOf form
+        nav.[1].Checked <- true
+        // Found on other pages only, then also on the page chosen
+        box.Text <- "uiLanguage"
+        Assert.Equal<string[]>([| "General" |], navChecked form)
+        box.Text <- "e"
+        Assert.Equal<string[]>([| "Real Wheel Mode" |], navChecked form)
+        // Another page chosen among those found: kept
+        nav.[3].Checked <- true
+        box.Text <- ""
+        Assert.Equal<string[]>([| "Excluded Programs" |], navChecked form)
+        // Also the page shown by the search, clicked
+        box.Text <- "table"
+        Assert.Equal<string[]>([| "アクセルテーブル" |], navChecked form)
+        nav.[2].PerformClick()
+        box.Text <- ""
+        Assert.Equal<string[]>([| "アクセルテーブル" |], navChecked form))
+
+// One setting found, then another as high (the page keeps its size), each at the top of the page: also
+// the first of a group of settings (AddGap)
+[<Fact>]
+let ``the setting found is at the top of its page`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        for name in [ "First"; "Second"; "Third" ] do
+            page.AddGap ()
+            page.AddCheck(name, (fun () -> true), ignore, tip = "Explanation", key = name)) (fun form ->
+        let box = searchBoxOf form
+        let cards = all form |> Seq.filter (fun c -> c :? SettingsForm.Card) |> Array.ofSeq
+        let tops = cards |> Array.map (fun c -> c.Top)
+        Assert.Equal(3, tops |> Array.distinct |> Array.length)
+        for i, name in [ 1, "second"; 2, "third"; 0, "first"; 1, "second" ] do
+            box.Text <- name
+            pump ()
+            Assert.Equal<bool[]>([| for j in 0 .. 2 -> i = j |], cards |> Array.map (fun c -> c.Visible))
+            Assert.Equal(0, cards.[i].Top)
+        box.Text <- ""
+        Assert.Equal<int[]>(tops, cards |> Array.map (fun c -> c.Top)))
+
+// The size of the dialog does not follow the search, also refreshed during it (e.g. a setting found
+// changed); closed or on another page (About from the tray menu), the search is ended
+[<Fact>]
+let ``the search keeps the size of the dialog and ends when it is closed`` () =
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        searchPages d
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let box = searchBoxOf form
+            let sizes () = form.Size, form.MinimumSize, box.Bounds, (box.Parent.Controls |> Seq.cast<Control> |> Seq.last).Bounds
+            let before = sizes ()
+            // As wide as the list under it
+            Assert.Equal((navOf form).[0].Width, box.Width)
+            Assert.True(box.Bottom <= (navOf form).[0].Parent.Top)
+            for text in [ "uiLanguage"; "no such setting" ] do
+                box.Text <- text
+                d.RefreshValues()
+                pump ()
+                Assert.Equal(before, sizes ())
+            form.Close()
+            Assert.Equal("", box.Text)
+            d.Show()
+            pump ()
+            Assert.Equal(4, (navShown form).Length)
+            Assert.True(isShown form "Auto start")
+            box.Text <- "uiLanguage"
+            d.SelectPage "Excluded Programs"
+            Assert.Equal("", box.Text)
+            Assert.Equal<string[]>([| "Excluded Programs" |], navChecked form)
+            Assert.True(isShown form "Scrolling Disabled")
+        finally
+            form.Dispose())
 
 // The switch drawn by W10Wheel (SwitchBox, until the runtime draws it as Windows 11): the thumb
 // turned on white in the light mode and black in the dark one, the track turned on readable with it

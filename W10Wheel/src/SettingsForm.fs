@@ -858,6 +858,29 @@ type internal Card() as this =
             use frame = new Pen(Card.FrameColor)
             g.DrawRoundedRectangle(frame, r, corner)
 
+// Whether a text has the query of the search of the dialog (not empty, trimmed): in any case, full
+// or half width, hiragana or katakana (あくせる finds アクセルテーブル)
+let internal searchMatches (query: string) (text: string) =
+    let options =
+        Globalization.CompareOptions.IgnoreCase ||| Globalization.CompareOptions.IgnoreWidth
+        ||| Globalization.CompareOptions.IgnoreKanaType
+    Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(text, query, options) >= 0
+
+// What the search of the dialog finds, shown or hidden as one: the rows of a setting (its card, its
+// state under it) or of a list (its heading, the list and its buttons). Words: its texts as given to
+// SettingsPage (English, converted when they are searched: the labels have the line breaks of
+// wrapBalanced); Keys: its names in the properties file.
+type internal SearchEntry() =
+    member val Rows = ResizeArray<Control>()
+    member val Words = ResizeArray<string>()
+    member val Keys = ResizeArray<string>()
+
+// The entries of a page, and the spaces between the groups of its settings (AddGap), shown with all
+// of them only. Its notes on no setting alone (AddNote) are not in it: shown with any of them.
+type internal SearchPage() =
+    member val Entries = ResizeArray<SearchEntry>()
+    member val Gaps = ResizeArray<Control>()
+
 // A page: a card for each setting (Card: its name, its explanation and its controls), notes and
 // buttons between them. A change by the user sets the setting and calls changed (changedLater for
 // a number); a change by refresh (isRefreshing) does not. isReloading: the settings have been
@@ -866,11 +889,24 @@ type internal Card() as this =
 // setting in its card; key: the name of the setting in the properties file, the tooltip of the
 // card and of its controls (setTip: to find it in the file and the Readme). addFit: what wraps
 // the texts of the page at its width (the dialog calls it with the width when it fits the pages).
+// search: the entries of the page for the search of the dialog.
 type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
                             isRefreshing: unit -> bool, changed: unit -> unit, changedLater: unit -> unit,
                             flushChanged: unit -> unit, setTip: Control -> string option -> string option -> unit,
-                            isReloading: unit -> bool, watchTips: Control -> unit, addFit: (int -> unit) -> unit) =
+                            isReloading: unit -> bool, watchTips: Control -> unit, addFit: (int -> unit) -> unit,
+                            search: SearchPage) =
     let mutable gap = false
+
+    // The entry of the last heading, for the list under it (AddHeading, AddList)
+    let mutable headed: SearchEntry option = None
+
+    let addEntry (rows: Control list) (words: string list) (key: string option) =
+        let e = SearchEntry()
+        e.Rows.AddRange rows
+        e.Words.AddRange words
+        e.Keys.AddRange(Option.toList key)
+        search.Entries.Add e
+        e
 
     // The tooltip of the name of the setting alone (its explanation shown in its card)
     let keyTipOn (controls: Control list) (key: string option) =
@@ -882,15 +918,17 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         tip |> Option.iter (fun t -> for c in controls do setTip c (Some t) key)
 
     // A row of the page: across it
-    let addRow (c: Control) =
-        // The space between the groups of settings (AddGap)
-        let extra = if gap then GAP else 0
-        gap <- false
+    let rec addRow (c: Control) =
+        // The space between the groups of settings (AddGap): a row of its own, hidden by the search
+        if gap then
+            gap <- false
+            let space = new Panel(Size = Size(1, GAP), Margin = Padding.Empty)
+            addRow space
+            search.Gaps.Add space
 
         let row = table.RowCount
         table.RowCount <- row + 1
         table.RowStyles.Add(RowStyle(SizeType.AutoSize)) |> ignore
-        c.Margin <- Padding(c.Margin.Left, c.Margin.Top + extra, c.Margin.Right, c.Margin.Bottom)
         table.Controls.Add(c, 0, row)
         table.SetColumnSpan(c, table.ColumnCount)
 
@@ -912,8 +950,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // explanation, which has the width of the card); below under them (e.g. the choices). indent: an option of the setting
     // above. key: the tooltip of the card and of its texts (keyTipOn: the callers put it on their
     // controls). The tooltips of its disabled controls shown by the card (watchTips), and those of
-    // the card disabled by the page.
-    let card (title: Label option) (beside: Control option) (tip: string option) (right: Control option)
+    // the card disabled by the page. words: its texts that the search finds, with tip (its name, its
+    // choices).
+    let card (words: string list) (title: Label option) (beside: Control option) (tip: string option) (right: Control option)
              (below: Control option) (indent: bool) (key: string option) =
         let c = new Card(ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                          Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
@@ -975,6 +1014,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         watchTips c
         right |> Option.iter watchTips
         addRow c
+        addEntry [ c ] (words @ Option.toList tip) key |> ignore
         c
 
     // The controls on the right of a card, side by side
@@ -1043,13 +1083,14 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         makeCheckBox toggle engText get (fun b -> onChange (fun () -> set b))
 
     // A note of the page (noteRow), where the texts of the cards start (indent: of the indented
-    // cards), wrapped at the width of the page
+    // cards), wrapped at the width of the page. Its row returned (see SearchEntry).
     let addNote (getNote: unit -> (NoteKind * string) option) (indent: bool) =
         let row, binding, wrap = noteRow getNote
         row.Margin <- Padding((if indent then INDENT else 0) + CARD_PADDING, 0, 3, 4)
         register binding
         addFit wrap
         addRow row
+        row
 
     member _.AddGap () =
         gap <- true
@@ -1066,11 +1107,14 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 setFont ()
                 l.Text <- conv engText) }
         addRow l
+        let entry = addEntry [ l ] (engText :: Option.toList tip) None
+        headed <- Some entry
         tip |> Option.iter (fun t ->
             let e = explanation t
             e.Margin <- Padding(3, 0, 3, 8)
             addFit (fun width -> wrapBalanced e (width - e.Margin.Horizontal))
-            addRow e)
+            addRow e
+            entry.Rows.Add e)
 
     // An on/off setting: a switch in its card. enabled: whether it can be changed (e.g. Dragged Lock
     // for a drag trigger only), else its card is grayed; indent: an option of the setting above (e.g.
@@ -1078,7 +1122,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     member _.AddCheck (engText: string, get: unit -> bool, set: bool -> unit, ?enabled: unit -> bool, ?indent: bool,
                        ?tip: string, ?key: string) =
         let cb = checkBox true engText get set
-        let c = card (Some(label engText)) None tip (Some cb) None (defaultArg indent false) key
+        let c = card [ engText ] (Some(label engText)) None tip (Some cb) None (defaultArg indent false) key
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
         keyTipOn [cb] key
 
@@ -1093,7 +1137,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 // A number waiting to be stored first, as the buttons of the dialog do
                 flushChanged ()
                 toggled on)
-        card (Some(label engText)) None tip (Some sw) None false None |> ignore
+        card [ engText ] (Some(label engText)) None tip (Some sw) None false None |> ignore
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> sw.Enabled <- f()); retext = ignore })
 
     // Check boxes side by side after labelText, on its line in its card (e.g. the modifier keys of
@@ -1105,7 +1149,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let boxes = side made
         // Apart from the name as the boxes are from each other
         boxes.Margin <- Padding(12, 0, 0, 0)
-        let c = card (Some(label labelText)) (Some boxes) tip None None (defaultArg indent false) key
+        let words = labelText :: [ for (engText, _, _) in checks -> engText ]
+        let c = card words (Some(label labelText)) (Some boxes) tip None None (defaultArg indent false) key
         c.Inputs <- made
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
         keyTipOn made key
@@ -1127,7 +1172,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         row.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
         row.Controls.Add(choice, 0, 0)
         row.Controls.Add(cb, 1, 0)
-        let c = card (Some(label engText)) None tip (Some check) (Some row) false key
+        let words = engText :: choiceText :: List.map snd items
+        let c = card words (Some(label engText)) None tip (Some check) (Some row) false key
         // The box enabled by refresh (while the switch is on), its name grayed with it: the row
         // not disabled (a disabled label is unreadable in the dark mode)
         c.Inputs <- [ check ]
@@ -1147,9 +1193,10 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // a display of another DPI). enabled: as AddCheck (e.g. not while the action is in progress),
     // the button only; indent: as AddCheck (e.g. an action of the choice above). warning: the name
     // of the card, after the warning icon (what the button is for, e.g. not running as
-    // administrator), as it is while the button is disabled.
+    // administrator), as it is while the button is disabled. key: as AddCheck (e.g. the settings
+    // that the action makes).
     member _.AddButton (engText: string, onClick: unit -> unit, ?icon: StockIconId, ?enabled: unit -> bool,
-                        ?tip: string, ?indent: bool, ?warning: string) =
+                        ?tip: string, ?indent: bool, ?warning: string, ?key: string) =
         // GrowAndShrink: GrowOnly kept a size scaled twice with an image (twice as high at 175%)
         let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
                            TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2))
@@ -1180,7 +1227,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                         l.Padding <- Padding(image.Width + l.LogicalToDeviceUnits(4), 0, 0, 0)
                         l.Invalidate()) }
                 l)
-        card title None tip (Some b) None (defaultArg indent false) None |> ignore
+        let words = engText :: Option.toList warning
+        card words title None tip (Some b) None (defaultArg indent false) key |> ignore
+        keyTipOn [b] key
 
     // A card of facts (e.g. About): its heading (bold, larger: fontSetter), then each name
     // (converted, in gray) and its value (read when the texts are set, e.g. Yes or No in the
@@ -1212,17 +1261,21 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 register { refresh = ignore; retext = (fun () -> b.Text <- conv engText) }
                 b :> Control)
         let right = if buttons.IsEmpty then None else Some(side buttons :> Control)
-        card (Some title) None None right (Some grid) false None |> ignore
+        let words = heading :: List.map fst rows @ List.map fst (defaultArg links [])
+        card words (Some title) None None right (Some grid) false None |> ignore
 
     // A short note (e.g. what a setting of the page depends on): Info if no kind
     member _.AddNote (engText: string, ?kind: NoteKind) =
         let kind = defaultArg kind NoteKind.Info
-        addNote (fun () -> Some(kind, conv engText)) false
+        addNote (fun () -> Some(kind, conv engText)) false |> ignore
 
     // A note that follows the settings (getNote: its kind and its text, already converted; None if
-    // none): e.g. the state of the custom table. indent: as AddCheck.
-    member _.AddStatus (getNote: unit -> (NoteKind * string) option, ?indent: bool) =
-        addNote getNote (defaultArg indent false)
+    // none): e.g. the state of the custom table. indent: as AddCheck. ofPage: of the page (e.g.
+    // scrolling disabled), else of the setting above it, found with it by the search.
+    member _.AddStatus (getNote: unit -> (NoteKind * string) option, ?indent: bool, ?ofPage: bool) =
+        let row = addNote getNote (defaultArg indent false)
+        if not (defaultArg ofPage false) then
+            Seq.tryLast search.Entries |> Option.iter (fun e -> e.Rows.Add row)
 
     // A number in its card, its range under it. A number out of its range cannot be entered
     // (NumericUpDown keeps it in the range). enabled: as AddCheck; unit: shown after the range (e.g.
@@ -1276,7 +1329,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                                          Margin = Padding.Empty)
         right.Controls.Add(n, 0, 0)
         right.Controls.Add(range, 0, 1)
-        let c = card (Some(label name)) None tip (Some right) None false key
+        let c = card [ name ] (Some(label name)) None tip (Some right) None false key
         // Not active: the box disabled, its range grayed as the explanation
         c.Inputs <- [ n ]
         c.Grays <- c.Grays @ [ range ]
@@ -1287,7 +1340,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     member _.AddComboBox (engText: string, items: (string * string) list, isCurrent: string -> bool, set: string -> unit,
                           ?tip: string, ?key: string) =
         let cb = comboBox items isCurrent set
-        card (Some(label engText)) None tip (Some cb) None false key |> ignore
+        card (engText :: List.map snd items) (Some(label engText)) None tip (Some cb) None false key |> ignore
         keyTipOn [cb] key
 
     // A list of items (e.g. the entries of the excluded programs) with the Add buttons and Remove
@@ -1504,6 +1557,13 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addRow lv
         missing |> Option.iter addRow
         addRow buttons
+        // Found with its heading by the search. Not the row of missing: shown by fitList alone.
+        let entry = headed |> Option.defaultWith (fun () -> addEntry [] [] None)
+        headed <- None
+        entry.Rows.AddRange [ lv :> Control; buttons ]
+        entry.Words.AddRange [ for (text, _) in adds do yield text
+                               yield removeText ]
+        entry.Keys.AddRange(Option.toList key)
 
         // The items looked up again when the list is shown
         let describeAgain () = describeLater ()
@@ -1543,7 +1603,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         // The tip of a choice disabled alone (itemEnabled): the mouse over it is seen by the panel,
         // not by the page
         watchTips panel
-        let c = card None None tip None (Some panel) false key
+        let c = card (List.map snd items) None None tip None (Some panel) false key
+        // The tooltips of the choices too
+        let entry = search.Entries.[search.Entries.Count - 1]
+        for t, k in items |> List.choose (fun (id, _) -> itemTip |> Option.bind (fun f -> f id)) do
+            entry.Words.Add t
+            entry.Keys.Add k
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
 
 // The settings dialog shown hidden and never activated, for the tests (as RemapForm)
@@ -1600,7 +1665,9 @@ type SettingsDialog(conv: string -> string) =
                                   Margin = Padding(3, 3, 3, 8))
     // The pages are chosen in a list on the left (as in the settings of the browsers), and shown
     // on the right, one at a time
-    let middle = new TableLayoutPanel(ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill)
+    let middle = new TableLayoutPanel(ColumnCount = 2, RowCount = 2, Dock = DockStyle.Fill)
+    // The search of the settings, above the list, as wide as its items (fitPages)
+    let searchBox = new TextBox(Anchor = AnchorStyles.Left, Margin = Padding(3, 3, 8, 6))
     let nav = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                   FlowDirection = FlowDirection.TopDown, WrapContents = false,
                                   Anchor = (AnchorStyles.Top ||| AnchorStyles.Left), Margin = Padding(3, 3, 8, 3))
@@ -1611,6 +1678,14 @@ type SettingsDialog(conv: string -> string) =
     // The names of the pages as given to AddPage (SelectPage)
     let pageNames = ResizeArray<string>()
     let pages = ResizeArray<TableLayoutPanel>()
+    let searchPages = ResizeArray<SearchPage>()
+    // Shown instead of a page when the search finds nothing
+    let nothingFound = new Label(AutoSize = true, Dock = DockStyle.Top, ForeColor = SystemColors.GrayText, Visible = false)
+    // The page chosen in the list (or by SelectPage): shown again once the search finds it, or ends.
+    // Another may be checked meanwhile by the search (searching).
+    let mutable chosenPage = 0
+    let mutable searching = false
+    let mutable anyFound = true
     // What wraps the texts of each page at its width (SettingsPage: addFit), the width each page was
     // wrapped at (-1: not yet, or its texts may have changed), and the width of the pages
     let fits = ResizeArray<ResizeArray<int -> unit>>()
@@ -1742,6 +1817,68 @@ type SettingsDialog(conv: string -> string) =
             content.ResumeLayout(true)
         pageWidth
 
+    // The page checked in the list shown (none if the search finds nothing), from its top (another
+    // page may have been scrolled). The pages laid out once: each card shown (with its page) laid the
+    // page out again, all its cards measured each time (slow, more for the larger pages).
+    let showCheckedPage () =
+        let index = navButtons |> Seq.findIndex (fun b -> b.Checked)
+        content.SuspendLayout()
+        for page in pages do page.SuspendLayout()
+        try
+            // Wrapped at the width of the pages if it was not (the dialog sized meanwhile)
+            if wrapWidth > 0 then wrapPage index
+            pages |> Seq.iteri (fun i page -> page.Visible <- (i = index && anyFound))
+            nothingFound.Visible <- not anyFound
+        finally
+            for page in pages do page.ResumeLayout(false)
+            pages.[index].PerformLayout()
+            content.ResumeLayout(true)
+        content.AutoScrollPosition <- Point.Empty
+
+    // The settings found by the text of the search box (searchMatches), and the pages that have some
+    // in the list; all of them if it is empty. A page found by its name is shown whole (e.g. Real
+    // Wheel Mode: the name of its switch is only Enabled). The page chosen shown if it is found, else
+    // the first found. Only when the text changes: a setting found stays shown while it is changed
+    // (e.g. the language). The entries of a page not found are left as they are: it is not shown.
+    let search () =
+        let query = searchBox.Text.Trim()
+        let matches (engText: string) = searchMatches query (conv engText)
+        middle.SuspendLayout()
+        nav.SuspendLayout()
+        content.SuspendLayout()
+        for page in pages do page.SuspendLayout()
+        searching <- true
+        try
+            let found =
+                [| for i in 0 .. pages.Count - 1 do
+                    let page = searchPages.[i]
+                    let whole = query = "" || matches pageNames.[i]
+                    let shown =
+                        [ for e in page.Entries ->
+                            whole || Seq.exists matches e.Words || Seq.exists (searchMatches query) e.Keys ]
+                    let any = whole || List.contains true shown
+                    if any then
+                        Seq.iter2 (fun (e: SearchEntry) b -> for row in e.Rows do row.Visible <- b) page.Entries shown
+                        for space in page.Gaps do space.Visible <- not (List.contains false shown)
+                    navButtons.[i].Visible <- any
+                    yield any |]
+            anyFound <- Array.contains true found
+            if anyFound then
+                let index = if found.[chosenPage] then chosenPage else Array.findIndex id found
+                navButtons.[index].Checked <- true
+            showCheckedPage ()
+        finally
+            searching <- false
+            // The page shown laid out here: not by content if its size has not changed (e.g. a card
+            // shown instead of another as high)
+            pages |> Seq.iteri (fun i page -> page.ResumeLayout(navButtons.[i].Checked))
+            content.ResumeLayout(true)
+            nav.ResumeLayout(true)
+            middle.ResumeLayout(true)
+
+    // All the settings shown again (nothing if there is no search)
+    let endSearch () = searchBox.Clear()
+
     // The size of the dialog around the area of the pages: its frame (border, title), its padding,
     // the rows above and below, and the list (navSize). From the preferred sizes: retext measures
     // with the layout of the dialog suspended.
@@ -1766,11 +1903,17 @@ type SettingsDialog(conv: string -> string) =
             for b in navButtons do b.MinimumSize <- Size.Empty
             let navW = navButtons |> Seq.map (fun b -> b.GetPreferredSize(Size.Empty).Width) |> Seq.fold max 0
             for b in navButtons do b.MinimumSize <- Size(navW, 0)
+            searchBox.Width <- navW
         finally
             nav.ResumeLayout(true)
             middle.ResumeLayout(true)
 
-        let navSize = nav.GetPreferredSize(Size.Empty)
+        // Of all the pages, also while the search hides some: the least size of the dialog does not
+        // follow the search. The search box above the list is in its height.
+        let navSize =
+            let sizes = navButtons |> Seq.map (fun b -> b.GetPreferredSize(Size.Empty) + b.Margin.Size) |> Array.ofSeq
+            Size(sizes |> Seq.map (fun s -> s.Width) |> Seq.fold max 0,
+                 (sizes |> Seq.sumBy (fun s -> s.Height)) + searchBox.Height + searchBox.Margin.Vertical)
         let rowWidth (row: Control) = row.GetPreferredSize(Size.Empty).Width + row.Margin.Horizontal
         // The area of the pages at least as wide as the rows above and below, and as high as the list
         let besideNav =
@@ -1887,9 +2030,20 @@ type SettingsDialog(conv: string -> string) =
 
         middle.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
         middle.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+        middle.RowStyles.Add(RowStyle(SizeType.AutoSize)) |> ignore
         middle.RowStyles.Add(RowStyle(SizeType.Percent, 100.0f)) |> ignore
-        middle.Controls.Add(nav, 0, 0)
+        middle.Controls.Add(searchBox, 0, 0)
+        middle.Controls.Add(nav, 0, 1)
         middle.Controls.Add(content, 1, 0)
+        middle.SetRowSpan(content, 2)
+        content.Controls.Add(nothingFound)
+        searchBox.TextChanged.Add(fun _ -> search ())
+        register {
+            refresh = ignore
+            retext = (fun () ->
+                searchBox.PlaceholderText <- conv "Find a setting"
+                searchBox.AccessibleName <- conv "Find a setting"
+                nothingFound.Text <- conv "No settings found") }
         // The texts wrapped again when the user sizes the dialog
         content.Resize.Add(fun _ -> if sized then wrapPages content.Width false false |> ignore)
 
@@ -1920,7 +2074,9 @@ type SettingsDialog(conv: string -> string) =
             flushChanged ()
             if e.CloseReason = CloseReason.UserClosing then
                 e.Cancel <- true
-                form.Hide())
+                form.Hide()
+                // Opened again with all the settings
+                endSearch ())
 
         // The components that are not controls of the form are not disposed with it
         form.Disposed.Add(fun _ ->
@@ -1954,6 +2110,7 @@ type SettingsDialog(conv: string -> string) =
         pages.Add(table)
         fits.Add(ResizeArray())
         wrappedAt.Add(-1)
+        searchPages.Add(SearchPage())
         let watchTips = showTipsOfDisabled table
 
         // A radio button drawn as a flat button: one is checked, and the arrow keys move in the list
@@ -1972,22 +2129,12 @@ type SettingsDialog(conv: string -> string) =
                     item.FlatAppearance.CheckedBackColor <- highlightTint 0.2
                     item.FlatAppearance.MouseOverBackColor <- highlightTint 0.1
                     item.FlatAppearance.MouseDownBackColor <- highlightTint 0.3) }
-        // The pages laid out once when one is shown: each card shown (with its page) laid the page
-        // out again, all its cards measured each time (slow, more for the larger pages)
         item.CheckedChanged.Add(fun _ ->
-            if item.Checked then
-                content.SuspendLayout()
-                for page in pages do page.SuspendLayout()
-                try
-                    // Wrapped at the width of the pages if it was not (the dialog sized meanwhile)
-                    if wrapWidth > 0 then wrapPage index
-                    pages |> Seq.iteri (fun i page -> page.Visible <- (i = index))
-                finally
-                    for page in pages do page.ResumeLayout(false)
-                    table.PerformLayout()
-                    content.ResumeLayout(true)
-                // From its top (another page may have been scrolled)
-                content.AutoScrollPosition <- Point.Empty)
+            if item.Checked && not searching then
+                chosenPage <- index
+                showCheckedPage ())
+        // Also the one already checked by the search
+        item.Click.Add(fun _ -> chosenPage <- index)
         register { refresh = ignore; retext = (fun () -> item.Text <- conv engText) }
         navButtons.Add(item)
         pageNames.Add(engText)
@@ -1995,7 +2142,8 @@ type SettingsDialog(conv: string -> string) =
         if index = 0 then item.Checked <- true
 
         SettingsPage(conv, table, register, (fun () -> refreshing), (fun () -> changed ()), changedLater,
-                     flushChanged, setTip, (fun () -> readLists), watchTips, fits.[index].Add)
+                     flushChanged, setTip, (fun () -> readLists), watchTips, fits.[index].Add,
+                     searchPages.[index])
 
     member _.AddPropertiesLabel (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
@@ -2079,10 +2227,11 @@ type SettingsDialog(conv: string -> string) =
     // The page of engText (as given to AddPage) chosen, e.g. About from the tray menu: before Show,
     // also the first time (Show puts the focus on the item chosen). If the dialog is shown, its
     // item is its active control: focused when Show activates it (the dialog is not active while
-    // the tray menu is: Focus would not move the focus).
+    // the tray menu is: Focus would not move the focus). The search ended: it may not find the page.
     member _.SelectPage (engText: string) =
         let i = pageNames.IndexOf(engText)
         if i >= 0 then
+            endSearch ()
             navButtons.[i].Checked <- true
             if form.Visible then form.ActiveControl <- navButtons.[i]
 
