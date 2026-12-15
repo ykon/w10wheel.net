@@ -117,6 +117,7 @@ let private JapaneseMessage =
         "General", "全般";
         "Scroll", "スクロール";
         "Mouse", "マウス";
+        "Mouse trigger", "マウスのトリガー";
         "Enabled", "有効";
         "Changes are applied and saved at once", "変更はすぐに反映・保存されます";
         "The properties file could not be read: changes are not saved", "設定ファイルを読み込めませんでした (変更は保存されません)";
@@ -206,6 +207,7 @@ let private JapaneseMessage =
         "Not with", "無効にするキー";
         
         "Keyboard", "キーボード";
+        "Trigger key", "トリガーのキー";
         "VK_CONVERT (Henkan)", "VK_CONVERT (変換)";
         "VK_NONCONVERT (Muhenkan)", "VK_NONCONVERT (無変換)";
         "VK_LWIN (Left Windows)", "VK_LWIN (左 Windows)";
@@ -251,6 +253,7 @@ let private JapaneseMessage =
         "Quick first response", "初回の反応を速くする";
         "Quick turn response", "折り返しの反応を速くする";
         "Notch Sound", "ノッチ音";
+        "Sound", "音";
         "Ratchet", "ラチェット";
         "Click", "クリック";
         "Plastic", "プラスチック";

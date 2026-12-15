@@ -2522,7 +2522,7 @@ let private createSettingsDialog () =
     // Mouse unchecked is the trigger None, as Keyboard unchecked is the keyboard hook off
     trigger.AddCheckComboBox("Mouse", (fun () -> not (isNoneTrigger())),
                              (fun b -> setTrigger (if b then lastMouseTrigger.Name else DataID.None)),
-                             triggerItems, (fun id -> Mouse.getTriggerOfStr id = getShownMouseTrigger()), setTrigger,
+                             "Mouse trigger", triggerItems, (fun id -> Mouse.getTriggerOfStr id = getShownMouseTrigger()), setTrigger,
                              tip = "The mouse buttons that start scroll mode\nOff: no mouse trigger (the keyboard trigger only)", key = "firstTrigger")
     trigger.AddCheck("Send MiddleClick", (fun () -> getBooleanOfName DataID.sendMiddleClick),
                      setBooleanOfName DataID.sendMiddleClick, enabled = isSingleTrigger, indent = true,
@@ -2544,7 +2544,7 @@ let private createSettingsDialog () =
                                  if b && isNoneTriggerKey() then setTargetVKCode DataID.VK_NONCONVERT
                                  setBooleanOfName DataID.keyboardHook b
                                  setKeyboardHookOf b),
-                             keyboardItems, (fun id -> Keyboard.getVKCode id = getTargetVKCode()), setTargetVKCode,
+                             "Trigger key", keyboardItems, (fun id -> Keyboard.getVKCode id = getTargetVKCode()), setTargetVKCode,
                              tip = "The key that starts scroll mode\nThe keys sent by other software (autofill, macros, key remapping tools) are not triggers", key = "keyboardHook, targetVKCode")
     trigger.AddGap()
     // The wait for the second button: the LR, Left and Right triggers only (EventWaiter)
@@ -2645,7 +2645,7 @@ let private createSettingsDialog () =
                                (fun b ->
                                    setBooleanOfName DataID.notchSound b
                                    if b then NotchSound.preview ()),
-                               [DataID.Ratchet, "Ratchet"; DataID.Click, "Click"; DataID.Plastic, "Plastic"],
+                               "Sound", [DataID.Ratchet, "Ratchet"; DataID.Click, "Click"; DataID.Plastic, "Plastic"],
                                (fun id -> NotchSound.getKindOfName id = NotchSound.getKind()),
                                (fun id ->
                                    setNotchSoundType id

@@ -720,13 +720,17 @@ type internal Card() as this =
     member val Inputs: Control list = [] with get, set
     // Its controls on the right of its texts (e.g. a switch), if any
     member val Right: Control option = None with get, set
+    // Its rows not wrapped, as wide as they are (e.g. the name with its check boxes, the name of a
+    // choice and its box under the explanation)
+    member val Rows: Control list = [] with get, set
 
     // The width of the page it needs for its texts to be textWidth wide at least, beside its
-    // controls on the right (its margins, its padding, the margins of its texts)
+    // controls on the right (its margins, its padding, the margins of its texts), and for its rows
     member this.LeastWidth (textWidth: int) =
         let right = this.Right |> Option.map (fun r -> r.GetPreferredSize(Size.Empty).Width + r.Margin.Horizontal)
         let textMargin = this.Names @ this.Grays |> List.map (fun t -> t.Margin.Horizontal) |> List.fold max 0
-        this.Margin.Horizontal + this.Padding.Horizontal + textWidth + textMargin + defaultArg right 0
+        let rows = this.Rows |> List.map (fun r -> r.GetPreferredSize(Size.Empty).Width + r.Margin.Horizontal) |> List.fold max 0
+        this.Margin.Horizontal + this.Padding.Horizontal + max (textWidth + textMargin + defaultArg right 0) rows
 
     // Whether the setting can be changed (e.g. Dragged Lock for a drag trigger only): else its
     // controls are disabled, its texts grayed (not disabled: readable)
@@ -802,12 +806,13 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
     // A card added to the page (Card): title (the name of the setting, if any) and tip (its
     // explanation) on the left, wrapped to leave the place of right, which is on the right
-    // (centered on them); below under them (e.g. the choices). indent: an option of the setting
+    // (centered on them); beside after the title, on its line (e.g. check boxes: not beside the
+    // explanation, which has the width of the card); below under them (e.g. the choices). indent: an option of the setting
     // above. key: the tooltip of the card and of its texts (keyTipOn: the callers put it on their
     // controls). The tooltips of its disabled controls shown by the card (watchTips), and those of
     // the card disabled by the page.
-    let card (title: Label option) (tip: string option) (right: Control option) (below: Control option)
-             (indent: bool) (key: string option) =
+    let card (title: Label option) (beside: Control option) (tip: string option) (right: Control option)
+             (below: Control option) (indent: bool) (key: string option) =
         let c = new Card(ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                          Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
                          Padding = Padding(CARD_PADDING - 3, 8, CARD_PADDING, 8),
@@ -828,7 +833,19 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let left = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                        FlowDirection = FlowDirection.TopDown, WrapContents = false,
                                        Anchor = AnchorStyles.Left, Margin = Padding.Empty)
-        texts |> List.iter left.Controls.Add
+        match beside, title with
+        | Some b, Some t ->
+            let line = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                           WrapContents = false, Margin = Padding.Empty)
+            t.Anchor <- AnchorStyles.Left
+            b.Anchor <- AnchorStyles.Left
+            line.Controls.Add(t)
+            line.Controls.Add(b)
+            left.Controls.Add(line)
+            grays |> List.iter left.Controls.Add
+            c.Rows <- [ line ]
+            watchTips b
+        | _ -> texts |> List.iter left.Controls.Add
         c.Controls.Add(left, 0, 0)
         right |> Option.iter (fun r ->
             r.Anchor <- AnchorStyles.Right
@@ -959,7 +976,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     member _.AddCheck (engText: string, get: unit -> bool, set: bool -> unit, ?enabled: unit -> bool, ?indent: bool,
                        ?tip: string, ?key: string) =
         let cb = checkBox true engText get set
-        let c = card (Some(label engText)) tip (Some cb) None (defaultArg indent false) key
+        let c = card (Some(label engText)) None tip (Some cb) None (defaultArg indent false) key
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
         keyTipOn [cb] key
 
@@ -974,34 +991,54 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 // A number waiting to be stored first, as the buttons of the dialog do
                 flushChanged ()
                 toggled on)
-        card (Some(label engText)) tip (Some sw) None false None |> ignore
+        card (Some(label engText)) None tip (Some sw) None false None |> ignore
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> sw.Enabled <- f()); retext = ignore })
 
-    // Check boxes side by side in the card of labelText (e.g. the modifier keys of the drag
-    // triggers): each its text, how it is read and set. enabled, indent: as AddCheck.
+    // Check boxes side by side after labelText, on its line in its card (e.g. the modifier keys of
+    // the drag triggers; the explanation under them as wide as the card): each its text, how it is
+    // read and set. enabled, indent: as AddCheck.
     member _.AddChecks (labelText: string, checks: (string * (unit -> bool) * (bool -> unit)) list,
                         ?enabled: unit -> bool, ?indent: bool, ?tip: string, ?key: string) =
         let made = [ for (engText, get, set) in checks -> checkBox false engText get set :> Control ]
-        let c = card (Some(label labelText)) tip (Some(side made)) None (defaultArg indent false) key
+        let boxes = side made
+        // Apart from the name as the boxes are from each other
+        boxes.Margin <- Padding(12, 0, 0, 0)
+        let c = card (Some(label labelText)) (Some boxes) tip None None (defaultArg indent false) key
+        c.Inputs <- made
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
         keyTipOn made key
 
-    // A switch with the ComboBox of its choice on its left, enabled while it is on (e.g. the keyboard
-    // trigger and its key). enabled: as AddCheck.
-    member _.AddCheckComboBox (engText: string, get: unit -> bool, set: bool -> unit,
+    // A switch with the ComboBox of its choice, enabled while it is on (e.g. the keyboard trigger
+    // and its key): the switch on the right of the name and the explanation, the box on a line under
+    // them after choiceText, its name (as in the settings of Windows: the explanation as wide as the
+    // card, not beside the box). enabled: as AddCheck.
+    member _.AddCheckComboBox (engText: string, get: unit -> bool, set: bool -> unit, choiceText: string,
                                items: (string * string) list, isCurrent: string -> bool, setItem: string -> unit,
                                ?enabled: unit -> bool, ?tip: string, ?key: string) =
         let check = checkBox true engText get set
         let cb = comboBox items isCurrent setItem
-        check.Margin <- Padding(12, check.Margin.Top, check.Margin.Right, check.Margin.Bottom)
-        let c = card (Some(label engText)) tip (Some(side [cb; check])) None false key
+        cb.Anchor <- AnchorStyles.Right
+        let choice = label choiceText
+        let row = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
+                                       Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding(0, 6, 0, 0))
+        row.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+        row.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+        row.Controls.Add(choice, 0, 0)
+        row.Controls.Add(cb, 1, 0)
+        let c = card (Some(label engText)) None tip (Some check) (Some row) false key
+        // The box enabled by refresh (while the switch is on), its name grayed with it: the row
+        // not disabled (a disabled label is unreadable in the dark mode)
+        c.Inputs <- [ check ]
+        c.Rows <- [ row ]
+        watchTips row
         register {
             refresh = (fun () ->
                 let b = enabled |> Option.forall (fun f -> f())
                 c.Active <- b
-                cb.Enabled <- b && check.Checked)
+                cb.Enabled <- b && check.Checked
+                choice.ForeColor <- (if cb.Enabled then Color.Empty else SystemColors.GrayText))
             retext = ignore }
-        keyTipOn [check; cb] key
+        keyTipOn [check; cb; choice] key
 
     // A button of an action (e.g. Restart as administrator) in a card, with its explanation (tip),
     // and an icon before its text (a stock icon of Windows, sized as the icons of the notes: also on
@@ -1041,7 +1078,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                         l.Padding <- Padding(image.Width + l.LogicalToDeviceUnits(4), 0, 0, 0)
                         l.Invalidate()) }
                 l)
-        card title tip (Some b) None (defaultArg indent false) None |> ignore
+        card title None tip (Some b) None (defaultArg indent false) None |> ignore
 
     // A card of facts (e.g. About): its heading (bold, larger: fontSetter), then each name
     // (converted, in gray) and its value (read when the texts are set, e.g. Yes or No in the
@@ -1073,7 +1110,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 register { refresh = ignore; retext = (fun () -> b.Text <- conv engText) }
                 b :> Control)
         let right = if buttons.IsEmpty then None else Some(side buttons :> Control)
-        card (Some title) None right (Some grid) false None |> ignore
+        card (Some title) None None right (Some grid) false None |> ignore
 
     // A short note (e.g. what a setting of the page depends on): Info if no kind
     member _.AddNote (engText: string, ?kind: NoteKind) =
@@ -1137,7 +1174,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                                          Margin = Padding.Empty)
         right.Controls.Add(n, 0, 0)
         right.Controls.Add(range, 0, 1)
-        let c = card (Some(label name)) tip (Some right) None false key
+        let c = card (Some(label name)) None tip (Some right) None false key
         // Not active: the box disabled, its range grayed as the explanation
         c.Inputs <- [ n ]
         c.Grays <- c.Grays @ [ range ]
@@ -1148,7 +1185,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     member _.AddComboBox (engText: string, items: (string * string) list, isCurrent: string -> bool, set: string -> unit,
                           ?tip: string, ?key: string) =
         let cb = comboBox items isCurrent set
-        card (Some(label engText)) tip (Some cb) None false key |> ignore
+        card (Some(label engText)) None tip (Some cb) None false key |> ignore
         keyTipOn [cb] key
 
     // A list of items (e.g. the entries of the excluded programs) with the Add buttons and Remove
@@ -1404,7 +1441,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         // The tip of a choice disabled alone (itemEnabled): the mouse over it is seen by the panel,
         // not by the page
         watchTips panel
-        let c = card None tip None (Some panel) false key
+        let c = card None None tip None (Some panel) false key
         enabled |> Option.iter (fun f -> register { refresh = (fun () -> c.Active <- f()); retext = ignore })
 
 // The settings dialog shown hidden and never activated, for the tests (as RemapForm)
