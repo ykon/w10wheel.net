@@ -1669,7 +1669,7 @@ type SettingsDialog(conv: string -> string) =
     // on the right, one at a time
     let middle = new TableLayoutPanel(ColumnCount = 2, RowCount = 2, Dock = DockStyle.Fill)
     // The search of the settings, above the list, as wide as its items (fitPages)
-    let searchBox = new TextBox(Anchor = AnchorStyles.Left, Margin = Padding(3, 3, 8, 6))
+    let searchBox = new SearchBox.SearchBox(Anchor = AnchorStyles.Left, Margin = Padding(3, 3, 8, 6))
     let nav = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                   FlowDirection = FlowDirection.TopDown, WrapContents = false,
                                   Anchor = (AnchorStyles.Top ||| AnchorStyles.Left), Margin = Padding(3, 3, 8, 3))
@@ -2066,7 +2066,7 @@ type SettingsDialog(conv: string -> string) =
         register {
             refresh = ignore
             retext = (fun () ->
-                searchBox.PlaceholderText <- conv "Find a setting"
+                searchBox.Hint <- conv "Find a setting"
                 searchBox.AccessibleName <- conv "Find a setting"
                 nothingFound.Text <- conv "No settings found") }
         // The texts wrapped again when the user sizes the dialog

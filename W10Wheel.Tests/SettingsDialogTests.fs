@@ -285,7 +285,7 @@ let ``the least width leaves room for the explanation and for a wide choice unde
 // The search of the settings: its box above the list of the pages, the pages in the list (their
 // items not hidden by it), and the labels shown
 let private searchBoxOf (form: Form) =
-    all form |> Seq.pick (function :? TextBox as t when t.PlaceholderText <> "" -> Some t | _ -> None)
+    all form |> Seq.pick (function :? SearchBox.SearchBox as t -> Some t | _ -> None)
 
 let private navOf (form: Form) =
     all form |> Seq.choose (function :? RadioButton as r when r.Appearance = Appearance.Button -> Some r | _ -> None)
@@ -313,6 +313,33 @@ let private searchPages (d: SettingsForm.SettingsDialog) =
     let list = d.AddPage "Excluded Programs"
     list.AddHeading("Scrolling Disabled", tip = "The programs to exclude")
     list.AddList((fun () -> [||]), ignore, [ "Browse...", (fun () -> [||]) ], "Remove", (fun s -> s, true))
+
+// Without a font of icons, the box has none (DialogParts.glyphFont)
+[<Fact>]
+let ``the text of the search box is on the right of its icon`` () =
+    withDialog searchPages (fun form ->
+        let box = searchBoxOf form
+        box.Text <- "wheelDelta"
+        let icon = box.Controls |> Seq.cast<Control> |> Seq.tryExactlyOne
+        Assert.Equal(DialogParts.glyphFont.Value.IsSome, icon.IsSome)
+        icon |> Option.iter (fun icon ->
+            let check () =
+                pump ()
+                let x = box.GetPositionFromCharIndex(0).X
+                Assert.True(icon.Left = 0 && icon.Width > box.Font.Height / 2 && icon.Width <= x && x <= icon.Width + 4,
+                            sprintf "Icon %d to %d, text from %d" icon.Left icon.Right x)
+                Assert.Equal(box.ClientSize.Height, icon.Height)
+            check ()
+            // The dialog scaled to the DPI of its display: not the icon too, as wide as the margin
+            box.Scale(SizeF(2.0f, 2.0f))
+            check ()
+            let width = icon.Width
+            // A larger font (another DPI)
+            box.Font <- new Font(box.Font.FontFamily, box.Font.Size * 2.0f)
+            check ()
+            Assert.True(icon.Width > width, sprintf "%d, %d" width icon.Width)
+            // The mouse goes to the box (WM_NCHITTEST: HTTRANSPARENT)
+            Assert.Equal(-1n, WinAPI.SendMessage(icon.Handle, 0x0084u, 0n, 0n))))
 
 [<Fact>]
 let ``the search shows the settings found and their pages only`` () =
