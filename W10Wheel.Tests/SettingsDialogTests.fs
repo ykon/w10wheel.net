@@ -335,11 +335,20 @@ let ``the text of the search box is on the right of its icon`` () =
             check ()
             let width = icon.Width
             // A larger font (another DPI)
-            box.Font <- new Font(box.Font.FontFamily, box.Font.Size * 2.0f)
+            use larger = new Font(box.Font.FontFamily, box.Font.Size * 2.0f)
+            box.Font <- larger
             check ()
             Assert.True(icon.Width > width, sprintf "%d, %d" width icon.Width)
             // The mouse goes to the box (WM_NCHITTEST: HTTRANSPARENT)
-            Assert.Equal(-1n, WinAPI.SendMessage(icon.Handle, 0x0084u, 0n, 0n))))
+            Assert.Equal(-1n, WinAPI.SendMessage(icon.Handle, 0x0084u, 0n, 0n))
+            box.ResetFont())
+        // Tab goes from the box to the list of the pages, and back: not to the icon
+        let page = navOf form |> Array.find (fun r -> r.Checked)
+        form.ActiveControl <- box
+        Assert.True(form.SelectNextControl(box, true, true, true, false))
+        Assert.Same(page, form.ActiveControl)
+        Assert.True(form.SelectNextControl(page, false, true, true, false))
+        Assert.Same(box, form.ActiveControl))
 
 [<Fact>]
 let ``the search shows the settings found and their pages only`` () =

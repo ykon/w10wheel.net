@@ -10,8 +10,10 @@ open System.Windows.Forms
 
 // The magnifying glass of the box (the glyph Search), drawn in a font of icons. A control of its own,
 // in the left margin of the box: the box draws its text without painting over it.
-type private SearchIcon(fontName: string) =
-    inherit Control(Dock = DockStyle.Left)
+type private SearchIcon(fontName: string) as this =
+    inherit Control(Dock = DockStyle.Left, TabStop = false)
+    // Never with the focus: Tab goes from the box to the next control
+    do this.SetStyle(ControlStyles.Selectable, false)
 
     override this.OnPaint(e) =
         base.OnPaint(e)
@@ -84,5 +86,8 @@ type SearchBox() as this =
             use g = this.CreateGraphics()
             let left = match icon with Some icon -> icon.Width | None -> 0
             let r = this.ClientRectangle
-            TextRenderer.DrawText(g, hint, this.Font, Rectangle(left, r.Top, r.Width - left, r.Height), SystemColors.GrayText,
+            // On the color of the box: all of the hint is drawn also when only a part of the box is
+            // painted again, and over itself its smoothed edges became thicker
+            TextRenderer.DrawText(g, hint, this.Font, Rectangle(left, r.Top, r.Width - left, r.Height),
+                                  SystemColors.GrayText, this.BackColor,
                                   TextFormatFlags.NoPadding ||| TextFormatFlags.NoPrefix ||| TextFormatFlags.EndEllipsis)
