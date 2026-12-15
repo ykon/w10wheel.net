@@ -11,7 +11,7 @@ let private JapaneseMessage =
         AdminMessage, "そのため、一部のプログラム (管理者として実行されているもの) のウィンドウでは機能しません。管理者として実行することを推奨します。";
         "Restart as administrator", "管理者として再起動";
         "Windows asks for permission (User Account Control)", "UAC の確認が表示されます";
-        "Continue without administrator rights", "このまま実行";
+        "Continue anyway", "このまま実行";
         "More info (Wiki)", "詳細 (Wiki)";
         "Do not ask again", "次回から表示しない";
         "Ask to restart as administrator at startup", "起動時に管理者として再起動するか確認する";
@@ -19,14 +19,14 @@ let private JapaneseMessage =
             "W10Wheel が管理者として実行されていない場合に確認します";
 
         "Auto start", "自動起動";
-        "Registered for another W10Wheel.exe", "別の W10Wheel.exe で登録済み";
-        "Disabled in Task Scheduler (Register enables it)", "タスクスケジューラーで無効になっています (「登録」で有効化)";
-        "Changed in Task Scheduler (Register repairs it)", "タスクスケジューラーで変更されています (「登録」で修復)";
+        "Registered for another W10Wheel.exe (turned on, it is replaced)", "別の W10Wheel.exe で登録済みです (オンにすると置き換え)";
+        "Disabled in Task Scheduler (turned on, it is enabled)", "タスクスケジューラーで無効になっています (オンにすると有効化)";
+        "Changed in Task Scheduler (turned on, it is repaired)", "タスクスケジューラーで変更されています (オンにすると修復)";
         "The task could not be read", "タスクを読み取れません";
         "Register", "登録";
         "Unregister", "解除";
-        "A task of Task Scheduler: W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control",
-            "タスクスケジューラーのタスクとして登録し、サインイン時に W10Wheel を管理者として起動します (UAC の確認なし)";
+        "W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control\nRegistered as a task of Task Scheduler",
+            "サインイン時に W10Wheel を管理者として起動します (UAC の確認なし)\nタスクスケジューラーのタスクとして登録します";
         "Available when W10Wheel is running as administrator", "管理者として実行中のみ登録・解除できます";
         "Register the auto start?", "自動起動を登録しますか？";
         "W10Wheel starts as administrator when this user signs in (a task of Task Scheduler).",
@@ -117,6 +117,7 @@ let private JapaneseMessage =
         "General", "全般";
         "Scroll", "スクロール";
         "Mouse", "マウス";
+        "Mouse trigger", "マウスのトリガー";
         "Enabled", "有効";
         "Changes are applied and saved at once", "変更はすぐに反映・保存されます";
         "The properties file could not be read: changes are not saved", "設定ファイルを読み込めませんでした (変更は保存されません)";
@@ -144,8 +145,8 @@ let private JapaneseMessage =
         // The tips of the settings dialog (from the Readme)
         "The language of the menu and the dialogs", "メニューとダイアログの言語です";
         "The priority of the process of W10Wheel", "W10Wheel のプロセスの優先度です";
-        "The mouse buttons that start scroll mode\nUnchecked: no mouse trigger (the keyboard trigger only)",
-            "スクロールモードを始めるマウスのボタンです\nチェックを外すとマウスのトリガーを使いません (キーボードトリガーのみの場合)";
+        "The mouse buttons that start scroll mode\nOff: no mouse trigger (the keyboard trigger only)",
+            "スクロールモードを始めるマウスのボタンです\nオフにするとマウスのトリガーを使いません (キーボードトリガーのみの場合)";
         "The trigger pressed with Shift, Ctrl or Alt sends a middle click (Middle, X1, X2 only)",
             "Shift、Ctrl、Alt キーを押しながらトリガーを押すと中クリックを送ります (Middle、X1、X2 のみ)";
         "After a drag with a Drag trigger, scroll mode stays locked", "Drag のトリガーでドラッグした後、スクロールモードに固定します";
@@ -201,11 +202,11 @@ let private JapaneseMessage =
         "Send MiddleClick", "中クリック送信";
         "Dragged Lock", "ドラッグ後固定";
         "Install the hooks again after a resume or an unlock", "スリープ復帰とロック解除の後にフックを登録し直す";
-        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nUnchecked: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)",
-            "復帰時にフックを登録し直す他のソフト (X-Mouse Button Control など) より先に、W10Wheel がマウスの入力を受け取ります\nチェックを外すと、W10Wheel より後に起動したソフトが先のままになります (PowerToys のつかんで移動など)";
+        "Helps prevent the triggers from stopping working after them", "復帰後にトリガーが効かなくなる問題を防ぎます";
         "Not with", "無効にするキー";
         
         "Keyboard", "キーボード";
+        "Trigger key", "トリガーのキー";
         "VK_CONVERT (Henkan)", "VK_CONVERT (変換)";
         "VK_NONCONVERT (Muhenkan)", "VK_NONCONVERT (無変換)";
         "VK_LWIN (Left Windows)", "VK_LWIN (左 Windows)";
@@ -251,6 +252,7 @@ let private JapaneseMessage =
         "Quick first response", "初回の反応を速くする";
         "Quick turn response", "折り返しの反応を速くする";
         "Notch Sound", "ノッチ音";
+        "Sound", "音";
         "Ratchet", "ラチェット";
         "Click", "クリック";
         "Plastic", "プラスチック";
@@ -268,8 +270,10 @@ let private JapaneseMessage =
         "Add from Window...", "ウィンドウから追加...";
         "Browse...", "参照...";
         "Remove", "削除";
-        "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)",
-            "スクロール機能を無効にするプログラムを登録します\nトリガー操作時にカーソル下にあるウィンドウで判定されます\nウィンドウから追加: 開いているウィンドウのプログラムやアプリ (UWP アプリも可)\n参照: プログラム (.exe) のファイル\n警告アイコン: 見つからないもの (アンインストール済み、更新で別のフォルダーに移ったものなど)";
+        "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed",
+            "スクロールを無効にするプログラムです\nトリガーを押したときにカーソル下にあるウィンドウで判定します";
+        "A warning icon: not found (e.g. uninstalled, or updated to another folder)",
+            "警告アイコン: 見つからないもの (アンインストール済み、更新で別のフォルダーに移ったものなど)";
         "Select windows to exclude", "除外するウィンドウの選択";
         "Filter:", "絞り込み:";
         "Window", "ウィンドウ";
@@ -286,8 +290,8 @@ let private JapaneseMessage =
         "Horizontal Scroll by Scroll Bar", "スクロールバーで横スクロール";
         "Select windows for H-Scroll Compatibility", "横スクロール互換にするウィンドウの選択";
         "Select programs for H-Scroll Compatibility", "横スクロール互換にするプログラムの選択";
-        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)\nJudged by the window under the cursor when scrolling starts\nUsed when Horizontal Scroll is enabled\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)",
-            "横ホイールで横スクロールしないプログラム (エクスプローラーなど) を登録します\n横スクロールをスクロールバーの操作 (WM_HSCROLL) として送ります\nスクロール開始時にカーソル下にあるウィンドウで判定されます\n横スクロールが有効な場合に使われます\nウィンドウから追加: 開いているウィンドウのプログラムやアプリ (UWP アプリも可)\n参照: プログラム (.exe) のファイル\n警告アイコン: 見つからないもの (アンインストール済み、更新で別のフォルダーに移ったものなど)";
+        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)",
+            "横ホイールで横スクロールしないプログラムです (エクスプローラーなど)\n横スクロールをスクロールバーの操作 (WM_HSCROLL) として送ります";
         "The H-Scroll Compatibility file could not be read: changes are not saved", "横スクロール互換のファイルを読み込めませんでした (変更は保存されません)";
         "The changes could not be saved to the H-Scroll Compatibility file", "横スクロール互換のファイルに保存できませんでした";
 
@@ -313,6 +317,8 @@ let private JapaneseMessage =
         "Running as administrator", "管理者として実行";
         "Yes", "はい";
         "No", "いいえ";
+        "License", "ライセンス";
+        "Libraries", "ライブラリ";
 
         "Delete these properties?", "この設定ファイルを削除しますか？";
         "Reset all the settings to their defaults?", "すべての設定を既定値に戻しますか？";

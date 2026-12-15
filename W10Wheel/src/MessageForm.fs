@@ -10,11 +10,12 @@ open System.Drawing
 open System.Windows.Forms
 
 // The dialogs that tell something and ask at most a choice: at startup whether to restart as
-// administrator, and About. Forms of their own, not task dialogs: the task dialogs (and the message
-// boxes) are drawn by Windows and stay light, while the forms take the color mode of the program
-// (Program.main: dark if Windows is at startup), as the settings dialog does. Laid out as the
-// message boxes of the Java version (W10Wheel, FlatLaf): an icon on the left, a bold heading and
-// the contents on its right, the buttons at the bottom right, all of the same size.
+// administrator (About is the last page of the settings dialog). Forms of their own, not task
+// dialogs: the task dialogs (and the message boxes) are drawn by Windows and stay light, while the
+// forms take the color mode of the program (Program.main: dark if Windows is at startup), as the
+// settings dialog does. Laid out as the message boxes of the Java version (W10Wheel, FlatLaf): an
+// icon on the left, a bold heading and the contents on its right, the buttons at the bottom right,
+// all of the same size.
 
 // The default color of the links (pure blue) is hard to read on the dark background: the link
 // color of the dark theme of the Java version (FlatLaf) then, else that of Windows
@@ -221,7 +222,7 @@ let askRestartAsAdmin (conv: string -> string) (openLink: string -> unit): bool 
     let dontAsk = new CheckBox(AutoSize = true, Margin = Padding(0, 0, 0, 8))
     let restart = new DialogButton(DialogResult = DialogResult.Yes, TextImageRelation = TextImageRelation.ImageBeforeText,
                                    Padding = Padding(8, 2, 8, 2))
-    let continueWithout = new DialogButton(DialogResult = DialogResult.No, Padding = Padding(8, 2, 8, 2))
+    let continueAnyway = new DialogButton(DialogResult = DialogResult.No, Padding = Padding(8, 2, 8, 2))
     // What the restart does: the note of the command link of the task dialog before, a tip as in the
     // Java version
     use tips = new ToolTip()
@@ -243,14 +244,14 @@ let askRestartAsAdmin (conv: string -> string) (openLink: string -> unit): bool 
                buttonsGap = 12
                footer = None
                body = [text; link; dontAsk]
-               buttons = [restart :> Button; continueWithout]
+               buttons = [restart :> Button; continueAnyway]
                texts = (fun () ->
                    text.Text <- conv LocaleData.AdminMessage
                    link.Text <- conv "More info (Wiki)"
                    setLinkColors link
                    dontAsk.Text <- conv "Do not ask again"
                    restart.Text <- conv "Restart as administrator"
-                   continueWithout.Text <- conv "Continue without administrator rights"
+                   continueAnyway.Text <- conv "Continue anyway"
                    tips.SetToolTip(restart, conv "Windows asks for permission (User Account Control)"))
                fit = setShield
                prepare = (fun form ->
@@ -265,58 +266,3 @@ let askRestartAsAdmin (conv: string -> string) (openLink: string -> unit): bool 
                            e.Handled <- true
                            form.DialogResult <- DialogResult.Cancel)) }
     res = DialogResult.Yes, (res = DialogResult.No && dontAskChecked.Value)
-
-// About while it is shown (see showAbout)
-let mutable private shownAbout: Form = null
-
-let private showAboutDialog (conv: string -> string) (isAdmin: bool) (openLink: string -> unit) =
-    let text = new Label(AutoSize = true, Margin = Padding.Empty)
-    let links = new LinkLabel(AutoSize = true, Margin = Padding.Empty)
-    let ok = new DialogButton(DialogResult = DialogResult.OK)
-    links.LinkClicked.Add(fun e -> if isLinkOpen e && not (isNull e.Link) then openLink (string e.Link.LinkData))
-
-    let arch = Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()
-    show { title = conv "About"
-           iconSize = 48
-           makeIcon = (fun size -> Icon.ExtractIcon(Application.ExecutablePath, 0, size))
-           heading = AppDef.PROGRAM_NAME_NET
-           // A line between the name and the version, as in the Java version
-           headingGap = 16
-           textWidth = 320
-           // Not as narrow as its short lines
-           minWidth = 200
-           buttonsGap = 8
-           footer = Some(links)
-           body = [text]
-           buttons = [ok :> Button]
-           texts = (fun () ->
-               text.Text <- sprintf "%s: %s\n%s: %s\n.NET: %s (%s)" (conv "Version") AppDef.PROGRAM_VERSION
-                                    (conv "Running as administrator") (conv (if isAdmin then "Yes" else "No"))
-                                    (string Environment.Version) arch
-               // Two links in one label (a text sets a single link over it: the links after it)
-               links.Text <- "GitHub    Wiki"
-               links.Links.Clear()
-               links.Links.Add(0, 6, AppDef.PROJECT_URL) |> ignore
-               links.Links.Add(10, 4, AppDef.WIKI_URL) |> ignore
-               setLinkColors links
-               ok.Text <- conv "OK")
-           fit = ignore
-           prepare = (fun form ->
-               shownAbout <- form
-               form.AcceptButton <- ok
-               form.CancelButton <- ok
-               form.ActiveControl <- ok) }
-    |> ignore
-
-// The version of W10Wheel and of .NET, whether it runs as administrator (it does not work in the
-// windows of the programs that do, if not), and the links to GitHub and the wiki (the dialog stays
-// open). One at a time: chosen again from the tray menu while it is shown (it does not disable the
-// menu), the one shown is brought to the front.
-let showAbout (conv: string -> string) (isAdmin: bool) (openLink: string -> unit) =
-    if not (isNull shownAbout) then
-        shownAbout.Activate()
-    else
-        try
-            showAboutDialog conv isAdmin openLink
-        finally
-            shownAbout <- null

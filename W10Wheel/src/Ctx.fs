@@ -1198,14 +1198,6 @@ let startAsAdmin (openArg: string option): AdminStart =
 
 let isAdmin () = Host.isAdmin ()
 
-// See MessageForm.showAbout: a dialog of its own, dark as the settings dialog
-let private showAbout () =
-    MessageForm.showAbout convLang (isAdmin()) Dialog.shellOpen
-
-let private createInfoMenuItem () =
-    let item = createMenuItem_NonID "About"
-    addClick item (fun _ -> showAbout())
-
 // Before exiting without the message loop (Environment.Exit): the icon would remain in the tray
 let hideSystemTray () =
     notifyIcon.Visible <- false
@@ -2125,31 +2117,24 @@ let private syncAutoStartStatus (refresh: unit -> unit) =
     readAutoStartStatus ()
     if autoStartKey autoStartStatus <> autoStartShown then refresh ()
 
-// Registered for this program and started at sign-in (else Register repairs or updates it)
+// Registered for this program and started at sign-in (else turning it on repairs or updates it)
 let private isAutoStartHere () =
     match autoStartStatus with
     | Some(Ok AutoStart.Registered) -> true
     | _ -> false
 
-// Registered, maybe for another program, disabled or changed (Unregister deletes it)
-let private isAutoStartRegistered () =
-    match autoStartStatus with
-    | Some(Ok AutoStart.Registered) | Some(Ok(AutoStart.OtherW10Wheel _)) | Some(Ok AutoStart.Disabled)
-    | Some(Ok AutoStart.Changed) -> true
-    | _ -> false
-
-// The note under the buttons, only when needed: the state is told by the buttons (Register grayed
-// once registered, Unregister while not). Why the buttons are grayed first (not administrator: the
-// state is not read), else a warning.
+// The note under the switch, only when needed: the state is told by the switch (on while registered
+// here). Why the switch is grayed first (not administrator: the state is not read), else a warning.
 let private autoStartNote () =
     // Called at each refresh: what the dialog shows now (syncAutoStartStatus)
     autoStartShown <- autoStartKey autoStartStatus
     let note =
         match autoStartStatus with
         | _ when not (isAdmin()) -> Some(DialogParts.NoteKind.Info, "Available when W10Wheel is running as administrator")
-        | Some(Ok(AutoStart.OtherW10Wheel _)) -> Some(DialogParts.NoteKind.Warning, "Registered for another W10Wheel.exe")
-        | Some(Ok AutoStart.Disabled) -> Some(DialogParts.NoteKind.Warning, "Disabled in Task Scheduler (Register enables it)")
-        | Some(Ok AutoStart.Changed) -> Some(DialogParts.NoteKind.Warning, "Changed in Task Scheduler (Register repairs it)")
+        | Some(Ok(AutoStart.OtherW10Wheel _)) ->
+            Some(DialogParts.NoteKind.Warning, "Registered for another W10Wheel.exe (turned on, it is replaced)")
+        | Some(Ok AutoStart.Disabled) -> Some(DialogParts.NoteKind.Warning, "Disabled in Task Scheduler (turned on, it is enabled)")
+        | Some(Ok AutoStart.Changed) -> Some(DialogParts.NoteKind.Warning, "Changed in Task Scheduler (turned on, it is repaired)")
         | Some(Error _) -> Some(DialogParts.NoteKind.Warning, "The task could not be read")
         | _ -> None
     note |> Option.map (fun (kind, text) -> kind, convLang text)
@@ -2164,7 +2149,8 @@ let private withWaitCursor (f: unit -> 'a) =
 // its own: a warning, apart from what is registered), deleted as soon as Delete is pressed (the
 // user has confirmed it). True if they are all deleted. Not registered without deleting them:
 // W10Wheel would be started twice at sign-in (the second one only fails, as a double launch). If
-// some cannot be deleted, it is told and nothing is registered (Register again lists those left).
+// some cannot be deleted, it is told and nothing is registered (turned on again, those left are
+// listed).
 let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) =
     let kind (found: AutoStart.Found) =
         match found with
@@ -2192,7 +2178,8 @@ let private deleteExisting (owner: IWin32Window) (others: AutoStart.Found list) 
         failed.IsEmpty
     else false
 
-// The confirmation of registerAutoStart, once the other auto starts are found (others)
+// The confirmation of registerAutoStart, once the other auto starts are found (others). The state
+// read again by turnAutoStart after it.
 let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list) =
     let exe = Environment.ProcessPath
     // Registered for another W10Wheel.exe (e.g. the Java version, or a copy in another folder):
@@ -2226,14 +2213,13 @@ let private confirmRegister (owner: IWin32Window) (others: AutoStart.Found list)
        && confirmWith TaskDialogIcon.Shield owner (convLang heading) text (convLang action) then
         try AutoStart.register exe
         with e -> showError owner (convLang "The auto start could not be registered") e
-        readAutoStartStatus ()
-        refreshSettingsLater ()
 
 // Registered for this program (a task of Task Scheduler) after a confirmation. The state is read
 // again first: the confirmation says what it does as it is now (e.g. a replacement, after a read
-// that failed). If it cannot be read, neither what Register would do nor the other auto starts can
-// be told: the error is shown before anything is deleted or confirmed (Register stays enabled, to try
-// again). If it is registered here now (e.g. by another W10Wheel meanwhile), there is nothing to do.
+// that failed). If it cannot be read, neither what registering would do nor the other auto starts
+// can be told: the error is shown before anything is deleted or confirmed (the switch can be turned
+// on again, to try again). If it is registered here now (e.g. by another W10Wheel meanwhile), there
+// is nothing to do.
 // Else the other auto starts of W10Wheel are searched (a second or so): if any, they are deleted
 // before (deleteExisting).
 let private registerAutoStart (owner: IWin32Window) =
@@ -2249,13 +2235,28 @@ let private registerAutoStart (owner: IWin32Window) =
     | Some(Ok AutoStart.Registered) | None -> ()
     | Some(Ok _) -> confirmRegister owner others
 
-// The task of W10Wheel deleted after a confirmation (the other auto starts are left as they are)
+// The task of W10Wheel deleted after a confirmation (the other auto starts are left as they are).
+// The state read again by turnAutoStart after it.
 let private unregisterAutoStart (owner: IWin32Window) =
     if confirm owner (convLang "Unregister the auto start?")
                (convLang "The task of W10Wheel is deleted from Task Scheduler: W10Wheel is no longer started at sign-in.")
                (convLang "Unregister") then
         try AutoStart.unregister ()
         with e -> showError owner (convLang "The auto start could not be unregistered") e
+
+// What the switch of the auto start was turned to, shown until the action is done (its questions,
+// the search): it does not go back meanwhile (e.g. the dialog refreshed when it is activated again
+// after a question)
+let mutable private autoStartTurning: bool option = None
+
+// The switch of the auto start turned on (registerAutoStart) or off (unregisterAutoStart). The state
+// read again after it, also if it is canceled: the switch shows it.
+let private turnAutoStart (owner: IWin32Window) (on: bool) =
+    autoStartTurning <- Some on
+    try
+        if on then registerAutoStart owner else unregisterAutoStart owner
+    finally
+        autoStartTurning <- None
         readAutoStartStatus ()
         refreshSettingsLater ()
 
@@ -2418,6 +2419,8 @@ let private editCustomTable (dialog: SettingsForm.SettingsDialog) =
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
 // menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
 // reloaded yet.
+let private AboutPage = "About"
+
 let private createSettingsDialog () =
     let dialog = SettingsForm.SettingsDialog(convLang)
     dialog.Changed <- (fun () ->
@@ -2490,27 +2493,26 @@ let private createSettingsDialog () =
                         (fun id -> ProcessPriority.getPriority id = getProcessPriority()), setPriority,
                         tip = "The priority of the process of W10Wheel", key = "processPriority")
     general.AddGap()
-    // Not as administrator: said, and the restart offered (as at startup)
+    // Not as administrator: said by the card of the restart, offered as at startup
     if not (isAdmin()) then
-        general.AddNote("W10Wheel is not running as administrator", DialogParts.NoteKind.Warning)
         general.AddButton("Restart as administrator", (fun () -> restartAsAdmin dialog.Owner),
                           icon = Drawing.StockIconId.Shield, enabled = (fun () -> not restarting),
-                          tip = "Windows asks for permission (User Account Control)")
+                          tip = "Windows asks for permission (User Account Control)",
+                          warning = "W10Wheel is not running as administrator")
     addBool general "Ask to restart as administrator at startup" DataID.adminCheck
         "Asked when W10Wheel is not running as administrator"
     // SessionEvents.scheduleReinstall
     addBool general "Install the hooks again after a resume or an unlock" DataID.reinstallHooks
-        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nUnchecked: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)"
+        "Helps prevent the triggers from stopping working after them"
     // The auto start: registered and unregistered as administrator only (the task runs with the
     // highest privileges)
     general.AddGap()
-    general.AddButtons(
-        [ "Register", (fun () -> registerAutoStart dialog.Owner),
-              (fun () -> isAdmin() && not restarting && not (isAutoStartHere()))
-          "Unregister", (fun () -> unregisterAutoStart dialog.Owner),
-              (fun () -> isAdmin() && not restarting && isAutoStartRegistered()) ],
-        labelText = "Auto start",
-        tip = "A task of Task Scheduler: W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control")
+    // A switch: on while registered for this program; turned on, registered (a task disabled, changed
+    // or of another W10Wheel.exe repaired or replaced), turned off, unregistered
+    general.AddSwitch("Auto start", (fun () -> autoStartTurning |> Option.defaultWith isAutoStartHere),
+                      turnAutoStart dialog.Owner,
+                      enabled = (fun () -> isAdmin() && not restarting && autoStartStatus.IsSome),
+                      tip = "W10Wheel starts as administrator when you sign in, without the confirmation of User Account Control\nRegistered as a task of Task Scheduler")
     general.AddStatus(autoStartNote)
 
     let trigger = dialog.AddPage "Trigger"
@@ -2520,8 +2522,8 @@ let private createSettingsDialog () =
     // Mouse unchecked is the trigger None, as Keyboard unchecked is the keyboard hook off
     trigger.AddCheckComboBox("Mouse", (fun () -> not (isNoneTrigger())),
                              (fun b -> setTrigger (if b then lastMouseTrigger.Name else DataID.None)),
-                             triggerItems, (fun id -> Mouse.getTriggerOfStr id = getShownMouseTrigger()), setTrigger,
-                             tip = "The mouse buttons that start scroll mode\nUnchecked: no mouse trigger (the keyboard trigger only)", key = "firstTrigger")
+                             "Mouse trigger", triggerItems, (fun id -> Mouse.getTriggerOfStr id = getShownMouseTrigger()), setTrigger,
+                             tip = "The mouse buttons that start scroll mode\nOff: no mouse trigger (the keyboard trigger only)", key = "firstTrigger")
     trigger.AddCheck("Send MiddleClick", (fun () -> getBooleanOfName DataID.sendMiddleClick),
                      setBooleanOfName DataID.sendMiddleClick, enabled = isSingleTrigger, indent = true,
                      tip = "The trigger pressed with Shift, Ctrl or Alt sends a middle click (Middle, X1, X2 only)", key = "sendMiddleClick")
@@ -2542,7 +2544,7 @@ let private createSettingsDialog () =
                                  if b && isNoneTriggerKey() then setTargetVKCode DataID.VK_NONCONVERT
                                  setBooleanOfName DataID.keyboardHook b
                                  setKeyboardHookOf b),
-                             keyboardItems, (fun id -> Keyboard.getVKCode id = getTargetVKCode()), setTargetVKCode,
+                             "Trigger key", keyboardItems, (fun id -> Keyboard.getVKCode id = getTargetVKCode()), setTargetVKCode,
                              tip = "The key that starts scroll mode\nThe keys sent by other software (autofill, macros, key remapping tools) are not triggers", key = "keyboardHook, targetVKCode")
     trigger.AddGap()
     // The wait for the second button: the LR, Left and Right triggers only (EventWaiter)
@@ -2643,7 +2645,7 @@ let private createSettingsDialog () =
                                (fun b ->
                                    setBooleanOfName DataID.notchSound b
                                    if b then NotchSound.preview ()),
-                               [DataID.Ratchet, "Ratchet"; DataID.Click, "Click"; DataID.Plastic, "Plastic"],
+                               "Sound", [DataID.Ratchet, "Ratchet"; DataID.Click, "Click"; DataID.Plastic, "Plastic"],
                                (fun id -> NotchSound.getKindOfName id = NotchSound.getKind()),
                                (fun id ->
                                    setNotchSoundType id
@@ -2680,7 +2682,8 @@ let private createSettingsDialog () =
 
     // A page of a list of programs, the same for each list with its texts: a heading (what the list
     // is for, to tell the pages apart at a glance), the list with Add from Window and Browse (their
-    // dialogs titled windowsTitle and programsTitle) and Remove, tip on the heading and the list
+    // dialogs titled windowsTitle and programsTitle) and Remove, tip under the heading; under the
+    // list, what the warning icon means while some programs are not found
     let addProgramListPage (title: string) (heading: string) (list: ProgramList) (windowsTitle: string)
                            (programsTitle: string) (tip: string) =
         let page = dialog.AddPage title
@@ -2688,15 +2691,30 @@ let private createSettingsDialog () =
         page.AddList((fun () -> list.Programs), list.SetPrograms,
                      [ "Add from Window...", askWindows windowsTitle dialog.Owner
                        "Browse...", askPrograms programsTitle dialog.Owner ],
-                     "Remove", Apps.describeEntry, tip = tip)
+                     "Remove", Apps.describeEntry,
+                     missingNote = "A warning icon: not found (e.g. uninstalled, or updated to another folder)")
 
     addProgramListPage "Excluded Programs" "Scrolling Disabled" exclusions
         "Select windows to exclude" "Select programs to exclude"
-        "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
+        "The programs whose windows have scrolling disabled\nJudged by the window under the cursor when a trigger is pressed"
 
     addProgramListPage "H-Scroll Compatibility" "Horizontal Scroll by Scroll Bar" hScrollPrograms
         "Select windows for H-Scroll Compatibility" "Select programs for H-Scroll Compatibility"
-        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)\nJudged by the window under the cursor when scrolling starts\nUsed when Horizontal Scroll is enabled\nAdd from Window: a program or app of an open window (UWP apps too)\nBrowse: a program (.exe)\nA warning icon: not found (e.g. uninstalled, or updated to another folder)"
+        "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)"
+
+    // About, the last page (not a dialog of its own): the version, as administrator or not, the
+    // .NET runtime, the license and the links, then the libraries with their licenses (the .NET
+    // runtime is in the self-contained zip and the installer)
+    let about = dialog.AddPage AboutPage
+    let arch = Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()
+    about.AddInfo(AppDef.PROGRAM_NAME_NET,
+                  [ "Version", (fun () -> AppDef.PROGRAM_VERSION)
+                    "Running as administrator", (fun () -> convLang (if isAdmin() then "Yes" else "No"))
+                    ".NET", (fun () -> sprintf "%s (%s)" (string Environment.Version) arch)
+                    "License", (fun () -> "MIT") ],
+                  links = [ "GitHub", (fun () -> Dialog.shellOpen AppDef.PROJECT_URL)
+                            "Wiki", (fun () -> Dialog.shellOpen AppDef.WIKI_URL) ])
+    about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
 
     refreshSettingsDialog <- dialog.RefreshAllLater
     refreshSettingsLater <- dialog.RefreshLater
@@ -2715,6 +2733,15 @@ let showSettingsDialog () =
     readAutoStartStatus ()
     dialog.Show()
     if autoStartKey autoStartStatus <> autoStartShown then dialog.RefreshValues()
+
+// From the tray menu: the settings dialog on its last page, About
+let private showAbout () =
+    settingsDialog.Value.SelectPage AboutPage
+    showSettingsDialog ()
+
+let private createInfoMenuItem () =
+    let item = createMenuItem_NonID "About"
+    addClick item (fun _ -> showAbout())
 
 let private createRemapDialog () =
     let dialog =

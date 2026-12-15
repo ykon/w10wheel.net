@@ -1,0 +1,307 @@
+﻿module SettingsDialogTests
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// The cards of the settings dialog (SettingsForm.SettingsDialog), shown hidden and never activated
+// (SettingsForm.showHiddenForTests): the explanations wrapped in them at the width of the dialog, the
+// area of the pages scrolled
+
+open System
+open System.Drawing
+open System.Runtime.ExceptionServices
+open System.Threading
+open System.Windows.Forms
+open Xunit
+
+let private runOnSta (action: unit -> unit) =
+    let mutable err: exn option = None
+    let t = new Thread(fun () ->
+        try action ()
+        with e -> err <- Some e)
+    t.SetApartmentState(ApartmentState.STA)
+    t.Start()
+    t.Join()
+    match err with
+    | Some e -> ExceptionDispatchInfo.Capture(e).Throw()
+    | None -> ()
+
+let private pump () =
+    for _ in 1 .. 5 do
+        Application.DoEvents()
+        Thread.Sleep(10)
+
+let rec private all (c: Control) : Control seq =
+    seq {
+        yield c
+        for child in c.Controls do yield! all child }
+
+let private LONG =
+    "A long explanation of the setting, longer than the width of the page, so that it has to be wrapped "
+    + "into several lines in its card, with its switch kept on the right of the card"
+
+// The text of a label wrapped (its lines broken between words: by a space)
+let private textOf (l: Label) = l.Text.Replace("\n", " ")
+
+// A dialog with the pages made by addPages, shown hidden; closed after test
+let private withDialog (addPages: SettingsForm.SettingsDialog -> unit) (test: Form -> unit) =
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        addPages d
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            test form
+        finally
+            form.Dispose())
+
+[<Fact>]
+let ``a long explanation is wrapped in its card, the switch on its right`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddCheck("Name", (fun () -> true), ignore, tip = LONG, key = "name")
+        page.AddCheck("Option", (fun () -> false), ignore, indent = true, tip = LONG, key = "option")) (fun form ->
+        let cards = all form |> Seq.filter (fun c -> c :? SettingsForm.Card) |> Array.ofSeq
+        Assert.Equal(2, cards.Length)
+        for card in cards do
+            let check = all card |> Seq.pick (function :? CheckBox as c -> Some c | _ -> None)
+            let explanation = all card |> Seq.pick (function :? Label as l when textOf l = LONG -> Some l | _ -> None)
+            let inCard (c: Control) = card.RectangleToClient(c.RectangleToScreen(c.ClientRectangle))
+            // Wrapped: more than a line, left of the switch, in the card
+            Assert.True(explanation.Height >= 2 * explanation.Font.Height, sprintf "Height %d" explanation.Height)
+            Assert.True((inCard explanation).Right <= (inCard check).Left)
+            Assert.True((inCard check).Right <= card.ClientSize.Width)
+            // The name shown by the card, not by the switch
+            Assert.Equal("", check.Text))
+
+[<Fact>]
+let ``another page is shown from its top`` () =
+    withDialog (fun d ->
+        // Higher than any working area: the area of the pages scrolls
+        let high = d.AddPage "High"
+        for i in 1 .. 60 do
+            high.AddCheck(sprintf "Setting %d" i, (fun () -> false), ignore, tip = "Explanation", key = "k")
+        let other = d.AddPage "Other"
+        other.AddCheck("Setting", (fun () -> false), ignore)) (fun form ->
+        let content = all form |> Seq.pick (function :? Panel as p when p.AutoScroll -> Some p | _ -> None)
+        Assert.True(content.VerticalScroll.Visible)
+        Assert.True(form.Height <= Screen.FromControl(form).WorkingArea.Height)
+        content.AutoScrollPosition <- Point(0, 200)
+        Assert.NotEqual(0, content.AutoScrollPosition.Y)
+        let nav = all form |> Seq.choose (function :? RadioButton as r when r.Appearance = Appearance.Button -> Some r | _ -> None)
+                  |> Array.ofSeq
+        nav.[1].Checked <- true
+        pump ()
+        Assert.Equal(0, content.AutoScrollPosition.Y))
+
+[<Fact>]
+let ``a wider dialog wraps the explanations at its width`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddCheck("Name", (fun () -> true), ignore, tip = LONG, key = "name")) (fun form ->
+        let explanation = all form |> Seq.pick (function :? Label as l when textOf l = LONG -> Some l | _ -> None)
+        let before = explanation.Height
+        Assert.True(before >= 2 * explanation.Font.Height)
+        form.Width <- form.Width + 1000
+        pump ()
+        Assert.True(explanation.Height < before, sprintf "Height %d, before %d" explanation.Height before)
+        // Not narrower than its least size (the explanation wrapped again)
+        form.Width <- 100
+        pump ()
+        Assert.Equal(form.MinimumSize.Width, form.Width)
+        Assert.True(explanation.Height >= before))
+
+// Closed and opened again: the texts are set again while the dialog is hidden (maybe in another
+// language), the page chosen (not the first) wrapped as it was, by W10Wheel (its lines in its text),
+// not by the label
+[<Fact>]
+let ``the page shown is wrapped again when the dialog is opened again`` () =
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let mutable suffix = ""
+        let d = SettingsForm.SettingsDialog(fun s -> if s = LONG then s + suffix else s)
+        d.AddPage("First").AddCheck("One", (fun () -> true), ignore, tip = LONG, key = "one")
+        let page = d.AddPage "Second"
+        page.AddCheck("Two", (fun () -> true), ignore, tip = LONG, key = "two")
+        page.AddCheck("Three", (fun () -> true), ignore, indent = true, tip = LONG, key = "three")
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            form.Width <- 0
+            d.SelectPage "Second"
+            pump ()
+            let explanations () =
+                all form |> Seq.choose (function :? Label as l when l.Visible && (textOf l).StartsWith LONG -> Some l | _ -> None)
+                |> Array.ofSeq
+            let state () = explanations () |> Array.map (fun l -> l.Text, l.Bounds, l.Parent.Parent.Bounds)
+            let before = state ()
+            Assert.Equal(2, before.Length)
+            for text, _, _ in before do Assert.Contains("\n", text)
+            let reopen () =
+                form.Close()
+                Assert.False(form.Visible)
+                d.Show()
+                pump ()
+            reopen ()
+            Assert.Equal<(string * Rectangle * Rectangle)[]>(before, state ())
+            // Other texts (as another language)
+            suffix <- " and more words"
+            reopen ()
+            let after = explanations ()
+            Assert.Equal(2, after.Length)
+            for l in after do
+                Assert.Equal(LONG + suffix, textOf l)
+                Assert.Contains("\n", l.Text)
+        finally
+            form.Dispose())
+
+// About from the tray menu: the last page chosen before the dialog is shown, its card and the focus
+// on its item of the list of the pages
+[<Fact>]
+let ``a page chosen before the dialog is shown is the one shown`` () =
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        let general = d.AddPage "General"
+        general.AddCheck("Setting", (fun () -> false), ignore)
+        let about = d.AddPage "About"
+        about.AddInfo("W10Wheel.NET", [ "Version", (fun () -> "1.2.3") ])
+        d.SelectPage "About"
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let version = all form |> Seq.pick (function :? Label as l when l.Text = "1.2.3" -> Some l | _ -> None)
+            Assert.True(version.Visible)
+            let setting = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Setting" -> Some c | _ -> None)
+            Assert.False(setting.Visible)
+            let nav = all form |> Seq.choose (function :? RadioButton as r when r.Appearance = Appearance.Button -> Some r | _ -> None)
+                      |> Array.ofSeq
+            Assert.True(nav.[1].Checked)
+            Assert.Same(nav.[1], form.ActiveControl)
+        finally
+            form.Dispose())
+
+// A setting that cannot be changed (e.g. Dragged Lock for a drag trigger only): its switch disabled,
+// its texts not (a disabled label is drawn darker than its background: unreadable in the dark mode)
+// but grayed
+[<Fact>]
+let ``a card not active has its switch disabled, its texts readable`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddCheck("Name", (fun () -> false), ignore, enabled = (fun () -> false), tip = "Explanation")) (fun form ->
+        let switch = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Name" -> Some c | _ -> None)
+        Assert.False(switch.Enabled)
+        let label (text: string) = all form |> Seq.pick (function :? Label as l when l.Text = text -> Some l | _ -> None)
+        Assert.True((label "Name").Enabled)
+        Assert.Equal(SystemColors.GrayText, (label "Name").ForeColor)
+        Assert.True((label "Explanation").Enabled)
+        Assert.Equal(SettingsForm.Card.DimColor, (label "Explanation").ForeColor))
+
+// A text of two lines or more wrapped in as many lines as at the width it has, but with lines about
+// as long: as narrow as it can be without one more line
+[<Fact>]
+let ``an explanation is wrapped with its lines about as long`` () =
+    runOnSta (fun () ->
+        use l = new Label(AutoSize = true, Text = LONG)
+        // Wrapped by Windows at 500
+        l.MaximumSize <- Size(500, 0)
+        let h = l.GetPreferredSize(Size(500, Int32.MaxValue)).Height
+        Assert.True(h > 2 * l.Font.Height)
+        SettingsForm.wrapBalanced l 500
+        Assert.Equal(LONG, textOf l)
+        Assert.Equal(h, l.GetPreferredSize(Size.Empty).Height)
+        let widths = l.Text.Split('\n') |> Array.map (fun line -> TextRenderer.MeasureText(line, l.Font).Width)
+        Assert.True(Array.max widths < 500)
+        Assert.True(Array.min widths * 4 >= Array.max widths * 3, sprintf "Lines %A" widths))
+
+// A Japanese text broken between its phrases, not at any character as Windows does ("キ" at the end of
+// a line, "ー割り当て" at the start of the next, "(" at the end of one): after the particles, 、 and
+// the spaces, before a parenthesis; a phrase longer than a line inside it, not before a long vowel
+[<Fact>]
+let ``a Japanese text is broken between its phrases`` () =
+    // Each character 10 wide
+    let measure (s: string) = s.Length * 10
+    Assert.Equal<string list>([ "マクロ、キー割り当て"; "ツールなど" ], SettingsForm.breakLines measure 120 "マクロ、キー割り当てツールなど")
+    Assert.Equal<string list>([ "オフにすると"; "(キーボード)" ], SettingsForm.breakLines measure 100 "オフにすると (キーボード)")
+    Assert.Equal<string list>([ "トリガーにせず"; "ボタンを" ], SettingsForm.breakLines measure 80 "トリガーにせずボタンを")
+    // Not before a particle after a space (the line full before it), but after a colon
+    Assert.Equal<string list>([ "キー"; "(ツールなど) は"; "トリガーです" ], SettingsForm.breakLines measure 100 "キー (ツールなど) はトリガーです")
+    Assert.Equal<string list>([ "管理者の"; "W10Wheel の"; "優先度です" ], SettingsForm.breakLines measure 120 "管理者の W10Wheel の優先度です")
+    Assert.Equal<string list>([ "切り替え:"; "さらに移動で" ], SettingsForm.breakLines measure 80 "切り替え: さらに移動で")
+    // Not inside a compound word (り between two kanji), but after a particle between them
+    Assert.Equal<string list>([ "キー"; "割り当て" ], SettingsForm.breakLines measure 60 "キー 割り当て")
+    Assert.Equal<string list>([ "移動で方向を"; "切り替えます" ], SettingsForm.breakLines measure 80 "移動で方向を切り替えます")
+    Assert.Equal<string list>([ "初回に"; "移動した" ], SettingsForm.breakLines measure 50 "初回に移動した")
+    // Longer than a line: inside it, not before ー
+    Assert.Equal<string list>([ "スク"; "ロール"; "モード" ], SettingsForm.breakLines measure 30 "スクロールモード")
+    let text = "他のソフトが送ったキー (自動入力、マクロ、キー割り当てツールなど) はトリガーになりません"
+    for width in 60 .. 10 .. 400 do
+        let lines = SettingsForm.breakLines measure width text
+        Assert.Equal(text.Replace(" ", ""), String.Join("", lines).Replace(" ", ""))
+        for line in lines.Tail do
+            Assert.False("、。)ーっ".Contains line.[0], sprintf "%d: %A" width lines)
+        for line in lines do
+            Assert.False(line.EndsWith("("), sprintf "%d: %A" width lines)
+
+// The least width of the dialog leaves the texts of each card a column of 160 (at 96 DPI) beside its
+// switch, and its choice whole on its line under them: a long choice (e.g. VK_NONCONVERT
+// (Muhenkan) of the keyboard trigger) beside the texts left them a column of 43, the explanation
+// in 19 lines
+[<Fact>]
+let ``the least width leaves room for the explanation and for a wide choice under it`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        let items = [ "a", "A choice with a long name, longer than the others (1)"; "b", "B" ]
+        page.AddCheckComboBox("Keyboard", (fun () -> true), ignore, "Trigger key", items, (fun id -> id = "a"), ignore,
+                              tip = LONG)) (fun form ->
+        form.Width <- 0
+        pump ()
+        Assert.Equal(form.MinimumSize.Width, form.Width)
+        let explanation = all form |> Seq.pick (function :? Label as l when textOf l = LONG -> Some l | _ -> None)
+        let switch = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Keyboard" -> Some c | _ -> None)
+        let texts = explanation.Parent
+        Assert.True(switch.Left - texts.Left >= texts.LogicalToDeviceUnits(160),
+                    sprintf "Texts from %d, switch from %d" texts.Left switch.Left)
+        // The name of the choice, then its box, in the card
+        let box = all form |> Seq.pick (function :? ComboBox as c -> Some c | _ -> None)
+        let name = all form |> Seq.pick (function :? Label as l when l.Text = "Trigger key" -> Some l | _ -> None)
+        let row = box.Parent
+        let card = row.Parent
+        Assert.True(name.Right <= box.Left, sprintf "Name to %d, box from %d" name.Right box.Left)
+        Assert.True(row.Left + box.Right <= card.ClientSize.Width - card.Padding.Right,
+                    sprintf "Box to %d, card %d" (row.Left + box.Right) card.ClientSize.Width))
+
+// The switch drawn by W10Wheel (SwitchBox, until the runtime draws it as Windows 11): the thumb
+// turned on white in the light mode and black in the dark one, the track turned on readable with it
+// (a contrast of 3), the accent color kept when it is
+[<Fact>]
+let ``a switch turned on has the thumb of its mode on a track readable with it`` () =
+    Assert.Equal(Color.White.ToArgb(), (SwitchBox.thumbColor false 1f 0f).ToArgb())
+    Assert.Equal(Color.Black.ToArgb(), (SwitchBox.thumbColor true 1f 0f).ToArgb())
+    let blue = Color.FromArgb(0, 0x78, 0xD4)
+    Assert.Equal(blue, SwitchBox.onTrackColor blue false)
+    for accent in [ blue; Color.Yellow; Color.Navy; Color.FromArgb(0x60, 0xCD, 0xFF) ] do
+        for dark in [ false; true ] do
+            let ratio = SwitchBox.contrastRatio (SwitchBox.onThumbColor dark) (SwitchBox.onTrackColor accent dark)
+            Assert.True(ratio >= 3f, sprintf "%A dark=%b: %f" accent dark ratio)
+
+// The switch drawn in its size with room around: its border and antialiasing not cut at the edges
+[<Fact>]
+let ``a switch is drawn inside its size`` () =
+    for on in [ false; true ] do
+        use s = new SwitchBox.SwitchBox(AutoSize = true, BackColor = Color.White, Checked = on)
+        s.Size <- s.GetPreferredSize(Size.Empty)
+        use b = new Bitmap(s.Width, s.Height)
+        s.DrawToBitmap(b, Rectangle(Point.Empty, s.Size))
+        let edges =
+            [ for x in 0 .. s.Width - 1 do yield b.GetPixel(x, 0); yield b.GetPixel(x, s.Height - 1)
+              for y in 0 .. s.Height - 1 do yield b.GetPixel(0, y); yield b.GetPixel(s.Width - 1, y) ]
+        Assert.All(edges, fun c -> Assert.Equal(Color.White.ToArgb(), c.ToArgb()))
+        // The track drawn (not all of it in the margin)
+        Assert.NotEqual(Color.White.ToArgb(), b.GetPixel(s.Width / 2, s.Height / 2).ToArgb())
