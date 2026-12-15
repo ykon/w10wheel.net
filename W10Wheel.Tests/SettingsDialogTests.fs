@@ -115,6 +115,51 @@ let ``a wider dialog wraps the explanations at its width`` () =
         Assert.Equal(form.MinimumSize.Width, form.Width)
         Assert.True(explanation.Height >= before))
 
+// Closed and opened again: the texts are set again while the dialog is hidden (maybe in another
+// language), the page chosen (not the first) wrapped as it was, by W10Wheel (its lines in its text),
+// not by the label
+[<Fact>]
+let ``the page shown is wrapped again when the dialog is opened again`` () =
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let mutable suffix = ""
+        let d = SettingsForm.SettingsDialog(fun s -> if s = LONG then s + suffix else s)
+        d.AddPage("First").AddCheck("One", (fun () -> true), ignore, tip = LONG, key = "one")
+        let page = d.AddPage "Second"
+        page.AddCheck("Two", (fun () -> true), ignore, tip = LONG, key = "two")
+        page.AddCheck("Three", (fun () -> true), ignore, indent = true, tip = LONG, key = "three")
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            form.Width <- 0
+            d.SelectPage "Second"
+            pump ()
+            let explanations () =
+                all form |> Seq.choose (function :? Label as l when l.Visible && (textOf l).StartsWith LONG -> Some l | _ -> None)
+                |> Array.ofSeq
+            let state () = explanations () |> Array.map (fun l -> l.Text, l.Bounds, l.Parent.Parent.Bounds)
+            let before = state ()
+            Assert.Equal(2, before.Length)
+            for text, _, _ in before do Assert.Contains("\n", text)
+            let reopen () =
+                form.Close()
+                Assert.False(form.Visible)
+                d.Show()
+                pump ()
+            reopen ()
+            Assert.Equal<(string * Rectangle * Rectangle)[]>(before, state ())
+            // Other texts (as another language)
+            suffix <- " and more words"
+            reopen ()
+            let after = explanations ()
+            Assert.Equal(2, after.Length)
+            for l in after do
+                Assert.Equal(LONG + suffix, textOf l)
+                Assert.Contains("\n", l.Text)
+        finally
+            form.Dispose())
+
 // About from the tray menu: the last page chosen before the dialog is shown, its card and the focus
 // on its item of the list of the pages
 [<Fact>]

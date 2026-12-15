@@ -1719,8 +1719,10 @@ type SettingsDialog(conv: string -> string) =
     // The texts of the pages wrapped at the width of the area of the pages (width), with the place
     // of the scroll bar (the same width with it or without it: wrapped, a page may become higher
     // and show it). Their width returned. all: every page (e.g. to measure them), else the page
-    // shown, the others when they are shown (each text wrapped is measured several times: slow for
-    // all the pages at each size while the user sizes the dialog). changed: the texts may have
+    // chosen in the list, the others when they are shown (each text wrapped is measured several
+    // times: slow for all the pages at each size while the user sizes the dialog). Not by Visible,
+    // false for all the pages while the dialog is hidden: its texts are set again before it is shown
+    // again (Show), and the page chosen is not chosen again then. changed: the texts may have
     // changed (e.g. another language, the state of the custom table), wrapped again at any width.
     let wrapPages (width: int) (all: bool) (changed: bool) =
         let pageWidth =
@@ -1732,9 +1734,10 @@ type SettingsDialog(conv: string -> string) =
         content.SuspendLayout()
         for page in pages do page.SuspendLayout()
         try
-            pages |> Seq.iteri (fun i page -> if all || page.Visible then wrapPage i)
+            for i in 0 .. pages.Count - 1 do
+                if all || navButtons.[i].Checked then wrapPage i
         finally
-            for page in pages do page.ResumeLayout(page.Visible)
+            pages |> Seq.iteri (fun i page -> page.ResumeLayout(navButtons.[i].Checked))
             content.ResumeLayout(true)
         pageWidth
 
