@@ -897,7 +897,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                             search: SearchPage) =
     let mutable gap = false
 
-    // The entry of the last heading, for the list under it (AddHeading, AddList)
+    // The entry of the heading just added, for the list under it (AddHeading, AddList): none once a
+    // card follows it
     let mutable headed: SearchEntry option = None
 
     let addEntry (rows: Control list) (words: string list) (key: string option) =
@@ -1015,6 +1016,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         right |> Option.iter watchTips
         addRow c
         addEntry [ c ] (words @ Option.toList tip) key |> ignore
+        headed <- None
         c
 
     // The controls on the right of a card, side by side
@@ -1778,6 +1780,8 @@ type SettingsDialog(conv: string -> string) =
         page.VisibleChanged.Add(fun _ -> if not page.Visible then hide ())
         form.VisibleChanged.Add(fun _ -> if not form.Visible then hide ())
         form.Deactivate.Add(fun _ -> hide ())
+        // The search may hide the control, its page still shown
+        searchBox.TextChanged.Add(fun _ -> hide ())
         page.Disposed.Add(fun _ -> delay.Dispose())
         watch
 
