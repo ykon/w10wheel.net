@@ -5,7 +5,7 @@
  * Licensed under the MIT License.
  *)
 
-// The parts shared by the dialogs (MessageForm, SettingsForm, RemapForm)
+// The parts shared by the dialogs (MessageForm, SettingsForm, RemapForm) and the menu (MenuStyle)
 
 open System.Drawing
 open System.Windows.Forms
@@ -15,6 +15,12 @@ open System.Windows.Forms
 let isModernStyles () =
     Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
     Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
+
+// The font of the icons of Windows drawn as text (e.g. the check mark of the menu): Segoe Fluent Icons
+// (Windows 11), Segoe MDL2 Assets (Windows 10), or none
+let glyphFont =
+    lazy (["Segoe Fluent Icons"; "Segoe MDL2 Assets"]
+          |> List.tryFind (fun name -> FontFamily.Families |> Array.exists (fun f -> f.Name = name)))
 
 // Sets a stock icon of Windows (e.g. the shield of UAC) as the image of owner (get, set), as high
 // as a line of the text of lineOf: made again only when the icon or that height changes (another
@@ -37,6 +43,14 @@ let stockIconSetter (owner: Control) (lineOf: Control) (get: unit -> Image) (set
 // shown (its handles, the DPI of its display).
 type DialogForm(hidden: bool) =
     inherit Form()
+
+    // Esc pressed in the dialog, before its Close or Cancel button (CancelButton): whether it has been
+    // used (then the button is not pressed). Not called for a control that uses Esc itself (e.g. the
+    // open list of a ComboBox, closed by it).
+    member val EscapePressed: unit -> bool = (fun () -> false) with get, set
+
+    override this.ProcessDialogKey(keyData) =
+        (keyData = Keys.Escape && this.EscapePressed()) || base.ProcessDialogKey(keyData)
 
     override _.ShowWithoutActivation = hidden
 

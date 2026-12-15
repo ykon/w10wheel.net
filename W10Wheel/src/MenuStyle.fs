@@ -32,12 +32,7 @@ let private roundCorners (c: Control) =
         let mutable pref = DWMWCP_ROUNDSMALL
         DwmSetWindowAttribute(c.Handle, DWMWA_WINDOW_CORNER_PREFERENCE, &pref, sizeof<int>) |> ignore
 
-// The font of the check mark (the glyph CheckMark): Segoe Fluent Icons (Windows 11), Segoe MDL2
-// Assets (Windows 10), or none (the default check)
-let private glyphFont =
-    lazy (["Segoe Fluent Icons"; "Segoe MDL2 Assets"]
-          |> List.tryFind (fun name -> FontFamily.Families |> Array.exists (fun f -> f.Name = name)))
-
+// The glyph CheckMark (DialogParts.glyphFont; without the font, the default check)
 [<Literal>]
 let private CHECK_MARK = "\uE73E"
 
@@ -93,7 +88,7 @@ type private Windows11Renderer() =
     // The check mark alone (no box), as Windows 11 draws it: centered in the height of the item
     // (its rectangle is at the top of a taller item) and in the inset highlight
     override _.OnRenderItemCheck(e) =
-        match glyphFont.Value with
+        match DialogParts.glyphFont.Value with
         | Some name ->
             use font = new Font(name, float32 e.Item.Font.Height * 0.8f, GraphicsUnit.Pixel)
             let color = if e.Item.Enabled then foreground() else SystemColors.GrayText
