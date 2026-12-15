@@ -63,32 +63,40 @@ let private highlightTint (amount: float) = windowTint SystemColors.Highlight am
 // at its end: an opening parenthesis.
 let private noStart = "、。，．,.)）」』ー・ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ!?！？:：;；%％"
 let private noEnd = "(（「『"
-let private isHiragana (c: char) = c >= 'ぁ' && c <= 'ゟ'
-let private isKatakana (c: char) = (c >= '゠' && c <= 'ヿ') || (c >= 'ㇰ' && c <= 'ㇿ')
-let private isKanji (c: char) = (c >= '一' && c <= '鿿') || (c >= '㐀' && c <= '䶿') || c = '々'
+let private isHiragana (c: char) = c >= '\u3041' && c <= '\u309F'
+let private isKatakana (c: char) = (c >= '\u30A0' && c <= '\u30FF') || (c >= '\u31F0' && c <= '\u31FF')
+let private isKanji (c: char) = (c >= '\u4E00' && c <= '\u9FFF') || (c >= '\u3400' && c <= '\u4DBF') || c = '々'
 // Japanese (and the full width forms): no spaces between its words
 let private isJapanese (c: char) =
-    isHiragana c || isKatakana c || isKanji c || (c >= '　' && c <= '〿') || (c >= '＀' && c <= '￯')
+    isHiragana c || isKatakana c || isKanji c || (c >= '\u3000' && c <= '\u303F') || (c >= '\uFF00' && c <= '\uFFEF')
 
-// Whether a line may break between a and b at the end of a phrase: after a space, after 、 or 。,
-// after the hiragana that ends a Japanese phrase (its particle or its inflection) before the kanji or
-// katakana of the next, before a parenthesis after Japanese
-let internal phraseBreak (a: char) (b: char) =
+// The hiragana that joins two kanji in a compound word (e.g. り of 切り替え and 割り当て): the endings
+// of the verbs in it, not the particles (に, で...)
+let private joining = "いきぎしじちびみりえけげせぜべめれ"
+
+// Whether a line may break between a (after before) and b at the end of a phrase: after a space,
+// after 、 or 。, after the hiragana that ends a Japanese phrase (its particle or its inflection)
+// before the kanji or katakana of the next (not inside a compound word: joining), before a
+// parenthesis after Japanese
+let private phraseBreak (before: char) (a: char) (b: char) =
     not (noStart.Contains b) && not (noEnd.Contains a)
-    && (a = ' ' || a = '、' || a = '。' || (isHiragana a && (isKanji b || isKatakana b))
+    && (a = ' ' || a = '、' || a = '。'
+        || (isHiragana a && (isKanji b || isKatakana b)
+            && not (isKanji before && joining.Contains a && isKanji b))
         || ((b = '(' || b = '（' || b = '「') && isJapanese a))
 
 // Whether a line may break between a and b inside a phrase longer than a line: not inside a word
 // of a language with spaces
-let private charBreak (a: char) (b: char) =
+let private charBreak (_: char) (a: char) (b: char) =
     not (noStart.Contains b) && not (noEnd.Contains a) && (a = ' ' || isJapanese a || isJapanese b)
 
-// The parts of s that a line may end after (breakAt: between two characters)
-let private pieces (breakAt: char -> char -> bool) (s: string) =
+// The parts of s that a line may end after (breakAt: between two characters, after the one before
+// them, a space if none)
+let private pieces (breakAt: char -> char -> char -> bool) (s: string) =
     let parts = ResizeArray<string>()
     let mutable start = 0
     for i in 1 .. s.Length - 1 do
-        if breakAt s.[i - 1] s.[i] then
+        if breakAt (if i > 1 then s.[i - 2] else ' ') s.[i - 1] s.[i] then
             parts.Add(s.Substring(start, i - start))
             start <- i
     if s.Length > 0 then parts.Add(s.Substring(start))

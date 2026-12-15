@@ -185,6 +185,10 @@ let ``a Japanese text is broken between its phrases`` () =
     Assert.Equal<string list>([ "マクロ、キー割り当て"; "ツールなど" ], SettingsForm.breakLines measure 120 "マクロ、キー割り当てツールなど")
     Assert.Equal<string list>([ "オフにすると"; "(キーボード)" ], SettingsForm.breakLines measure 100 "オフにすると (キーボード)")
     Assert.Equal<string list>([ "トリガーにせず"; "ボタンを" ], SettingsForm.breakLines measure 80 "トリガーにせずボタンを")
+    // Not inside a compound word (り between two kanji), but after a particle between them
+    Assert.Equal<string list>([ "キー"; "割り当て" ], SettingsForm.breakLines measure 60 "キー 割り当て")
+    Assert.Equal<string list>([ "移動で方向を"; "切り替えます" ], SettingsForm.breakLines measure 80 "移動で方向を切り替えます")
+    Assert.Equal<string list>([ "初回に"; "移動した" ], SettingsForm.breakLines measure 50 "初回に移動した")
     // Longer than a line: inside it, not before ー
     Assert.Equal<string list>([ "スク"; "ロール"; "モード" ], SettingsForm.breakLines measure 30 "スクロールモード")
     let text = "他のソフトが送ったキー (自動入力、マクロ、キー割り当てツールなど) はトリガーになりません"
