@@ -2503,7 +2503,7 @@ let private createSettingsDialog () =
         "Asked when W10Wheel is not running as administrator"
     // SessionEvents.scheduleReinstall
     addBool general "Install the hooks again after a resume or an unlock" DataID.reinstallHooks
-        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nOff: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)"
+        "Helps prevent the triggers from stopping working after them"
     // The auto start: registered and unregistered as administrator only (the task runs with the
     // highest privileges)
     general.AddGap()

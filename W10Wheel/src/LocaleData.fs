@@ -202,8 +202,7 @@ let private JapaneseMessage =
         "Send MiddleClick", "中クリック送信";
         "Dragged Lock", "ドラッグ後固定";
         "Install the hooks again after a resume or an unlock", "スリープ復帰とロック解除の後にフックを登録し直す";
-        "W10Wheel gets the mouse input first again, before other software that installs its hook again then (e.g. X-Mouse Button Control)\nOff: the software started after W10Wheel stays first (e.g. PowerToys Grab and Move)",
-            "復帰時にフックを登録し直す他のソフト (X-Mouse Button Control など) より先に、W10Wheel がマウスの入力を受け取ります\nオフにすると、W10Wheel より後に起動したソフトが先のままになります (PowerToys のつかんで移動など)";
+        "Helps prevent the triggers from stopping working after them", "復帰後にトリガーが効かなくなる問題を防ぎます";
         "Not with", "無効にするキー";
         
         "Keyboard", "キーボード";
