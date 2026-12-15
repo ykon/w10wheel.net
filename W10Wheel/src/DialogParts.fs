@@ -38,6 +38,14 @@ let stockIconSetter (owner: Control) (lineOf: Control) (get: unit -> Image) (set
 type DialogForm(hidden: bool) =
     inherit Form()
 
+    // Esc pressed in the dialog, before its Close or Cancel button (CancelButton): whether it has been
+    // used (then the button is not pressed). Not called for a control that uses Esc itself (e.g. the
+    // open list of a ComboBox, closed by it).
+    member val EscapePressed: unit -> bool = (fun () -> false) with get, set
+
+    override this.ProcessDialogKey(keyData) =
+        (keyData = Keys.Escape && this.EscapePressed()) || base.ProcessDialogKey(keyData)
+
     override _.ShowWithoutActivation = hidden
 
     override _.CreateParams =

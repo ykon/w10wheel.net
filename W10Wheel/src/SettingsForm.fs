@@ -2038,15 +2038,20 @@ type SettingsDialog(conv: string -> string) =
         middle.SetRowSpan(content, 2)
         content.Controls.Add(nothingFound)
         searchBox.TextChanged.Add(fun _ -> search ())
-        // Esc ends the search; with no search it closes the dialog (CancelButton, given the key if
-        // the box does not take it). Enter does nothing (the settings are found as it is typed). Both
-        // without the beep of a key that a box of one line does not take.
-        searchBox.PreviewKeyDown.Add(fun e ->
-            if e.KeyData = Keys.Escape && searchBox.TextLength > 0 then e.IsInputKey <- true)
-        searchBox.KeyDown.Add(fun e ->
-            if e.KeyData = Keys.Escape || e.KeyData = Keys.Enter then
-                if e.KeyData = Keys.Escape then endSearch ()
-                e.SuppressKeyPress <- true)
+        // Esc ends the search, also from a setting found; with no search it closes the dialog
+        // (CancelButton). A number being typed is set first, as when the dialog is closed, and the
+        // focus goes to the search box: the control that has it may be hidden (the page chosen before
+        // the search shown again).
+        form.EscapePressed <- (fun () ->
+            let ended = searchBox.TextLength > 0
+            if ended then
+                commitNumbers form
+                form.ActiveControl <- searchBox
+                endSearch ()
+            ended)
+        // Enter does nothing (the settings are found as it is typed): without the beep of a key that
+        // a box of one line does not take
+        searchBox.KeyDown.Add(fun e -> if e.KeyData = Keys.Enter then e.SuppressKeyPress <- true)
         // Ctrl+F from any control: the text of the last search selected, to be typed over
         form.KeyPreview <- true
         form.KeyDown.Add(fun e ->

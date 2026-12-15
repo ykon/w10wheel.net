@@ -435,6 +435,31 @@ let ``Esc ends the search, then closes the dialog`` () =
         press box Keys.Escape
         Assert.False(form.Visible))
 
+// Esc on a setting found (its number clicked): the search ended as from its box, the number typed
+// kept. The page shown again is another: the focus is not left on a control hidden.
+[<Fact>]
+let ``Esc on a setting found ends the search`` () =
+    let mutable delta = 120
+    withDialog (fun d ->
+        d.AddPage("General").AddCheck("Setting", (fun () -> true), ignore)
+        d.AddPage("Wheel").AddNumber("Wheel delta", 10, 500, (fun () -> delta), (fun n -> delta <- n), key = "wheelDelta"))
+        (fun form ->
+            let search = searchBoxOf form
+            search.Text <- "wheelDelta"
+            let number = all form |> Seq.pick (function :? NumericUpDown as n -> Some n | _ -> None)
+            let edit = number.Controls |> Seq.cast<Control> |> Seq.pick (function :? TextBox as t -> Some t | _ -> None)
+            form.ActiveControl <- number
+            edit.Text <- "200"
+            press edit Keys.Escape
+            Assert.True(form.Visible)
+            Assert.Equal("", search.Text)
+            Assert.Equal(200, delta)
+            Assert.Equal<string[]>([| "General" |], navChecked form)
+            Assert.Same(search, form.ActiveControl)
+            // No search: closed, as before
+            press search Keys.Escape
+            Assert.False(form.Visible))
+
 [<Fact>]
 let ``Ctrl+F goes to the search, its text selected`` () =
     withDialog searchPages (fun form ->
