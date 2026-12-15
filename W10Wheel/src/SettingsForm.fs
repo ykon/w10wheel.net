@@ -74,13 +74,14 @@ let private isJapanese (c: char) =
 // of the verbs in it, not the particles (に, で...)
 let private joining = "いきぎしじちびみりえけげせぜべめれ"
 
-// Whether a line may break between a (after before) and b at the end of a phrase: after a space,
-// after 、 or 。, after the hiragana that ends a Japanese phrase (its particle or its inflection)
-// before the kanji or katakana of the next (not inside a compound word: joining), before a
-// parenthesis after Japanese
+// Whether a line may break between a (after before) and b at the end of a phrase: after a space
+// (but not before the particle of the word before it, e.g. W10Wheel の, "(...) は": hiragana after a
+// space, unless a mark ends a phrase before it, e.g. "切り替え: さらに"), after 、 or 。, after the
+// hiragana that ends a Japanese phrase (its particle or its inflection) before the kanji or
+// katakana of the next (not inside a compound word: joining), before a parenthesis after Japanese
 let private phraseBreak (before: char) (a: char) (b: char) =
     not (noStart.Contains b) && not (noEnd.Contains a)
-    && (a = ' ' || a = '、' || a = '。'
+    && ((a = ' ' && (not (isHiragana b) || ":;,.!?".Contains before)) || a = '、' || a = '。'
         || (isHiragana a && (isKanji b || isKatakana b)
             && not (isKanji before && joining.Contains a && isKanji b))
         || ((b = '(' || b = '（' || b = '「') && isJapanese a))
