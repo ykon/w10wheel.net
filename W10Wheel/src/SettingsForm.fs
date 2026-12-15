@@ -779,7 +779,7 @@ let private noteRow (getNote: unit -> (NoteKind * string) option): Control * Bin
 // was wrapped in a narrow column of 20 lines), the indent of an option of the setting above
 // (e.g. of the mouse trigger), the space of the texts in a card from its sides, and the space added
 // between the groups of the settings (SettingsPage.AddGap)
-let private PAGE_WIDTH = 600
+let private PAGE_WIDTH = 740
 let private MIN_PAGE_WIDTH = 400
 let private MIN_TEXT_WIDTH = 160
 let private INDENT = 24
@@ -1774,17 +1774,18 @@ type SettingsDialog(conv: string -> string) =
             |> fun w -> w + content.Padding.Horizontal + SystemInformation.GetVerticalScrollBarWidthForDpi(content.DeviceDpi)
         let least = max (content.LogicalToDeviceUnits(MIN_PAGE_WIDTH)) forCards
         form.MinimumSize <- Size(max least besideNav + around.Width, navSize.Height + around.Height)
-        // First shown: the area of the pages as wide as PAGE_WIDTH, as high as the highest page (it
-        // does not change with the page), but not higher than the working area of its display
+        // First shown: the area of the pages as wide as PAGE_WIDTH (each sentence of the Japanese
+        // explanations on a line), as high as the highest page (it does not change with the page),
+        // but not wider (down to its least width) or higher than the working area of its display
         // allows (a higher page scrolls)
         let first = not sized
         if first then
             sized <- true
-            let width = max (max (content.LogicalToDeviceUnits(PAGE_WIDTH)) least) besideNav
+            let area = Screen.FromControl(form).WorkingArea.Size - around
+            let width = max (max (min (content.LogicalToDeviceUnits(PAGE_WIDTH)) area.Width) least) besideNav
             let pageWidth = wrapPages width true true
             let h = pages |> Seq.map (fun page -> page.GetPreferredSize(Size(pageWidth, 0)).Height) |> Seq.fold max 0
-            let limit = Screen.FromControl(form).WorkingArea.Height - around.Height
-            let height = max navSize.Height (min (h + content.Padding.Vertical) limit)
+            let height = max navSize.Height (min (h + content.Padding.Vertical) area.Height)
             form.Size <- Size(width + around.Width, height + around.Height)
         // At the width of the dialog (content may not be laid out yet): the texts may have changed
         // since they were wrapped, unless they have just been (first shown)
