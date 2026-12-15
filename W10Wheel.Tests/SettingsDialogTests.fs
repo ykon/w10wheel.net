@@ -104,16 +104,21 @@ let ``a wider dialog wraps the explanations at its width`` () =
         let page = d.AddPage "Page"
         page.AddCheck("Name", (fun () -> true), ignore, tip = LONG, key = "name")) (fun form ->
         let explanation = all form |> Seq.pick (function :? Label as l when textOf l = LONG -> Some l | _ -> None)
+        // From its least width, not the first one: Windows lets a window be about as wide as the
+        // screen only, not much wider than the first width on a small one (1024 on the CI)
+        let narrowest () =
+            form.Width <- 100
+            pump ()
+            Assert.Equal(form.MinimumSize.Width, form.Width)
+        narrowest ()
         let before = explanation.Height
-        Assert.True(before >= 2 * explanation.Font.Height)
+        Assert.True(before >= 3 * explanation.Font.Height, sprintf "Height %d" before)
         form.Width <- form.Width + 1000
         pump ()
         Assert.True(explanation.Height < before, sprintf "Height %d, before %d" explanation.Height before)
         // Not narrower than its least size (the explanation wrapped again)
-        form.Width <- 100
-        pump ()
-        Assert.Equal(form.MinimumSize.Width, form.Width)
-        Assert.True(explanation.Height >= before))
+        narrowest ()
+        Assert.Equal(before, explanation.Height))
 
 // Closed and opened again: the texts are set again while the dialog is hidden (maybe in another
 // language), the page chosen (not the first) wrapped as it was, by W10Wheel (its lines in its text),
