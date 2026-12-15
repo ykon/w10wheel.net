@@ -42,6 +42,9 @@ let private LONG =
     "A long explanation of the setting, longer than the width of the page, so that it has to be wrapped "
     + "into several lines in its card, with its switch kept on the right of the card"
 
+// The text of a label wrapped (its lines broken between words: by a space)
+let private textOf (l: Label) = l.Text.Replace("\n", " ")
+
 // A dialog with the pages made by addPages, shown hidden; closed after test
 let private withDialog (addPages: SettingsForm.SettingsDialog -> unit) (test: Form -> unit) =
     runOnSta (fun () ->
@@ -66,7 +69,7 @@ let ``a long explanation is wrapped in its card, the switch on its right`` () =
         Assert.Equal(2, cards.Length)
         for card in cards do
             let check = all card |> Seq.pick (function :? CheckBox as c -> Some c | _ -> None)
-            let explanation = all card |> Seq.pick (function :? Label as l when l.Text = LONG -> Some l | _ -> None)
+            let explanation = all card |> Seq.pick (function :? Label as l when textOf l = LONG -> Some l | _ -> None)
             let inCard (c: Control) = card.RectangleToClient(c.RectangleToScreen(c.ClientRectangle))
             // Wrapped: more than a line, left of the switch, in the card
             Assert.True(explanation.Height >= 2 * explanation.Font.Height, sprintf "Height %d" explanation.Height)
@@ -100,7 +103,7 @@ let ``a wider dialog wraps the explanations at its width`` () =
     withDialog (fun d ->
         let page = d.AddPage "Page"
         page.AddCheck("Name", (fun () -> true), ignore, tip = LONG, key = "name")) (fun form ->
-        let explanation = all form |> Seq.pick (function :? Label as l when l.Text = LONG -> Some l | _ -> None)
+        let explanation = all form |> Seq.pick (function :? Label as l when textOf l = LONG -> Some l | _ -> None)
         let before = explanation.Height
         Assert.True(before >= 2 * explanation.Font.Height)
         form.Width <- form.Width + 1000
@@ -161,16 +164,37 @@ let ``a card not active has its switch disabled, its texts readable`` () =
 let ``an explanation is wrapped with its lines about as long`` () =
     runOnSta (fun () ->
         use l = new Label(AutoSize = true, Text = LONG)
-        let heightAt (w: int) =
-            l.MaximumSize <- Size(w, 0)
-            l.GetPreferredSize(Size(w, Int32.MaxValue)).Height
-        let h = heightAt 500
+        // Wrapped by Windows at 500
+        l.MaximumSize <- Size(500, 0)
+        let h = l.GetPreferredSize(Size(500, Int32.MaxValue)).Height
         Assert.True(h > 2 * l.Font.Height)
         SettingsForm.wrapBalanced l 500
-        let balanced = l.MaximumSize.Width
-        Assert.True(balanced < 500)
-        Assert.Equal(h, heightAt balanced)
-        Assert.True(heightAt (balanced - 1) > h))
+        Assert.Equal(LONG, textOf l)
+        Assert.Equal(h, l.GetPreferredSize(Size.Empty).Height)
+        let widths = l.Text.Split('\n') |> Array.map (fun line -> TextRenderer.MeasureText(line, l.Font).Width)
+        Assert.True(Array.max widths < 500)
+        Assert.True(Array.min widths * 4 >= Array.max widths * 3, sprintf "Lines %A" widths))
+
+// A Japanese text broken between its phrases, not at any character as Windows does ("キ" at the end of
+// a line, "ー割り当て" at the start of the next, "(" at the end of one): after the particles, 、 and
+// the spaces, before a parenthesis; a phrase longer than a line inside it, not before a long vowel
+[<Fact>]
+let ``a Japanese text is broken between its phrases`` () =
+    // Each character 10 wide
+    let measure (s: string) = s.Length * 10
+    Assert.Equal<string list>([ "マクロ、キー割り当て"; "ツールなど" ], SettingsForm.breakLines measure 120 "マクロ、キー割り当てツールなど")
+    Assert.Equal<string list>([ "オフにすると"; "(キーボード)" ], SettingsForm.breakLines measure 100 "オフにすると (キーボード)")
+    Assert.Equal<string list>([ "トリガーにせず"; "ボタンを" ], SettingsForm.breakLines measure 80 "トリガーにせずボタンを")
+    // Longer than a line: inside it, not before ー
+    Assert.Equal<string list>([ "スク"; "ロール"; "モード" ], SettingsForm.breakLines measure 30 "スクロールモード")
+    let text = "他のソフトが送ったキー (自動入力、マクロ、キー割り当てツールなど) はトリガーになりません"
+    for width in 60 .. 10 .. 400 do
+        let lines = SettingsForm.breakLines measure width text
+        Assert.Equal(text.Replace(" ", ""), String.Join("", lines).Replace(" ", ""))
+        for line in lines.Tail do
+            Assert.False("、。)ーっ".Contains line.[0], sprintf "%d: %A" width lines)
+        for line in lines do
+            Assert.False(line.EndsWith("("), sprintf "%d: %A" width lines)
 
 // The least width of the dialog leaves the texts of each card a column of 160 (at 96 DPI) beside its
 // switch, and its choice whole on its line under them: a long choice (e.g. VK_NONCONVERT
@@ -186,7 +210,7 @@ let ``the least width leaves room for the explanation and for a wide choice unde
         form.Width <- 0
         pump ()
         Assert.Equal(form.MinimumSize.Width, form.Width)
-        let explanation = all form |> Seq.pick (function :? Label as l when l.Text.Replace("\n", " ") = LONG -> Some l | _ -> None)
+        let explanation = all form |> Seq.pick (function :? Label as l when textOf l = LONG -> Some l | _ -> None)
         let switch = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Keyboard" -> Some c | _ -> None)
         let texts = explanation.Parent
         Assert.True(switch.Left - texts.Left >= texts.LogicalToDeviceUnits(160),

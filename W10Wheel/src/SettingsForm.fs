@@ -57,28 +57,121 @@ let private windowTint (c: Color) (amount: float) =
 
 let private highlightTint (amount: float) = windowTint SystemColors.Highlight amount
 
-// A text (an auto sized label) wrapped at most as wide as width, in as many lines as at width but
-// as narrow as they allow: its lines about as long, not a short last line (e.g. "Account Control"
-// alone under a long line). Measured by the label (its font, its padding), not as wide as half of
-// width at least.
+// The lines of a text broken between its phrases: Windows (DrawText) breaks a Japanese text at any
+// character ("キ" at the end of a line, "ー割り当て" at the start of the next, "(" at the end).
+// Not at the start of a line: the marks that end a phrase (、。), the small kana, the long vowel; not
+// at its end: an opening parenthesis.
+let private noStart = "、。，．,.)）」』ー・ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ!?！？:：;；%％"
+let private noEnd = "(（「『"
+let private isHiragana (c: char) = c >= 'ぁ' && c <= 'ゟ'
+let private isKatakana (c: char) = (c >= '゠' && c <= 'ヿ') || (c >= 'ㇰ' && c <= 'ㇿ')
+let private isKanji (c: char) = (c >= '一' && c <= '鿿') || (c >= '㐀' && c <= '䶿') || c = '々'
+// Japanese (and the full width forms): no spaces between its words
+let private isJapanese (c: char) =
+    isHiragana c || isKatakana c || isKanji c || (c >= '　' && c <= '〿') || (c >= '＀' && c <= '￯')
+
+// Whether a line may break between a and b at the end of a phrase: after a space, after 、 or 。,
+// after the hiragana that ends a Japanese phrase (its particle or its inflection) before the kanji or
+// katakana of the next, before a parenthesis after Japanese
+let internal phraseBreak (a: char) (b: char) =
+    not (noStart.Contains b) && not (noEnd.Contains a)
+    && (a = ' ' || a = '、' || a = '。' || (isHiragana a && (isKanji b || isKatakana b))
+        || ((b = '(' || b = '（' || b = '「') && isJapanese a))
+
+// Whether a line may break between a and b inside a phrase longer than a line: not inside a word
+// of a language with spaces
+let private charBreak (a: char) (b: char) =
+    not (noStart.Contains b) && not (noEnd.Contains a) && (a = ' ' || isJapanese a || isJapanese b)
+
+// The parts of s that a line may end after (breakAt: between two characters)
+let private pieces (breakAt: char -> char -> bool) (s: string) =
+    let parts = ResizeArray<string>()
+    let mutable start = 0
+    for i in 1 .. s.Length - 1 do
+        if breakAt s.[i - 1] s.[i] then
+            parts.Add(s.Substring(start, i - start))
+            start <- i
+    if s.Length > 0 then parts.Add(s.Substring(start))
+    parts
+
+// The lines of a paragraph (no line break) at most width wide (measure: the width of a text),
+// broken between phrases (phraseBreak); a phrase longer than a line broken inside it (charBreak).
+// The spaces at the end of a line dropped.
+let internal breakLines (measure: string -> int) (width: int) (paragraph: string) : string list =
+    let lines = ResizeArray<string>()
+    let mutable line = ""
+    let rec add (piece: string) (inside: bool) =
+        let candidate = line + piece
+        if line = "" || measure (candidate.TrimEnd()) <= width then
+            if line = "" && not inside && measure (piece.TrimEnd()) > width then
+                for p in pieces charBreak piece do add p true
+            else line <- candidate
+        elif not inside && measure (piece.TrimEnd()) > width then
+            for p in pieces charBreak piece do add p true
+        else
+            lines.Add(line.TrimEnd())
+            line <- ""
+            add piece inside
+    for p in pieces phraseBreak paragraph do add p false
+    lines.Add(line.TrimEnd())
+    List.ofSeq lines
+
+// The text of each label wrapped by wrapBalanced, and the lines it was given: the text taken again
+// from the label when it has been set since (e.g. another language)
+let private wrappedTexts = Runtime.CompilerServices.ConditionalWeakTable<Control, string * string>()
+
+// A text (an auto sized label) wrapped at most as wide as width, between its phrases (breakLines:
+// its lines set as its text), in as many lines as at width but as narrow as they allow: its lines
+// about as long, not a short last line (e.g. "Account Control" alone under a long line), not as wide
+// as half of width at least. Measured with the font of the label, then by the label (its padding,
+// its measure): narrower if it is wider than width.
 let internal wrapBalanced (l: Control) (width: int) =
     let width = max 1 width
-    l.MaximumSize <- Size(width, 0)
-    // Measured within MaximumSize (as wide as width at most)
-    let height (w: int) = l.GetPreferredSize(Size(w, Int32.MaxValue)).Height
-    let h = height width
-    // One line: nothing to balance (a line may be lower than the height of the font)
-    if 2 * (h - l.Padding.Vertical) > 3 * l.Font.Height then
-        // The narrowest width with no more lines than at width (lo: more lines, hi: as many). Not
-        // 0: a MaximumSize of 0 is no limit.
-        let mutable lo = max 1 (width / 2)
-        let mutable hi = width
-        if height lo <= h then hi <- lo
-        else
-            while hi - lo > 1 do
-                let mid = (lo + hi) / 2
-                if height mid <= h then hi <- mid else lo <- mid
-        l.MaximumSize <- Size(hi, 0)
+    let text =
+        match wrappedTexts.TryGetValue(l) with
+        | true, (original, lines) when l.Text = lines -> original
+        | _ -> l.Text
+    let paragraphs = text.Replace("\r\n", "\n").Split('\n')
+    let flags = TextFormatFlags.NoPadding ||| TextFormatFlags.NoPrefix ||| TextFormatFlags.SingleLine
+    let lines =
+        measuring l flags (fun measureSize ->
+            let widths = Collections.Generic.Dictionary<string, int>()
+            let measure (s: string) =
+                match widths.TryGetValue(s) with
+                | true, w -> w
+                | _ ->
+                    let w = (measureSize s).Width
+                    widths.[s] <- w
+                    w
+            let linesAt (w: int) = paragraphs |> Array.collect (fun p -> breakLines measure w p |> Array.ofList)
+            let at (w: int) =
+                let lines = linesAt w
+                // One line: nothing to balance. Else the narrowest width with no more lines (lo: more
+                // lines, hi: as many).
+                if lines.Length = paragraphs.Length then lines
+                else
+                    let mutable lo = max 1 (w / 2)
+                    let mutable hi = w
+                    if (linesAt lo).Length <= lines.Length then hi <- lo
+                    else
+                        while hi - lo > 1 do
+                            let mid = (lo + hi) / 2
+                            if (linesAt mid).Length <= lines.Length then hi <- mid else lo <- mid
+                    linesAt hi
+            let available = max 1 (width - l.Padding.Horizontal)
+            let lines = at available
+            // Measured by the label as wider than width (its measure of a line may be a little
+            // wider): broken again that much narrower
+            l.MaximumSize <- Size.Empty
+            l.Text <- String.Join("\n", lines)
+            let over = l.GetPreferredSize(Size.Empty).Width - width
+            if over > 0 then at (max 1 (available - over)) else lines)
+    let joined = String.Join("\n", lines)
+    l.Text <- joined
+    wrappedTexts.AddOrUpdate(l, (text, joined))
+    // Not wrapped again by the label (its lines fit); a text set later (e.g. another language) is
+    // wrapped by it at width until it is wrapped here
+    l.MaximumSize <- Size(max width (l.GetPreferredSize(Size.Empty).Width), 0)
 
 // A text asked in a small dialog centered on owner (e.g. the name of new properties), in the
 // language of W10Wheel (the input box of Visual Basic used the language of Windows and could not
