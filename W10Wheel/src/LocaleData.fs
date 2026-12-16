@@ -311,7 +311,7 @@ let private JapaneseMessage =
         "Pause", "一時停止";
         
         "Language", "言語";
-        "English", "英語";
+        // Not "English": a language is chosen by its own name
         "Japanese", "日本語";
         
         "About", "バージョン情報";
