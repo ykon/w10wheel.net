@@ -46,8 +46,9 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
     // In the dark mode in the color of the cards of the settings dialog: the window color is lighter.
     // Else in the window color: that of its cards is about the color of this dialog in the light mode.
-    let cardColor = if SettingsForm.darkCards () then SettingsForm.Card.Color else SystemColors.Window
-    let card = new TableLayoutPanel(BackColor = cardColor, Padding = Padding(16, 12, 16, 12),
+    // Set at each retext: high contrast may have been turned on or off.
+    let cardColor () = if SettingsForm.darkCards () then SettingsForm.Card.Color else SystemColors.Window
+    let card = new TableLayoutPanel(BackColor = cardColor (), Padding = Padding(16, 12, 16, 12),
                                     AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                     ColumnCount = 2, RowCount = Remap.BUTTON_COUNT,
                                     Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
@@ -199,6 +200,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                     let savedIndices = combos |> Array.map (fun cb -> cb.SelectedIndex)
                     form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Remap Settings")
                     setRestartText ()
+                    card.BackColor <- cardColor ()
                     enabledCheck.Text <- conv "Enable button remapping"
                     for i in 0 .. Remap.BUTTON_COUNT - 1 do
                         buttonLabels.[i].Text <- conv (Remap.buttonLabel i)

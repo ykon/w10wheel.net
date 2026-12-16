@@ -819,9 +819,9 @@ type internal Card() as this =
     static member FrameColor =
         if SystemInformation.HighContrast then SystemColors.WindowText else tintOn (pageColor ()) SystemColors.WindowText 0.1
 
-    // The color of a button on a card in the dark mode (None: its own): that of Windows Forms is
+    // The color of a button on a card in the dark mode (else Empty, its own): that of Windows Forms is
     // about the color of the card, only its text was seen
-    static member ButtonColor = if darkCards () then Some(tintOn Card.Color SystemColors.WindowText 0.07) else None
+    static member ButtonColor = if darkCards () then tintOn Card.Color SystemColors.WindowText 0.07 else Color.Empty
 
     // The gray texts of a card not active: less of the gray text color, still readable on the card
     // (a disabled label is drawn in a darker color than its background: unreadable in the dark mode)
@@ -1032,10 +1032,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         headed <- None
         c
 
-    // A button on a card: in its color (Card.ButtonColor), set at each retext as that of the card.
-    // Not set if none: a color set, also Empty, is not the visual style of the button any more.
+    // A button on a card: in its color (Card.ButtonColor), set at each retext as that of the card
     let colorOnCard (b: Button) =
-        register { refresh = ignore; retext = (fun () -> Card.ButtonColor |> Option.iter (fun c -> b.BackColor <- c)) }
+        register { refresh = ignore; retext = (fun () -> b.BackColor <- Card.ButtonColor) }
 
     // The controls on the right of a card, side by side
     let side (controls: Control list) =
@@ -2053,6 +2052,8 @@ type SettingsDialog(conv: string -> string) =
                 | Some note -> Some note
                 | None -> Some(NoteKind.Plain, conv "Changes are applied and saved at once"))
         register hintBinding
+        // At each retext, as the colors of the cards on it: high contrast may have been turned on or off
+        register { refresh = ignore; retext = (fun () -> content.BackColor <- pageColor ()) }
         register { refresh = ignore; retext = (fun () -> closeButton.Text <- conv "Close") }
         closeButton.Click.Add(fun _ -> form.Close())
         // Esc closes it. Not Enter (AcceptButton): it ends the input of a number.
