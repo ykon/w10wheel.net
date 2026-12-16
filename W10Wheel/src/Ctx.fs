@@ -2425,7 +2425,7 @@ let private createSettingsDialog () =
     let dialog = SettingsForm.SettingsDialog(convLang)
     dialog.Changed <- (fun () ->
         storeProperties()
-        // The settings depending on it (e.g. Dragged Lock is for a drag trigger only, the keyboard
+        // The settings depending on it (e.g. Dragged Lock is shown for a drag trigger only, the keyboard
         // hook is off again if it could not be installed)
         dialog.RefreshValues())
 
@@ -2433,9 +2433,12 @@ let private createSettingsDialog () =
     // of the setting in the properties file (id) is shown after it
     let addBool (page: SettingsForm.SettingsPage) engText id tip =
         page.AddCheck(engText, (fun () -> getBooleanOfName id), setBooleanOfName id, tip = tip, key = id)
-    // enabled: whether the setting is used (see Windows.initScroll), else grayed
-    let addBoolIf (page: SettingsForm.SettingsPage) engText id enabled tip =
-        page.AddCheck(engText, (fun () -> getBooleanOfName id), setBooleanOfName id, enabled = enabled,
+    // A setting without a use (see Windows.initScroll): not shown if it depends on a setting of its
+    // page (shownIf), which shows it when it is turned on or chosen; grayed if it depends on something
+    // else (enabled: a setting of another page, not administrator), which a text of the page tells.
+    // The options of a switch grayed (e.g. the accel table with Real Wheel Mode) are not shown either.
+    let addBoolIf (page: SettingsForm.SettingsPage) engText id shownIf tip =
+        page.AddCheck(engText, (fun () -> getBooleanOfName id), setBooleanOfName id, shownIf = shownIf,
                       tip = tip, key = id)
     // The labels of the numbers (their names in the properties file are in the tooltips)
     let numberLabel id =
@@ -2452,13 +2455,14 @@ let private createSettingsDialog () =
         | DataID.notchSoundVolume -> "Notch sound volume"
         | DataID.dragThreshold -> "Drag threshold"
         | _ -> id
+    let always () = true
     // The ranges of loadProperties
-    let addNumberIf (page: SettingsForm.SettingsPage) id low up enabled tip =
+    let addNumberIf (page: SettingsForm.SettingsPage) id low up shownIf enabled tip =
         page.AddNumber(numberLabel id, low, up, (fun () -> getNumberOfName id), setNumberOfName id,
-                       enabled = enabled, tip = tip, key = id)
-    let addTime (page: SettingsForm.SettingsPage) id low up enabled tip =
+                       enabled = enabled, shownIf = shownIf, tip = tip, key = id)
+    let addTime (page: SettingsForm.SettingsPage) id low up shownIf tip =
         page.AddNumber(numberLabel id, low, up, (fun () -> getNumberOfName id), setNumberOfName id,
-                       enabled = enabled, unit = "ms", tip = tip, key = id)
+                       shownIf = shownIf, unit = "ms", tip = tip, key = id)
 
     dialog.AddPropertiesLabel "Properties"
     dialog.AddPropertiesComboBox(
@@ -2526,17 +2530,17 @@ let private createSettingsDialog () =
                              "Mouse trigger", triggerItems, (fun id -> Mouse.getTriggerOfStr id = getShownMouseTrigger()), setTrigger,
                              tip = "The mouse buttons that start scroll mode\nOff: no mouse trigger (the keyboard trigger only)", key = "firstTrigger")
     trigger.AddCheck("Send MiddleClick", (fun () -> getBooleanOfName DataID.sendMiddleClick),
-                     setBooleanOfName DataID.sendMiddleClick, enabled = isSingleTrigger, indent = true,
+                     setBooleanOfName DataID.sendMiddleClick, shownIf = isSingleTrigger, indent = true,
                      tip = "The trigger pressed with Shift, Ctrl or Alt sends a middle click (Middle, X1, X2 only)", key = "sendMiddleClick")
     trigger.AddCheck("Dragged Lock", (fun () -> getBooleanOfName DataID.draggedLock),
-                     setBooleanOfName DataID.draggedLock, enabled = isDragTrigger, indent = true,
+                     setBooleanOfName DataID.draggedLock, shownIf = isDragTrigger, indent = true,
                      tip = "After a drag with a Drag trigger, scroll mode stays locked", key = "draggedLock")
     // The drag triggers only (EventHandler.passModifierKeys)
     let modifierCheck text id = text, (fun () -> getBooleanOfName id), setBooleanOfName id
     trigger.AddChecks("Not with",
                       [ modifierCheck "Shift" DataID.ignoreDragWithShift; modifierCheck "Ctrl" DataID.ignoreDragWithCtrl
                         modifierCheck "Alt" DataID.ignoreDragWithAlt; modifierCheck "Win" DataID.ignoreDragWithWin ],
-                      enabled = isDragTrigger, indent = true,
+                      shownIf = isDragTrigger, indent = true,
                       tip = "A Drag trigger pressed with a key checked is not a trigger: the button works as it is (e.g. Alt + right drag of another tool)",
                       key = "ignoreDragWithShift, ignoreDragWithCtrl, ignoreDragWithAlt, ignoreDragWithWin")
     trigger.AddCheckComboBox("Keyboard", isKeyboardTrigger, (fun b ->
@@ -2557,7 +2561,7 @@ let private createSettingsDialog () =
         (fun () -> isSingleTrigger() || isDoubleTrigger() || isKeyboardTrigger())
         "A trigger released within this time locks scroll mode"
     // The drag triggers only (EventHandler.dragStart)
-    addNumberIf trigger DataID.dragThreshold 0 500 isDragTrigger
+    addNumberIf trigger DataID.dragThreshold 0 500 isDragTrigger always
         "A move of a Drag trigger up to this is not a drag: it does not scroll, and its release sends a click"
     // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap
     trigger.AddStatus((fun () ->
@@ -2574,10 +2578,9 @@ let private createSettingsDialog () =
     addBool scroll "Swap Scroll (V.H)" DataID.swapScroll "Swaps the vertical and the horizontal scroll"
     scroll.AddGap()
     // The thresholds of the standard scroll: not with VH Adjuster (Windows.initStdMode)
-    addNumberIf scroll DataID.verticalThreshold 0 500 (fun () -> not (isVhAdjusterMode()))
+    addNumberIf scroll DataID.verticalThreshold 0 500 always (fun () -> not (isVhAdjusterMode()))
         "A vertical move up to this does not scroll"
-    addNumberIf scroll DataID.horizontalThreshold 0 500
-        (fun () -> isHorizontalScroll() && not (isVhAdjusterMode()))
+    addNumberIf scroll DataID.horizontalThreshold 0 500 isHorizontalScroll (fun () -> not (isVhAdjusterMode()))
         "A horizontal move up to this does not scroll\nToo small, the vertical scroll becomes hard to use"
     scroll.AddNote "The thresholds are not used while VH Adjuster is enabled"
 
@@ -2585,8 +2588,11 @@ let private createSettingsDialog () =
     let accel = dialog.AddPage "Accel Table"
     let accelUsed () = not (isRealWheelMode())
     let customUsed () = not Accel.CustomDisabled && Accel.CustomTable
-    addBoolIf accel "Enabled" DataID.accelTable accelUsed
-        "Accelerates the scroll by the speed of the move, with the multipliers of the table"
+    let accelOn () = accelUsed() && Accel.Table
+    accel.AddCheck("Enabled", (fun () -> getBooleanOfName DataID.accelTable), setBooleanOfName DataID.accelTable,
+                   enabled = accelUsed,
+                   tip = "Accelerates the scroll by the speed of the move, with the multipliers of the table",
+                   key = DataID.accelTable)
     // The custom table is one of the choices of the table: chosen, it is used instead of the
     // multipliers (getAccelMultiplier), which are kept (customAccelTable and accelMultiplier stay
     // two settings, as in the files). Only a valid one can be chosen: if it is not (e.g. edited in
@@ -2600,7 +2606,7 @@ let private createSettingsDialog () =
             setAccelMultiplier id
             setBooleanOfName DataID.customAccelTable false
     accel.AddRadioButtons(accelItems @ [CustomTableItem, "Custom Table"], isCurrentTable, setTable,
-                          enabled = (fun () -> accelUsed() && Accel.Table),
+                          shownIf = accelOn,
                           tip = "The multipliers of the table", key = "accelMultiplier",
                           itemEnabled = (fun id -> id <> CustomTableItem || not Accel.CustomDisabled),
                           itemTip = (fun id ->
@@ -2619,7 +2625,7 @@ let private createSettingsDialog () =
             Some(DialogParts.NoteKind.Plain,
                  String.Format(convLang "Loaded: {0} steps (thresholds {1} ... {2}, multipliers {3} ... {4})",
                                t.Length, t.[0], t.[t.Length - 1], num m.[0], num m.[m.Length - 1]))), indent = true)
-    accel.AddButton("Edit...", (fun () -> editCustomTable dialog), enabled = (fun () -> accelUsed() && Accel.Table),
+    accel.AddButton("Edit...", (fun () -> editCustomTable dialog), shownIf = accelOn,
                     tip = "Makes the custom table: the multiplier of each threshold of the move", indent = true,
                     key = "customAccelThreshold, customAccelMultiplier")
     accel.AddNote "Not used while Real Wheel Mode is enabled"
@@ -2628,13 +2634,13 @@ let private createSettingsDialog () =
     addBool realWheel "Enabled" DataID.realWheelMode
         "Scrolls as a real wheel does, a notch at a time\nThe accel table is not used"
     realWheel.AddGap()
-    addNumberIf realWheel DataID.wheelDelta 10 500 isRealWheelMode
+    addNumberIf realWheel DataID.wheelDelta 10 500 isRealWheelMode always
         "The wheel value of a notch (a usual mouse sends 120)"
-    addNumberIf realWheel DataID.vWheelMove 10 500 isRealWheelMode
+    addNumberIf realWheel DataID.vWheelMove 10 500 isRealWheelMode always
         "The vertical move made into a notch"
     // With Horizontal Scroll only (Windows.sendRealHWheel)
-    addNumberIf realWheel DataID.hWheelMove 10 500 (fun () -> isRealWheelMode() && isHorizontalScroll())
-        "The horizontal move made into a notch"
+    addNumberIf realWheel DataID.hWheelMove 10 500 isRealWheelMode isHorizontalScroll
+        "The horizontal move made into a notch\nUsed when Horizontal Scroll is enabled"
     realWheel.AddGap()
     addBoolIf realWheel "Quick first response" DataID.quickFirst isRealWheelMode
         "Sends the first notch whatever the move (else after half of the move)"
@@ -2652,33 +2658,33 @@ let private createSettingsDialog () =
                                (fun id ->
                                    setNotchSoundType id
                                    NotchSound.preview ()),
-                               enabled = isRealWheelMode,
+                               shownIf = isRealWheelMode,
                                tip = "Plays a click for each notch of the vertical wheel", key = "notchSound, notchSoundType")
     realWheel.AddNumber(numberLabel DataID.notchSoundVolume, 1, 100, (fun () -> getNumberOfName DataID.notchSoundVolume),
                         (fun n ->
                             setNumberOfName DataID.notchSoundVolume n
                             NotchSound.preview ()),
-                        enabled = (fun () -> isRealWheelMode() && NotchSound.isEnabled()),
+                        shownIf = (fun () -> isRealWheelMode() && NotchSound.isEnabled()),
                         tip = "The volume of the notch sound (the volume mixer of Windows also sets it)",
                         key = DataID.notchSoundVolume)
 
     // Used with Horizontal Scroll only (isVhAdjusterMode)
     let vhAdjuster = dialog.AddPage "VH Adjuster"
     vhAdjuster.AddCheck("Enabled", (fun () -> getBooleanOfName DataID.vhAdjusterMode),
-                        setBooleanOfName DataID.vhAdjusterMode, enabled = (fun () -> Scroll.Horizontal),
+                        setBooleanOfName DataID.vhAdjusterMode, enabled = isHorizontalScroll,
                         tip = "Scrolls in one direction at a time, vertical or horizontal", key = "vhAdjusterMode")
     vhAdjuster.AddRadioButtons([DataID.Fixed, "Fixed"; DataID.Switching, "Switching"],
                                (fun id -> getVhAdjusterMethodOfName id = getVhAdjusterMethod()), setVhAdjusterMethod,
-                               enabled = isVhAdjusterMode,
+                               shownIf = isVhAdjusterMode,
                                tip = "Fixed: the direction of the larger first move\nSwitching: also switched by a move above the switching threshold", key = "vhAdjusterMethod")
     vhAdjuster.AddGap()
     addBoolIf vhAdjuster "Prefer vertical first" DataID.firstPreferVertical isVhAdjusterMode
         "The first direction prefers vertical"
-    addNumberIf vhAdjuster DataID.firstMinThreshold 1 10 isVhAdjusterMode
+    addNumberIf vhAdjuster DataID.firstMinThreshold 1 10 isVhAdjusterMode always
         "The first direction is decided by a move above this (smaller moves are ignored)"
     // For Switching only (Windows.switchVHD)
     addNumberIf vhAdjuster DataID.switchingThreshold 10 500
-        (fun () -> isVhAdjusterMode() && isVhAdjusterSwitching())
+        (fun () -> isVhAdjusterMode() && isVhAdjusterSwitching()) always
         "A move above this switches the direction (Switching)"
     vhAdjuster.AddNote "Used when Horizontal Scroll is enabled"
 

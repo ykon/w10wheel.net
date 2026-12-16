@@ -192,7 +192,7 @@ let ``a page chosen before the dialog is shown is the one shown`` () =
         finally
             form.Dispose())
 
-// A setting that cannot be changed (e.g. Dragged Lock for a drag trigger only): its switch disabled,
+// A setting that cannot be changed (e.g. the accel table with Real Wheel Mode): its switch disabled,
 // its texts not (a disabled label is drawn darker than its background: unreadable in the dark mode)
 // but grayed
 [<Fact>]
@@ -447,6 +447,94 @@ let ``the setting found is at the top of its page`` () =
             Assert.Equal(0, cards.[i].Top)
         box.Text <- ""
         Assert.Equal<int[]>(tops, cards |> Array.map (fun c -> c.Top)))
+
+// The settings without a use (shownIf: e.g. Dragged Lock for a drag trigger only): a page with a mode
+// (a setting turned on elsewhere in it), what depends on it between and after the settings always
+// shown, each group apart (AddGap)
+let private modePage (mode: unit -> bool) (sound: unit -> bool) (d: SettingsForm.SettingsDialog) =
+    let page = d.AddPage "Page"
+    page.AddCheck("Mode", mode, ignore, key = "mode")
+    page.AddGap ()
+    page.AddNumber("Move", 10, 500, (fun () -> 120), ignore, shownIf = mode, enabled = (fun () -> false), key = "move")
+    page.AddStatus(fun () -> Some(DialogParts.NoteKind.Plain, "State of the move"))
+    page.AddGap ()
+    page.AddCheckComboBox("Sound", sound, ignore, "Kind", [ "a", "Ratchet"; "b", "Click" ], (fun id -> id = "a"), ignore,
+                          shownIf = mode, key = "sound")
+    page.AddGap ()
+    page.AddCheck("Last", (fun () -> true), ignore, key = "last")
+
+let private modeTexts = [ "Mode"; "Move"; "State of the move"; "Sound"; "Kind"; "Last" ]
+let private shownOf (form: Form) = modeTexts |> List.filter (isShown form)
+
+[<Fact>]
+let ``a setting without a use is not shown until it has one`` () =
+    let mutable mode = false
+    let mutable sound = false
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        modePage (fun () -> mode) (fun () -> sound) d
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let cards = all form |> Seq.filter (fun c -> c :? SettingsForm.Card) |> Array.ofSeq
+            let size = form.Size
+            let refresh () =
+                d.RefreshValues()
+                pump ()
+            let space (a: int) (b: int) = cards.[b].Top - cards.[a].Bottom
+            Assert.Equal<string list>([ "Mode"; "Last" ], shownOf form)
+            // The spaces of the groups not shown are not added up
+            let apart = space 0 3
+            mode <- true
+            refresh ()
+            // The choice of the sound only while its switch is on
+            Assert.Equal<string list>([ "Mode"; "Move"; "State of the move"; "Sound"; "Last" ], shownOf form)
+            Assert.Equal(apart, space 0 1)
+            Assert.Equal(apart, space 2 3)
+            let low = cards.[2].Height
+            sound <- true
+            refresh ()
+            Assert.Equal<string list>(modeTexts, shownOf form)
+            Assert.True(cards.[2].Height > low)
+            // Shown, but disabled for another reason
+            let number = all form |> Seq.pick (function :? NumericUpDown as n -> Some n | _ -> None)
+            Assert.False(number.Enabled)
+            let box = all form |> Seq.pick (function :? ComboBox as c when c.Items.Contains "Ratchet" -> Some c | _ -> None)
+            Assert.True(box.Enabled)
+            mode <- false
+            refresh ()
+            Assert.Equal<string list>([ "Mode"; "Last" ], shownOf form)
+            Assert.Equal(apart, space 0 3)
+            // The dialog is as high as with all of them from the first, opened again too
+            Assert.Equal(size, form.Size)
+            form.Close()
+            mode <- true
+            d.Show()
+            pump ()
+            Assert.Equal<string list>(modeTexts, shownOf form)
+            Assert.Equal(size, form.Size)
+        finally
+            form.Dispose())
+
+// Looked for, it is there: disabled, not missing. With the name of its page, as without a search.
+[<Fact>]
+let ``the search shows also a setting without a use, disabled`` () =
+    withDialog (modePage (fun () -> false) (fun () -> false)) (fun form ->
+        let box = searchBoxOf form
+        let search (text: string) =
+            box.Text <- text
+            pump ()
+        search "move"
+        Assert.Equal<string list>([ "Move"; "State of the move" ], shownOf form)
+        search "ratchet"
+        Assert.Equal<string list>([ "Sound"; "Kind" ], shownOf form)
+        for c in all form |> Seq.filter (fun c -> c.Visible && (c :? ComboBox || c :? CheckBox)) do Assert.False(c.Enabled)
+        search "page"
+        Assert.Equal<string list>([ "Mode"; "Last" ], shownOf form)
+        search ""
+        Assert.Equal<string list>([ "Mode"; "Last" ], shownOf form))
 
 // A key given to c as the message loop does: to the dialog first (Esc: its Close button), then to c
 // if it is not taken. Without its modifiers (the keyboard is the user's).
