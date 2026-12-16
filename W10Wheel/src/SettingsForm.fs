@@ -1859,7 +1859,8 @@ type SettingsDialog(conv: string -> string) =
             let pt = if obj.ReferenceEquals(source, page) then e.Location
                      else page.PointToClient(source.PointToScreen(e.Location))
             let rec under (c: Control) (pt: Point) =
-                match c.GetChildAtPoint(pt) with
+                // Not a card hidden (by the search, or without a use): it stays where it was
+                match c.GetChildAtPoint(pt, GetChildAtPointSkip.Invisible) with
                 | null -> c
                 | child -> under child (Point(pt.X - child.Left, pt.Y - child.Top))
             let c = under page pt

@@ -208,6 +208,18 @@ let ``a card not active has its switch disabled, its texts readable`` () =
         Assert.True((label "Explanation").Enabled)
         Assert.Equal(SettingsForm.Card.DimColor, (label "Explanation").ForeColor))
 
+// The mouse events of a control raised, not made by the mouse (it is the user's)
+let private raiseMouse (name: string) (c: Control) (e: EventArgs) =
+    typeof<Control>.GetMethod(name, Reflection.BindingFlags.Instance ||| Reflection.BindingFlags.NonPublic)
+        .Invoke(c, [| box e |]) |> ignore
+
+// The mouse on the middle of target (disabled), as its container source is told of it
+let private moveOn (source: Control) (target: Control) =
+    let pt = source.PointToClient(target.PointToScreen(Point(target.Width / 2, target.Height / 2)))
+    raiseMouse "OnMouseMove" source (MouseEventArgs(MouseButtons.None, 0, pt.X, pt.Y, 0))
+
+let private leave (source: Control) = raiseMouse "OnMouseLeave" source EventArgs.Empty
+
 // The mouse over a disabled control: its container, which gets the mouse messages, has no tooltip of
 // its own meanwhile (else it was shown and hidden again and again after a click: the ToolTip finds the
 // disabled control under the mouse, not the container). The tip of the control is shown by the page.
@@ -226,14 +238,6 @@ let ``a container has no tooltip while the mouse is on a disabled control in it`
         let form = d.Form
         try
             pump ()
-            let raiseMouse (name: string) (c: Control) (e: EventArgs) =
-                typeof<Control>.GetMethod(name, Reflection.BindingFlags.Instance ||| Reflection.BindingFlags.NonPublic)
-                    .Invoke(c, [| box e |]) |> ignore
-            // The middle of target, as its container source is told of it
-            let moveOn (source: Control) (target: Control) =
-                let pt = source.PointToClient(target.PointToScreen(Point(target.Width / 2, target.Height / 2)))
-                raiseMouse "OnMouseMove" source (MouseEventArgs(MouseButtons.None, 0, pt.X, pt.Y, 0))
-            let leave (source: Control) = raiseMouse "OnMouseLeave" source EventArgs.Empty
             let switch = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Name" -> Some(c :> Control) | _ -> None)
             let card = switch.Parent
             Assert.Equal("name", d.TipOf card)
@@ -265,6 +269,44 @@ let ``a container has no tooltip while the mouse is on a disabled control in it`
             d.RefreshValues()
             moveOn panel custom
             Assert.Equal("table", d.TipOf panel)
+        finally
+            form.Dispose())
+
+// A card not shown stays where it was, under the one that took its place: not found under the mouse,
+// the search having hidden it or the settings (shownIf)
+[<Fact>]
+let ``a card not shown is not taken for the one under the mouse`` () =
+    let mutable shown = true
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        let page = d.AddPage "Page"
+        // Without a tooltip: taken for the one under the mouse, none would be found
+        page.AddNumber("First", 10, 500, (fun () -> 120), ignore, shownIf = (fun () -> shown))
+        page.AddNumber("Second", 10, 500, (fun () -> 120), ignore, enabled = (fun () -> false), key = "second")
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let second = all form |> Seq.pick (function :? NumericUpDown as n when not n.Enabled -> Some(n :> Control) | _ -> None)
+            let source = second.Parent
+            let card = source.Parent
+            let top = card.Top
+            let check () =
+                pump ()
+                Assert.True(card.Top < top, sprintf "Top %d, before %d" card.Top top)
+                Assert.Equal("second", d.TipOf source)
+                moveOn source second
+                Assert.Equal("", d.TipOf source)
+                leave source
+                Assert.Equal("second", d.TipOf source)
+            let box = all form |> Seq.pick (function :? SearchBox.SearchBox as t -> Some t | _ -> None)
+            box.Text <- "second"
+            check ()
+            box.Text <- ""
+            shown <- false
+            d.RefreshValues()
+            check ()
         finally
             form.Dispose())
 
