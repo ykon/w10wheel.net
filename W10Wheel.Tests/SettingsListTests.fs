@@ -90,6 +90,13 @@ let private hasIcons (list: ListView) = not (isNull list.SmallImageList) && list
 [<DllImport("user32.dll")>]
 extern int private GetScrollPos(nativeint hWnd, int nBar)
 
+[<DllImport("user32.dll")>]
+extern int private GetWindowLong(nativeint hWnd, int nIndex)
+
+// Whether the list shows its scroll bars (GWL_STYLE: WS_HSCROLL, WS_VSCROLL)
+let private hasHScroll (list: ListView) = GetWindowLong(list.Handle, -16) &&& 0x00100000 <> 0
+let private hasVScroll (list: ListView) = GetWindowLong(list.Handle, -16) &&& 0x00200000 <> 0
+
 // The horizontal scroll of the list (SB_HORZ), in pixels
 let private scrollX (list: ListView) = GetScrollPos(list.Handle, 0)
 
@@ -166,6 +173,37 @@ let ``a long item scrolls the list horizontally from the start`` () =
     withList [| "a.exe"; longPath "b.exe" |] describe (fun list _ ->
         pump ()
         Assert.True(list.Columns.[0].Width > list.ClientSize.Width, sprintf "%d <= %d" list.Columns.[0].Width list.ClientSize.Width))
+
+// E.g. the list of the pages wider in another language: the lists narrower, with a column wider than
+// them and a scroll bar for nothing. Also with as many items as the list can show: the horizontal
+// scroll bar, shown for a moment, must not leave the vertical one.
+[<Fact>]
+let ``the column follows the width of the list`` () =
+    for full in [ false; true ] do
+        withList [| "a.exe" |] describe (fun list _ ->
+            pump ()
+            if full then
+                let row = list.GetItemRect(0).Height
+                list.Height <- row * 6 + (list.Height - list.ClientSize.Height) + list.GetItemRect(0).Top + 1
+                for i in 2 .. 6 do list.Items.Add(sprintf "%d.exe" i) |> ignore
+            for width in [ 500; 480; 300; 600; 599 ] do
+                list.Width <- width
+                pump ()
+                Assert.Equal(width, list.Width)
+                Assert.Equal(list.ClientSize.Width, list.Columns.[0].Width)
+                Assert.False(hasHScroll list, sprintf "horizontal at %d" width)
+                Assert.False(hasVScroll list, sprintf "vertical at %d" width))
+
+[<Fact>]
+let ``the column stays as wide as a long item when the list changes its width`` () =
+    withList [| longPath "b.exe" |] describe (fun list _ ->
+        pump ()
+        let before = list.Columns.[0].Width
+        for width in [ 500; 300 ] do
+            list.Width <- width
+            pump ()
+            Assert.Equal(before, list.Columns.[0].Width)
+            Assert.True(hasHScroll list))
 
 [<Fact>]
 let ``the end of an item longer than the list shows is shown`` () =

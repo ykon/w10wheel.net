@@ -1437,8 +1437,13 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 addFit wrap
                 row)
 
-        // The icon made again when the font changes (another DPI). The column as wide as the longest
-        // text (scrolled), at least as the list: the selection is drawn across the list. Again at
+        // The column as wide as the longest text (scrolled), at least as the list: the selection is
+        // drawn across the list
+        let fitColumn () =
+            if lv.IsHandleCreated then
+                lv.AutoResizeColumn(0, ColumnHeaderAutoResizeStyle.ColumnContent)
+            column.Width <- max (if lv.IsHandleCreated then column.Width else 0) lv.ClientSize.Width
+        // The icon made again when the font changes (another DPI), and the column fitted. Again at
         // retext (the dialog shown, on its display), and when the vertical scroll bar may have been
         // shown or hidden (the items changed: after EndUpdate).
         let fitList () =
@@ -1452,10 +1457,17 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             let icons = if described |> Array.forall snd then noIcons else images
             if not (obj.ReferenceEquals(lv.SmallImageList, icons)) then lv.SmallImageList <- icons
             missing |> Option.iter (fun row -> row.Visible <- obj.ReferenceEquals(icons, images))
-            if lv.IsHandleCreated then
-                lv.AutoResizeColumn(0, ColumnHeaderAutoResizeStyle.ColumnContent)
-            column.Width <- max (if lv.IsHandleCreated then column.Width else 0) lv.ClientSize.Width
+            fitColumn ()
         lv.FontChanged.Add(fun _ -> fitList ())
+        // The dialog sized, or the list of the pages wider in another language (the lists laid out
+        // after retext): the column left wider than the list showed a scroll bar for nothing. Once the
+        // list view has its new size: fitted while it is sized, the scroll bar stayed. Only for a new
+        // width: the column fitted may hide the horizontal scroll bar (another height).
+        let mutable fittedWidth = -1
+        lv.ClientSizeChanged.Add(fun _ ->
+            if lv.IsHandleCreated && lv.ClientSize.Width <> fittedWidth then
+                fittedWidth <- lv.ClientSize.Width
+                lv.BeginInvoke(Action(fun () -> if not lv.IsDisposed then fitColumn ())) |> ignore)
         // Once the list view has its column and its items (added after HandleCreated is raised)
         lv.HandleCreated.Add(fun _ ->
             lv.BeginInvoke(Action(fun () -> if not lv.IsDisposed then fitList ())) |> ignore)
