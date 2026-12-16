@@ -44,7 +44,10 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
     let enabledCheck = new CheckBox(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 4, 3, 8))
 
-    let card = new TableLayoutPanel(BackColor = SystemColors.Window, Padding = Padding(16, 12, 16, 12),
+    // In the dark mode in the color of the cards of the settings dialog: the window color is lighter.
+    // Else in the window color: that of its cards is about the color of this dialog in the light mode.
+    let cardColor = if SettingsForm.darkCards () then SettingsForm.Card.Color else SystemColors.Window
+    let card = new TableLayoutPanel(BackColor = cardColor, Padding = Padding(16, 12, 16, 12),
                                     AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                     ColumnCount = 2, RowCount = Remap.BUTTON_COUNT,
                                     Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))

@@ -58,7 +58,7 @@ let private windowTint (c: Color) (amount: float) = tintOn SystemColors.Window c
 // The color behind the cards of the pages. In the dark mode, that of the dialog, as the settings of
 // Windows 11: the window color of Windows Forms is lighter than it there, and the cards on it lighter
 // still (their gray texts hard to read).
-let private darkCards () = Application.IsDarkModeEnabled && not SystemInformation.HighContrast
+let internal darkCards () = Application.IsDarkModeEnabled && not SystemInformation.HighContrast
 let private pageColor () = if darkCards () then SystemColors.Control else SystemColors.Window
 
 // The highlight color of the theme mixed with the window color, as the selected item in the list of
