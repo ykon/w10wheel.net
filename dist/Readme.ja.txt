@@ -482,6 +482,7 @@ URL:
                 この値以下の移動ではスクロールせず、離すとクリックを送ります。
                 トラックポイントなどのわずかなドリフトでクリックが送られない場合に設定します。
                 0 の場合は少しでも動かすとドラッグになります。
+                LeftDragTrigger では 3 以上を推奨します。(0 ではわずかに動いただけで左クリックが効かなくなります)
         ignoreDragWithShift: bool (default: false) # *DragTrigger
         ignoreDragWithCtrl: bool (default: false) # *DragTrigger
         ignoreDragWithAlt: bool (default: false) # *DragTrigger
