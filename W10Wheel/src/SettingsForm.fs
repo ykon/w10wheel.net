@@ -1462,11 +1462,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         // The dialog sized, or the list of the pages wider in another language (the lists laid out
         // after retext): the column left wider than the list showed a scroll bar for nothing. Once the
         // list view has its new size: fitted while it is sized, the scroll bar stayed. Only for a new
-        // width: the column fitted may hide the horizontal scroll bar (another height).
+        // width of the list, not of the inside of it: the column fitted shows or hides the scroll bars,
+        // which change that one (raising SizeChanged too), and it was fitted again without end.
         let mutable fittedWidth = -1
-        lv.ClientSizeChanged.Add(fun _ ->
-            if lv.IsHandleCreated && lv.ClientSize.Width <> fittedWidth then
-                fittedWidth <- lv.ClientSize.Width
+        lv.SizeChanged.Add(fun _ ->
+            if lv.IsHandleCreated && lv.Width <> fittedWidth then
+                fittedWidth <- lv.Width
                 lv.BeginInvoke(Action(fun () -> if not lv.IsDisposed then fitColumn ())) |> ignore)
         // Once the list view has its column and its items (added after HandleCreated is raised)
         lv.HandleCreated.Add(fun _ ->
