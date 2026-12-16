@@ -133,21 +133,14 @@ let internal breakLines (measure: string -> int) (width: int) (paragraph: string
     lines.Add(line.TrimEnd())
     List.ofSeq lines
 
-// The text of each label wrapped by wrapBalanced, and the lines it was given: the text taken again
-// from the label when it has been set since (e.g. another language)
-let private wrappedTexts = Runtime.CompilerServices.ConditionalWeakTable<Control, string * string>()
+// What wrapBalanced did to a label: its text, the lines it was given and what they depend on (width,
+// font, and maximumSize as set, which is scaled with the DPI). The text is taken again from the
+// label when it has been set since (e.g. another language).
+type private Wrapped = { text: string; lines: string; width: int; font: Font; maximumSize: Size }
+let private wrappedTexts = Runtime.CompilerServices.ConditionalWeakTable<Control, Wrapped>()
 
-// A text (an auto sized label) wrapped at most as wide as width, between its phrases (breakLines:
-// its lines set as its text), in as many lines as at width but as narrow as they allow: its lines
-// about as long, not a short last line (e.g. "Account Control" alone under a long line), not as wide
-// as half of width at least. Measured with the font of the label, then by the label (its padding,
-// its measure): narrower if it is wider than width.
-let internal wrapBalanced (l: Control) (width: int) =
-    let width = max 1 width
-    let text =
-        match wrappedTexts.TryGetValue(l) with
-        | true, (original, lines) when l.Text = lines -> original
-        | _ -> l.Text
+// text wrapped in the label l (wrapBalanced)
+let private wrapText (l: Control) (width: int) (text: string) =
     let paragraphs = text.Replace("\r\n", "\n").Split('\n')
     let flags = TextFormatFlags.NoPadding ||| TextFormatFlags.NoPrefix ||| TextFormatFlags.SingleLine
     let lines =
@@ -185,10 +178,24 @@ let internal wrapBalanced (l: Control) (width: int) =
             if over > 0 then at (max 1 (available - over)) else lines)
     let joined = String.Join("\n", lines)
     l.Text <- joined
-    wrappedTexts.AddOrUpdate(l, (text, joined))
     // Not wrapped again by the label (its lines fit); a text set later (e.g. another language) is
     // wrapped by it at width until it is wrapped here
     l.MaximumSize <- Size(max width (l.GetPreferredSize(Size.Empty).Width), 0)
+    wrappedTexts.AddOrUpdate(l, { text = text; lines = joined; width = width; font = l.Font; maximumSize = l.MaximumSize })
+
+// A text (an auto sized label) wrapped at most as wide as width, between its phrases (breakLines:
+// its lines set as its text), in as many lines as at width but as narrow as they allow: its lines
+// about as long, not a short last line (e.g. "Account Control" alone under a long line), not as wide
+// as half of width at least. Measured with the font of the label, then by the label (its padding,
+// its measure): narrower if it is wider than width. Nothing to do if it is wrapped so already (the
+// page shown is wrapped again at each change of a setting, most of its texts the same: slow).
+let internal wrapBalanced (l: Control) (width: int) =
+    let width = max 1 width
+    match wrappedTexts.TryGetValue(l) with
+    | true, w when l.Text = w.lines ->
+        if w.width <> width || not (w.font.Equals(l.Font)) || w.maximumSize <> l.MaximumSize then
+            wrapText l width w.text
+    | _ -> wrapText l width l.Text
 
 // A text asked in a small dialog centered on owner (e.g. the name of new properties), in the
 // language of W10Wheel (the input box of Visual Basic used the language of Windows and could not
@@ -1724,29 +1731,18 @@ type SettingsDialog(conv: string -> string) =
     // or deleted), not at every change of a setting
     let mutable readLists = false
     let mutable changed: unit -> unit = (fun () -> ())
+    // A change by the user is not stored yet (storeChanged)
+    let mutable unstored = false
+    // A change of the language waits for its texts to be set (RetextLater)
+    let mutable retextWaiting = false
     // Why the changes are not stored (e.g. the properties file could not be written), shown at
     // the bottom instead of the hint that they are (Status)
     let mutable status: unit -> (NoteKind * string) option = (fun () -> None)
     // Called when the dialog is activated (OnActivated)
     let mutable activated: unit -> unit = ignore
 
-    // A change of a number calls changed 300 ms after the last one (changedLater): changed stores
-    // the properties, which a button held on a number box would do many times. Called at once
-    // (flushChanged) before the dialog is closed and before the buttons and the switch of the
-    // properties act on them.
+    // A number has been changed, to be stored a little later (changedLater)
     let changedTimer = new System.Windows.Forms.Timer(Interval = 300)
-    do changedTimer.Tick.Add(fun _ ->
-        changedTimer.Stop()
-        changed ())
-
-    let changedLater () =
-        changedTimer.Stop()
-        changedTimer.Start()
-
-    let flushChanged () =
-        if changedTimer.Enabled then
-            changedTimer.Stop()
-            changed ()
 
     // A change waiting to be stored, dropped by the button being clicked (dropPending): it waits
     // again if RestorePending is called (e.g. Reload could not read the file)
@@ -2081,12 +2077,14 @@ type SettingsDialog(conv: string -> string) =
         // since they were wrapped, unless they have just been (first shown)
         wrapPages (form.Width - around.Width) false (not first) |> ignore
 
-    // The settings that have a use now shown, the others not (SearchPage.ShowUsed), after the controls
-    // have been refreshed. The page shown laid out once, the others when they are shown.
-    let showUsed () =
+    // The controls set from the settings, then those that have a use now shown, the others not
+    // (SearchPage.ShowUsed). The page shown laid out once, not at each text set (the notes, also those
+    // of the other pages: slow), the others when they are shown.
+    let refreshControls () =
         content.SuspendLayout()
         for page in pages do page.SuspendLayout()
         try
+            for b in bindings do b.refresh()
             for page in searchPages do page.ShowUsed()
         finally
             pages |> Seq.iteri (fun i page -> page.ResumeLayout(navButtons.[i].Checked))
@@ -2095,14 +2093,14 @@ type SettingsDialog(conv: string -> string) =
     // The pages fitted again after all the controls have been refreshed: a text that follows the
     // settings may have become wider or narrower (e.g. the state of the custom table after Reload).
     // The list of the properties fits them when it is read again, but before the controls after it
-    // have been refreshed.
+    // have been refreshed. Not while a change of the language waits (RetextLater): all is refreshed
+    // with its texts, not twice (but if the lists are to be read again).
     let refresh () =
-        keepingOnScreen form (fun () ->
-            withRefreshing (fun () ->
-                for b in bindings do b.refresh()
-                showUsed ())
-            for f in endTips do f false
-            if form.IsHandleCreated then fitPages())
+        if readLists || not retextWaiting then
+            keepingOnScreen form (fun () ->
+                withRefreshing refreshControls
+                for f in endTips do f false
+                if form.IsHandleCreated then fitPages())
 
     // The containers under c (c too), from the outermost: their layouts suspended while the texts
     // are set (each text laid out its row, its page and the containers up to the dialog again, all
@@ -2131,8 +2129,7 @@ type SettingsDialog(conv: string -> string) =
                     withRefreshing (fun () ->
                         form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Settings")
                         for b in bindings do b.retext()
-                        for b in bindings do b.refresh()
-                        showUsed ())
+                        refreshControls ())
                 finally
                     for c in Array.rev inner do c.ResumeLayout(true)
                 // The sizes of the texts: after the first show (Load), when the handles have been
@@ -2142,6 +2139,55 @@ type SettingsDialog(conv: string -> string) =
                 if form.IsHandleCreated then fitPages()
             finally
                 for c in Array.rev outer do c.ResumeLayout(true))
+
+    // A change by the user stored (changed) once the dialog shows it: the write of the file waits for
+    // the disk (some milliseconds, at times a hundred or more, e.g. while it is busy or the file is
+    // scanned), and the dialog looked slow. Refreshed again only if what is told of the store changed
+    // (status, e.g. a read-only file).
+    let storeChanged () =
+        if unstored then
+            unstored <- false
+            let before = status ()
+            changed ()
+            if status () <> before then refresh ()
+
+    let rec paint (c: Control) =
+        if c.Visible && c.IsHandleCreated then
+            c.Update()
+            for child in c.Controls do paint child
+
+    // After a change by the user: with a change of the language, stored after its texts are shown
+    // (retextNow)
+    let applyChanged () =
+        unstored <- true
+        refresh ()
+        if not retextWaiting then
+            paint form
+            storeChanged ()
+
+    let retextNow () =
+        retextWaiting <- false
+        if not form.IsDisposed then
+            retext ()
+            paint form
+            storeChanged ()
+
+    // A change of a number is shown and stored 300 ms after the last one (changedLater), not each
+    // time while a button of its box is held. What is not stored yet is stored at once (flushChanged)
+    // before the dialog is closed and before the buttons and the switch of the properties act on it.
+    do changedTimer.Tick.Add(fun _ ->
+        changedTimer.Stop()
+        applyChanged ())
+
+    let changedLater () =
+        changedTimer.Stop()
+        changedTimer.Start()
+
+    let flushChanged () =
+        if changedTimer.Enabled then
+            changedTimer.Stop()
+            applyChanged ()
+        storeChanged ()
 
     do
         form.SuspendLayout()
@@ -2260,7 +2306,8 @@ type SettingsDialog(conv: string -> string) =
 
         form.Activated.Add(fun _ -> activated ())
 
-    // Called after a setting has been changed in the dialog (not after a properties switch)
+    // Called to store after a setting has been changed in the dialog (not after a properties switch),
+    // once the dialog has been refreshed and painted
     member _.Changed with set (f: unit -> unit) = changed <- f
 
     // Why the changes are not stored (its kind and its text, converted), None if they are: shown at
@@ -2316,7 +2363,7 @@ type SettingsDialog(conv: string -> string) =
         nav.Controls.Add(item)
         if index = 0 then item.Checked <- true
 
-        SettingsPage(conv, table, register, (fun () -> refreshing), (fun () -> changed ()), changedLater,
+        SettingsPage(conv, table, register, (fun () -> refreshing), applyChanged, changedLater,
                      flushChanged, setTip, (fun () -> readLists), watchTips, fits.[index].Add,
                      searchPages.[index])
 
@@ -2444,7 +2491,9 @@ type SettingsDialog(conv: string -> string) =
     // The language has changed. Later: maybe called from the handler of a control that retext
     // changes (the language ComboBox)
     member _.RetextLater () =
-        if form.IsHandleCreated then form.BeginInvoke(Action(fun () -> if not form.IsDisposed then retext ())) |> ignore
+        if form.IsHandleCreated then
+            retextWaiting <- true
+            form.BeginInvoke(Action(retextNow)) |> ignore
 
     member _.Show () =
         // The controls are scaled from 96 DPI when the layout resumes: after all the pages have

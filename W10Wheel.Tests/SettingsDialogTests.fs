@@ -344,6 +344,105 @@ let ``an explanation is wrapped with its lines about as long`` () =
         Assert.True(Array.max widths < 500)
         Assert.True(Array.min widths * 4 >= Array.max widths * 3, sprintf "Lines %A" widths))
 
+// The page shown is wrapped again at each change of a setting: a text wrapped so already is left as
+// it is, one set since or at another width is wrapped again
+[<Fact>]
+let ``a text is wrapped again only if something has changed`` () =
+    runOnSta (fun () ->
+        use l = new Label(AutoSize = true, Text = LONG)
+        SettingsForm.wrapBalanced l 500
+        let at500 = l.Text
+        let mutable set = 0
+        l.TextChanged.Add(fun _ -> set <- set + 1)
+        SettingsForm.wrapBalanced l 500
+        Assert.Equal(0, set)
+        SettingsForm.wrapBalanced l 300
+        Assert.NotEqual<string>(at500, l.Text)
+        SettingsForm.wrapBalanced l 500
+        Assert.Equal(at500, l.Text)
+        // The same text set again (e.g. by a retext), then another
+        l.Text <- LONG
+        SettingsForm.wrapBalanced l 500
+        Assert.Equal(at500, l.Text)
+        l.Text <- "Other " + LONG
+        SettingsForm.wrapBalanced l 500
+        Assert.Equal("Other " + LONG, textOf l)
+        Assert.Contains("\n", l.Text)
+        // Another font
+        let lines = l.Text
+        use font = new Font(l.Font.FontFamily, l.Font.Size * 1.5f)
+        l.Font <- font
+        SettingsForm.wrapBalanced l 500
+        Assert.True(l.Text.Split('\n').Length > lines.Split('\n').Length))
+
+// The write of the file may take a while: a change is stored after the dialog shows it, and the dialog
+// is refreshed again only if what it tells of the store has changed
+[<Fact>]
+let ``a change is stored once the dialog shows it`` () =
+    let mutable on = false
+    let mutable refreshed = 0
+    let mutable failed = false
+    let events = ResizeArray<string>()
+    let mutable dialog: SettingsForm.SettingsDialog option = None
+    withDialog (fun d ->
+        dialog <- Some d
+        let page = d.AddPage "Page"
+        page.AddCheck("Switch", (fun () -> refreshed <- refreshed + 1; on), (fun b -> on <- b), key = "switch")
+        page.AddCheck("Option", (fun () -> false), ignore, shownIf = (fun () -> on), key = "option")
+        d.Status <- (fun () -> if failed then Some(DialogParts.NoteKind.Warning, "Not stored") else None)) (fun form ->
+        let d = dialog.Value
+        let cards () = all form |> Seq.filter (fun c -> c :? SettingsForm.Card && c.Visible) |> Seq.length
+        let note () = all form |> Seq.exists (fun c -> c.Visible && c.Text = "Not stored")
+        let mutable fails = false
+        d.Changed <- (fun () ->
+            events.Add(sprintf "stored, %d cards, %d refreshed" (cards ()) refreshed)
+            failed <- fails)
+        let switch = all form |> Seq.pick (function :? CheckBox as c when d.TipOf c = "switch" -> Some c | _ -> None)
+        refreshed <- 0
+        switch.Checked <- true
+        Assert.Equal<string seq>([ "stored, 2 cards, 1 refreshed" ], events)
+        Assert.Equal(1, refreshed)
+        // The store fails: told at once
+        fails <- true
+        switch.Checked <- false
+        Assert.Equal("stored, 1 cards, 2 refreshed", events.[1])
+        Assert.Equal(3, refreshed)
+        Assert.True(note ())
+        // Stored again: the warning ends
+        fails <- false
+        switch.Checked <- true
+        Assert.False(note ())
+        Assert.Equal(3, events.Count))
+
+// A change of the language: refreshed with its texts once (not in the language before first), then
+// stored, also if the dialog is closed before
+[<Fact>]
+let ``a change of the language is shown once, then stored, also when closed before`` () =
+    let mutable language = "en"
+    let mutable refreshed = 0
+    let stored = ResizeArray<string>()
+    let mutable dialog: SettingsForm.SettingsDialog option = None
+    withDialog (fun d ->
+        dialog <- Some d
+        let page = d.AddPage "Page"
+        page.AddCheck("Japanese", (fun () -> refreshed <- refreshed + 1; language = "ja"),
+                      (fun b ->
+                        language <- (if b then "ja" else "en")
+                        d.RetextLater()), key = "language")
+        d.Changed <- (fun () -> stored.Add(sprintf "%s, %d refreshed" language refreshed))) (fun form ->
+        let switch = all form |> Seq.pick (function :? CheckBox as c when dialog.Value.TipOf c = "language" -> Some c | _ -> None)
+        refreshed <- 0
+        switch.Checked <- true
+        Assert.Empty(stored)
+        pump ()
+        Assert.Equal<string seq>([ "ja, 1 refreshed" ], stored)
+        switch.Checked <- false
+        form.Close()
+        Assert.Equal(2, stored.Count)
+        Assert.StartsWith("en", stored.[1])
+        pump ()
+        Assert.Equal(2, stored.Count))
+
 // A Japanese text broken between its phrases, not at any character as Windows does ("キ" at the end of
 // a line, "ー割り当て" at the start of the next, "(" at the end of one): after the particles, 、 and
 // the spaces, before a parenthesis; a phrase longer than a line inside it, not before a long vowel

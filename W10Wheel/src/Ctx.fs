@@ -2423,11 +2423,9 @@ let private AboutPage = "About"
 
 let private createSettingsDialog () =
     let dialog = SettingsForm.SettingsDialog(convLang)
-    dialog.Changed <- (fun () ->
-        storeProperties()
-        // The settings depending on it (e.g. Dragged Lock is shown for a drag trigger only, the keyboard
-        // hook is off again if it could not be installed)
-        dialog.RefreshValues())
+    // After the dialog has shown the settings depending on the change (e.g. Dragged Lock is shown for a
+    // drag trigger only, the keyboard hook is off again if it could not be installed)
+    dialog.Changed <- storeProperties
 
     // tip: the explanation of the setting (from the Readme), converted as the other texts; the name
     // of the setting in the properties file (id) is shown after it
