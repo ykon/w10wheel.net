@@ -2486,7 +2486,8 @@ let private createSettingsDialog () =
     dialog.OnActivated <- (fun () -> syncAutoStartStatus dialog.RefreshValues)
 
     let general = dialog.AddPage "General"
-    general.AddComboBox("Language", [DataID.English, "English"; DataID.Japanese, "Japanese"],
+    // Each language by its own name in both (no translation in LocaleData): found by who reads it only
+    general.AddComboBox("Language", [DataID.English, "English"; DataID.Japanese, "日本語"],
                         (fun id -> id = getUILanguage()), setUILanguage,
                         tip = "The language of the menu and the dialogs", key = "uiLanguage")
     general.AddComboBox("Priority", [DataID.High, "High"; DataID.AboveNormal, "Above Normal"; DataID.Normal, "Normal"],
