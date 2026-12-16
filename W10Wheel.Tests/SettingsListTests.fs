@@ -19,7 +19,11 @@ open Xunit
 let private runOnSta (action: unit -> unit) =
     let mutable err: exn option = None
     let t = new Thread(fun () ->
-        try action ()
+        try
+            // As the app (Program.main): with the visual styles, Windows Forms fits the column of a
+            // list in two steps (its text, then a padding)
+            Application.EnableVisualStyles()
+            action ()
         with e -> err <- Some e)
     t.SetApartmentState(ApartmentState.STA)
     t.Start()
@@ -89,6 +93,13 @@ let private hasIcons (list: ListView) = not (isNull list.SmallImageList) && list
 
 [<DllImport("user32.dll")>]
 extern int private GetScrollPos(nativeint hWnd, int nBar)
+
+[<DllImport("user32.dll")>]
+extern int private GetWindowLong(nativeint hWnd, int nIndex)
+
+// Whether the list shows its scroll bars (GWL_STYLE: WS_HSCROLL, WS_VSCROLL)
+let private hasHScroll (list: ListView) = GetWindowLong(list.Handle, -16) &&& 0x00100000 <> 0
+let private hasVScroll (list: ListView) = GetWindowLong(list.Handle, -16) &&& 0x00200000 <> 0
 
 // The horizontal scroll of the list (SB_HORZ), in pixels
 let private scrollX (list: ListView) = GetScrollPos(list.Handle, 0)
@@ -166,6 +177,69 @@ let ``a long item scrolls the list horizontally from the start`` () =
     withList [| "a.exe"; longPath "b.exe" |] describe (fun list _ ->
         pump ()
         Assert.True(list.Columns.[0].Width > list.ClientSize.Width, sprintf "%d <= %d" list.Columns.[0].Width list.ClientSize.Width))
+
+// E.g. the list of the pages wider in another language: the lists narrower, with a column wider than
+// them and a scroll bar for nothing. Also with as many items as the list can show: the horizontal
+// scroll bar, shown for a moment, must not leave the vertical one.
+[<Fact>]
+let ``the column follows the width of the list`` () =
+    for full in [ false; true ] do
+        withList [| "a.exe" |] describe (fun list _ ->
+            pump ()
+            if full then
+                let row = list.GetItemRect(0).Height
+                list.Height <- row * 6 + (list.Height - list.ClientSize.Height) + list.GetItemRect(0).Top + 1
+                for i in 2 .. 6 do list.Items.Add(sprintf "%d.exe" i) |> ignore
+            for width in [ 500; 480; 300; 600; 599 ] do
+                list.Width <- width
+                pump ()
+                Assert.Equal(width, list.Width)
+                Assert.Equal(list.ClientSize.Width, list.Columns.[0].Width)
+                Assert.False(hasHScroll list, sprintf "horizontal at %d" width)
+                Assert.False(hasVScroll list, sprintf "vertical at %d" width))
+
+[<Fact>]
+let ``the column stays as wide as a long item when the list changes its width`` () =
+    withList [| longPath "b.exe" |] describe (fun list _ ->
+        pump ()
+        let before = list.Columns.[0].Width
+        for width in [ 500; 300 ] do
+            list.Width <- width
+            pump ()
+            Assert.Equal(before, list.Columns.[0].Width)
+            Assert.True(hasHScroll list))
+
+// As many items as the list can show without a vertical scroll bar, the longest about as wide as the
+// list: the column fitted shows and hides the scroll bars, and with them changes the width inside the
+// list. Fitted again for that, it went on without end (the dialog did not respond). room: the height
+// left under the items, none or that of the horizontal scroll bar (then shown without the vertical one).
+[<Fact>]
+let ``the column is not fitted over and over with the scroll bars about to show`` () =
+  for room in [ 1; SystemInformation.HorizontalScrollBarHeight + 1 ] do
+    withList [| yield String('w', 40) + ".exe"
+                for i in 2 .. 10 -> sprintf "%d.exe" i |] describe (fun list _ ->
+        pump ()
+        // Wide: measured with no scroll bar
+        list.Width <- 1000
+        pump ()
+        Assert.False(hasHScroll list || hasVScroll list)
+        let item = list.GetItemRect(0)
+        list.Height <- list.Height - list.ClientSize.Height + item.Top + 10 * item.Height + room
+        list.AutoResizeColumn(0, ColumnHeaderAutoResizeStyle.ColumnContent)
+        let content = list.Columns.[0].Width
+        let mutable changes = 0
+        let endless = ResizeArray<int>()
+        list.ClientSizeChanged.Add(fun _ ->
+            changes <- changes + 1
+            // Out of it (DoEvents would not return): to a width far from this one
+            if changes = 100 then
+                endless.Add(list.Width - content)
+                list.Width <- content + 1000)
+        for width in content + 40 .. -2 .. content - 40 do
+            changes <- 0
+            list.Width <- width
+            pump ()
+        Assert.Empty(endless))
 
 [<Fact>]
 let ``the end of an item longer than the list shows is shown`` () =
