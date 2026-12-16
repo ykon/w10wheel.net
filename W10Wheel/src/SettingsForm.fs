@@ -48,13 +48,21 @@ let rec private commitNumbers (c: Control) =
         | :? NumericUpDown as n -> n.Value |> ignore
         | _ -> commitNumbers child
 
-// The highlight color of the theme mixed with the window color (amount: 0.0 - 1.0 of the
-// highlight), as the selected item in the list of the settings of the browsers
-let private windowTint (c: Color) (amount: float) =
-    let w = SystemColors.Window
+// A color mixed with the color under it (amount: 0.0 - 1.0 of c)
+let private tintOn (under: Color) (c: Color) (amount: float) =
     let mix (a: byte) (b: byte) = int (float b + (float a - float b) * amount)
-    Color.FromArgb(mix c.R w.R, mix c.G w.G, mix c.B w.B)
+    Color.FromArgb(mix c.R under.R, mix c.G under.G, mix c.B under.B)
 
+let private windowTint (c: Color) (amount: float) = tintOn SystemColors.Window c amount
+
+// The color behind the cards of the pages. In the dark mode, that of the dialog, as the settings of
+// Windows 11: the window color of Windows Forms is lighter than it there, and the cards on it lighter
+// still (their gray texts hard to read).
+let private darkCards () = Application.IsDarkModeEnabled && not SystemInformation.HighContrast
+let private pageColor () = if darkCards () then SystemColors.Control else SystemColors.Window
+
+// The highlight color of the theme mixed with the window color, as the selected item in the list of
+// the settings of the browsers
 let private highlightTint (amount: float) = windowTint SystemColors.Highlight amount
 
 // The lines of a text broken between its phrases: Windows (DrawText) breaks a Japanese text at any
@@ -804,11 +812,16 @@ type internal Card() as this =
     let mutable active = true
     do this.DoubleBuffered <- true
 
-    // The color of a card and of its frame: a little of the text color in the window color (lighter
-    // in the dark mode, darker in the light one)
-    static member Color = if SystemInformation.HighContrast then SystemColors.Window else windowTint SystemColors.WindowText 0.05
+    // The color of a card and of its frame: a little of the text color in the color of the page
+    // (lighter in the dark mode, darker in the light one)
+    static member Color =
+        if SystemInformation.HighContrast then SystemColors.Window else tintOn (pageColor ()) SystemColors.WindowText 0.05
     static member FrameColor =
-        if SystemInformation.HighContrast then SystemColors.WindowText else windowTint SystemColors.WindowText 0.1
+        if SystemInformation.HighContrast then SystemColors.WindowText else tintOn (pageColor ()) SystemColors.WindowText 0.1
+
+    // The color of a button on a card in the dark mode (None: its own): that of Windows Forms is
+    // about the color of the card, only its text was seen
+    static member ButtonColor = if darkCards () then Some(tintOn Card.Color SystemColors.WindowText 0.07) else None
 
     // The gray texts of a card not active: less of the gray text color, still readable on the card
     // (a disabled label is drawn in a darker color than its background: unreadable in the dark mode)
@@ -846,7 +859,7 @@ type internal Card() as this =
 
     override this.OnPaintBackground(e: PaintEventArgs) =
         let g = e.Graphics
-        g.Clear(if isNull this.Parent then SystemColors.Window else this.Parent.BackColor)
+        g.Clear(if isNull this.Parent then pageColor () else this.Parent.BackColor)
         // Nothing to draw in a card of no size (e.g. before it is laid out): a rectangle of no
         // width or height is not valid for the rounded rectangles
         if this.Width > 1 && this.Height > 1 then
@@ -1018,6 +1031,11 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addEntry [ c ] (words @ Option.toList tip) key |> ignore
         headed <- None
         c
+
+    // A button on a card: in its color (Card.ButtonColor), set at each retext as that of the card.
+    // Not set if none: a color set, also Empty, is not the visual style of the button any more.
+    let colorOnCard (b: Button) =
+        register { refresh = ignore; retext = (fun () -> Card.ButtonColor |> Option.iter (fun c -> b.BackColor <- c)) }
 
     // The controls on the right of a card, side by side
     let side (controls: Control list) =
@@ -1202,6 +1220,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         // GrowAndShrink: GrowOnly kept a size scaled twice with an image (twice as high at 175%)
         let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
                            TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2))
+        colorOnCard b
         let setIcon = stockIconSetter b b (fun () -> b.Image) (fun i -> b.Image <- i)
         // A number waiting to be stored first, as the buttons of the dialog do
         b.Click.Add(fun _ ->
@@ -1259,6 +1278,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             defaultArg links [] |> List.map (fun (engText, onClick) ->
                 let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
                                    Padding = Padding(8, 2, 8, 2))
+                colorOnCard b
                 b.Click.Add(fun _ -> onClick ())
                 register { refresh = ignore; retext = (fun () -> b.Text <- conv engText) }
                 b :> Control)
@@ -1674,7 +1694,7 @@ type SettingsDialog(conv: string -> string) =
                                   FlowDirection = FlowDirection.TopDown, WrapContents = false,
                                   Anchor = (AnchorStyles.Top ||| AnchorStyles.Left), Margin = Padding(3, 3, 8, 3))
     // The rest of the dialog: a page higher than it scrolls
-    let content = new Panel(BackColor = SystemColors.Window, Padding = Padding(12), AutoScroll = true,
+    let content = new Panel(BackColor = pageColor (), Padding = Padding(12), AutoScroll = true,
                             Dock = DockStyle.Fill)
     let navButtons = ResizeArray<RadioButton>()
     // The names of the pages as given to AddPage (SelectPage)
