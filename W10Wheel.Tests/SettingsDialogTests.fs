@@ -208,6 +208,58 @@ let ``a card not active has its switch disabled, its texts readable`` () =
         Assert.True((label "Explanation").Enabled)
         Assert.Equal(SettingsForm.Card.DimColor, (label "Explanation").ForeColor))
 
+// The tooltip over a disabled control: shown by its container, which gets the mouse messages, with the
+// text of the control while the mouse is on it. Over a switch with the text of its card (the name of
+// the setting), nothing changes: changed at each move or shown apart, it was shown and hidden again
+// and again after a click.
+[<Fact>]
+let ``the tooltip of a disabled control is that of its container`` () =
+    let mutable usable = false
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        let page = d.AddPage "Page"
+        page.AddCheck("Name", (fun () -> false), ignore, enabled = (fun () -> false), key = "name")
+        page.AddRadioButtons([ "a", "Table A"; "c", "Custom Table" ], (fun id -> id = "a"), ignore, key = "table",
+                             itemEnabled = (fun id -> id = "a" || usable),
+                             itemTip = (fun id -> if id = "c" then Some("Made with Edit", "custom") else None))
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let raiseMouse (name: string) (c: Control) (e: EventArgs) =
+                typeof<Control>.GetMethod(name, Reflection.BindingFlags.Instance ||| Reflection.BindingFlags.NonPublic)
+                    .Invoke(c, [| box e |]) |> ignore
+            // The middle of target, as its container source is told of it
+            let moveOn (source: Control) (target: Control) =
+                let pt = source.PointToClient(target.PointToScreen(Point(target.Width / 2, target.Height / 2)))
+                raiseMouse "OnMouseMove" source (MouseEventArgs(MouseButtons.None, 0, pt.X, pt.Y, 0))
+            let switch = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Name" -> Some(c :> Control) | _ -> None)
+            let card = switch.Parent
+            Assert.Equal("name", d.TipOf card)
+            moveOn card switch
+            Assert.Equal("name", d.TipOf card)
+            let radio (text: string) = all form |> Seq.pick (function :? RadioButton as r when r.Text = text -> Some(r :> Control) | _ -> None)
+            let custom = radio "Custom Table"
+            let panel = custom.Parent
+            let own = d.TipOf panel
+            Assert.Equal("table", own)
+            moveOn panel custom
+            Assert.Equal("Made with Edit" + Environment.NewLine + "(custom)", d.TipOf panel)
+            // Its own again: the mouse gone, on another choice, or the choice enabled meanwhile
+            raiseMouse "OnMouseLeave" panel EventArgs.Empty
+            Assert.Equal(own, d.TipOf panel)
+            moveOn panel custom
+            moveOn panel (radio "Table A")
+            Assert.Equal(own, d.TipOf panel)
+            moveOn panel custom
+            usable <- true
+            d.RefreshValues()
+            moveOn panel custom
+            Assert.Equal(own, d.TipOf panel)
+        finally
+            form.Dispose())
+
 // A text of two lines or more wrapped in as many lines as at the width it has, but with lines about
 // as long: as narrow as it can be without one more line
 [<Fact>]
