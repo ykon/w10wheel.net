@@ -244,9 +244,13 @@ let ``a container has no tooltip while the mouse is on a disabled control in it`
             moveOn card switch
             Assert.Equal("", d.TipOf card)
             Assert.Equal("name", d.TipOf switch)
-            // The texts set again meanwhile (e.g. another language)
+            // Refreshed, the switch as it was (e.g. after a number has been stored): not ended
+            d.RefreshValues()
+            Assert.Equal("", d.TipOf card)
+            // The texts set again meanwhile (e.g. another language): ended until the mouse moves
             d.RetextLater()
             pump ()
+            Assert.Equal("name", d.TipOf card)
             moveOn card switch
             Assert.Equal("", d.TipOf card)
             leave card
@@ -257,16 +261,20 @@ let ``a container has no tooltip while the mouse is on a disabled control in it`
             Assert.Equal("table", d.TipOf panel)
             moveOn panel custom
             Assert.Equal("", d.TipOf panel)
-            // From one container to another (the leave of the first one may come after)
+            // From one container to another: the leave of the first one, coming after, is not that of
+            // the second one
             moveOn card switch
             Assert.Equal("table", d.TipOf panel)
             Assert.Equal("", d.TipOf card)
             leave panel
+            Assert.Equal("", d.TipOf card)
+            leave card
             Assert.Equal("name", d.TipOf card)
-            // The choice enabled meanwhile
+            // The choice enabled meanwhile, without a move of the mouse
             moveOn panel custom
             usable <- true
             d.RefreshValues()
+            Assert.Equal("table", d.TipOf panel)
             moveOn panel custom
             Assert.Equal("table", d.TipOf panel)
         finally
@@ -277,13 +285,15 @@ let ``a container has no tooltip while the mouse is on a disabled control in it`
 [<Fact>]
 let ``a card not shown is not taken for the one under the mouse`` () =
     let mutable shown = true
+    let mutable used = true
     runOnSta (fun () ->
         SettingsForm.showHiddenForTests <- true
         let d = SettingsForm.SettingsDialog(id)
         let page = d.AddPage "Page"
         // Without a tooltip: taken for the one under the mouse, none would be found
         page.AddNumber("First", 10, 500, (fun () -> 120), ignore, shownIf = (fun () -> shown))
-        page.AddNumber("Second", 10, 500, (fun () -> 120), ignore, enabled = (fun () -> false), key = "second")
+        page.AddNumber("Second", 10, 500, (fun () -> 120), ignore, enabled = (fun () -> false),
+                       shownIf = (fun () -> used), key = "second")
         d.Show()
         let form = d.Form
         try
@@ -307,6 +317,13 @@ let ``a card not shown is not taken for the one under the mouse`` () =
             shown <- false
             d.RefreshValues()
             check ()
+            // Not shown any more while the mouse is on it: its tooltip ended, without a move of the mouse
+            moveOn source second
+            Assert.Equal("", d.TipOf source)
+            used <- false
+            d.RefreshValues()
+            Assert.False(second.Visible)
+            Assert.Equal("second", d.TipOf source)
         finally
             form.Dispose())
 
@@ -609,14 +626,23 @@ let ``a setting without a use is not shown until it has one`` () =
             refresh ()
             Assert.Equal<string list>([ "Mode"; "Last" ], shownOf form)
             Assert.Equal(apart, space 0 3)
-            // The dialog is as high as with all of them from the first, opened again too
             Assert.Equal(size, form.Size)
             form.Close()
             mode <- true
             d.Show()
             pump ()
             Assert.Equal<string list>(modeTexts, shownOf form)
-            Assert.Equal(size, form.Size)
+            // As high from the first as a dialog first shown with all of them (its size is that of the
+            // first time, whatever is shown after)
+            let all = SettingsForm.SettingsDialog(id)
+            modePage (fun () -> true) (fun () -> true) all
+            all.Show()
+            try
+                pump ()
+                Assert.Equal<string list>(modeTexts, shownOf all.Form)
+                Assert.Equal(all.Form.Size, size)
+            finally
+                all.Form.Dispose()
         finally
             form.Dispose())
 

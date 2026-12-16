@@ -1835,24 +1835,30 @@ type SettingsDialog(conv: string -> string) =
     // its disabled controls to it, not to the page. The container has no tip of its own meanwhile: the
     // ToolTip showed it and hid it again and again after a click (the mouse messages are those of the
     // container, but it finds the disabled control under the mouse, not the one whose tip it shows).
+    // endTips: what ends it on each page, called with whether always, or only if the control is not shown
+    // or disabled any more (refreshed: the mouse may not move).
+    let endTips = ResizeArray<bool -> unit>()
     let showTipsOfDisabled (page: Control) : Control -> unit =
         // The control whose tip is shown, or waits for the delay
         let mutable shownFor: Control = null
         let mutable at = Point.Empty
-        // The container that has no tip meanwhile
-        let mutable without: Control = null
+        // Its container, which has no tip meanwhile
+        let mutable shownIn: Control = null
         let delay = new System.Windows.Forms.Timer(Interval = tips.InitialDelay)
         let hide () =
-            delay.Stop()
-            tips.Hide(page)
-            shownFor <- null
-            if not (isNull without) then
-                tips.SetToolTip(without, tipText without)
-                without <- null
+            if not (isNull shownFor) then
+                delay.Stop()
+                tips.Hide(page)
+                shownFor <- null
+                let source = shownIn
+                shownIn <- null
+                // Set already if the texts have been set again meanwhile (retext)
+                if tips.GetToolTip(source) <> tipText source then tips.SetToolTip(source, tipText source)
+        endTips.Add(fun always ->
+            if always || (not (isNull shownFor) && (shownFor.Enabled || not shownFor.Visible)) then hide ())
         delay.Tick.Add(fun _ ->
             delay.Stop()
-            // Still disabled: it may have been enabled while waiting (e.g. --sendReloadProp)
-            if not (isNull shownFor) && not shownFor.Enabled then
+            if not (isNull shownFor) then
                 tips.Show(tips.GetToolTip(shownFor), page, at, tips.AutoPopDelay))
         let move (source: Control) (e: MouseEventArgs) =
             // Where the mouse is on the page
@@ -1876,18 +1882,17 @@ type SettingsDialog(conv: string -> string) =
             let target = outermost c null
             // Where the mouse is when it shows
             at <- Point(pt.X, pt.Y + page.LogicalToDeviceUnits(20))
-            if not (obj.ReferenceEquals(target, shownFor)) then
+            if isNull target then hide ()
+            elif not (obj.ReferenceEquals(target, shownFor) && obj.ReferenceEquals(source, shownIn)) then
                 hide ()
-                if not (isNull target) then
-                    shownFor <- target
-                    delay.Start()
-            // Also if it has been set again meanwhile (retext)
-            if not (isNull target) && tips.GetToolTip(source) <> "" then
-                tips.SetToolTip(source, null)
-                without <- source
+                shownFor <- target
+                shownIn <- source
+                if tips.GetToolTip(source) <> "" then tips.SetToolTip(source, null)
+                delay.Start()
         let watch (source: Control) =
             source.MouseMove.Add(move source)
-            source.MouseLeave.Add(fun _ -> hide ())
+            // Not if the mouse is already on a control of another container: its leave may come after
+            source.MouseLeave.Add(fun _ -> if obj.ReferenceEquals(source, shownIn) then hide ())
         watch page
         // Also when the mouse does not leave the page: another page shown (the arrow keys in the
         // list), the dialog closed (Esc) or another window activated (Alt+Tab). Else the tip stayed
@@ -2096,6 +2101,7 @@ type SettingsDialog(conv: string -> string) =
             withRefreshing (fun () ->
                 for b in bindings do b.refresh()
                 showUsed ())
+            for f in endTips do f false
             if form.IsHandleCreated then fitPages())
 
     // The containers under c (c too), from the outermost: their layouts suspended while the texts
@@ -2108,6 +2114,8 @@ type SettingsDialog(conv: string -> string) =
             for child in c.Controls do yield! containersIn child }
 
     let retext () =
+        // Before the texts are set: the tooltip shown would be left in the language before
+        for f in endTips do f true
         // Kept on the screen: the dialog may have grown (e.g. another language)
         keepingOnScreen form (fun () ->
             // The containers of the dialog and of the area of the pages, resumed last; the others
