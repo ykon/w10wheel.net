@@ -1805,8 +1805,8 @@ type SettingsDialog(conv: string -> string) =
     // Also on the controls inside c: a NumericUpDown is covered by its text box and its buttons,
     // which have their own tooltips (and are found under the mouse when it is disabled). engText:
     // the explanation (None: shown in the card); key: the name of the setting in the properties
-    // file, on a line of its own after it. tipTexts: the text of each, also while it has that of a
-    // disabled control in it (watchTips).
+    // file, on a line of its own after it. tipTexts: the text of each, also while it has
+    // none (showTipsOfDisabled).
     let tipTexts = Collections.Generic.Dictionary<Control, string>(HashIdentity.Reference)
     let tipText (c: Control) =
         match tipTexts.TryGetValue c with
@@ -1826,32 +1826,80 @@ type SettingsDialog(conv: string -> string) =
                     tipTexts.[c] <- text
                     tips.SetToolTip(c, text)) }
 
-    // The tooltips of the disabled controls (e.g. Custom Table): a disabled control gets no mouse
-    // messages (Windows sends them to its parent: source, e.g. the panel of the choices), so the
-    // ToolTip never shows its text. While the mouse is on one, source has its text instead of its own:
-    // shown by the ToolTip itself, as for the other controls. Not shown by W10Wheel (ToolTip.Show): the
-    // ToolTip showed the tip of source meanwhile, one hiding the other, again and again after a click.
-    let watchTips (source: Control) =
-        let set (text: string) =
-            if tips.GetToolTip(source) <> text then
-                // Removed first: the tip shown is hidden, the new one shown after the delay
-                tips.SetToolTip(source, null)
-                tips.SetToolTip(source, text)
-        source.MouseMove.Add(fun e ->
+    // The tooltips of the grayed controls (e.g. Custom Table, the switch of VH Adjuster): a disabled control gets
+    // no mouse messages (Windows sends them to its parent, the page), so the ToolTip never shows its
+    // text. The page shows it while the mouse is on such a control (also a radio button in a
+    // disabled panel). As the ToolTip does: after its delay (InitialDelay, not as soon as the mouse
+    // crosses such a control), and not again on the same control after it has gone (AutoPopDelay).
+    // Returns what watches a container of the page too (e.g. a card): Windows sends the messages of
+    // its disabled controls to it, not to the page. The container has no tip of its own meanwhile: the
+    // ToolTip showed it and hid it again and again after a click (the mouse messages are those of the
+    // container, but it finds the disabled control under the mouse, not the one whose tip it shows).
+    let showTipsOfDisabled (page: Control) : Control -> unit =
+        // The control whose tip is shown, or waits for the delay
+        let mutable shownFor: Control = null
+        let mutable at = Point.Empty
+        // The container that has no tip meanwhile
+        let mutable without: Control = null
+        let delay = new System.Windows.Forms.Timer(Interval = tips.InitialDelay)
+        let hide () =
+            delay.Stop()
+            tips.Hide(page)
+            shownFor <- null
+            if not (isNull without) then
+                tips.SetToolTip(without, tipText without)
+                without <- null
+        delay.Tick.Add(fun _ ->
+            delay.Stop()
+            // Still disabled: it may have been enabled while waiting (e.g. --sendReloadProp)
+            if not (isNull shownFor) && not shownFor.Enabled then
+                tips.Show(tips.GetToolTip(shownFor), page, at, tips.AutoPopDelay))
+        let move (source: Control) (e: MouseEventArgs) =
+            // Where the mouse is on the page
+            let pt = if obj.ReferenceEquals(source, page) then e.Location
+                     else page.PointToClient(source.PointToScreen(e.Location))
             let rec under (c: Control) (pt: Point) =
-                match c.GetChildAtPoint(pt, GetChildAtPointSkip.Invisible) with
+                match c.GetChildAtPoint(pt) with
                 | null -> c
                 | child -> under child (Point(pt.X - child.Left, pt.Y - child.Top))
-            // The outermost disabled control with a tip: the controls of a card not active
-            // (Card.Active: e.g. a switch, the panel of the choices) or a NumericUpDown (covered by its
-            // text box and its buttons), else a control disabled alone (e.g. a choice)
+            let c = under page pt
+            // A NumericUpDown is covered by its text box and its buttons: the tip stays from one to
+            // the other
+            let c = match c.Parent with :? NumericUpDown as n -> n :> Control | _ -> c
+            // The outermost disabled control with a tip, up to the page: the controls of a card not
+            // active (Card.Active: e.g. a switch, the panel of the choices), else a control disabled
+            // alone (e.g. a choice)
             let rec outermost (c: Control) (found: Control) =
-                if isNull c || obj.ReferenceEquals(c, source) then found
-                else outermost c.Parent (if not c.Enabled && tipText c <> "" then c else found)
-            match outermost (under source e.Location) null with
-            | null -> set (tipText source)
-            | c -> set (tipText c))
-        source.MouseLeave.Add(fun _ -> set (tipText source))
+                if isNull c || obj.ReferenceEquals(c, page) then found
+                else outermost c.Parent (if not c.Enabled && tips.GetToolTip(c) <> "" then c else found)
+            let target = outermost c null
+            // Where the mouse is when it shows
+            at <- Point(pt.X, pt.Y + page.LogicalToDeviceUnits(20))
+            if not (obj.ReferenceEquals(target, shownFor)) then
+                hide ()
+                if not (isNull target) then
+                    shownFor <- target
+                    delay.Start()
+            // Also if it has been set again meanwhile (retext)
+            if not (isNull target) && tips.GetToolTip(source) <> "" then
+                tips.SetToolTip(source, null)
+                without <- source
+        let watch (source: Control) =
+            source.MouseMove.Add(move source)
+            source.MouseLeave.Add(fun _ -> hide ())
+        watch page
+        // Also when the mouse does not leave the page: another page shown (the arrow keys in the
+        // list), the dialog closed (Esc) or another window activated (Alt+Tab). Else the tip stayed
+        // on the screen until its AutoPopDelay, and was not shown again on the same control. The
+        // dialog hidden does not raise VisibleChanged of its pages (nor Deactivate if it was not
+        // active).
+        page.VisibleChanged.Add(fun _ -> if not page.Visible then hide ())
+        form.VisibleChanged.Add(fun _ -> if not form.Visible then hide ())
+        form.Deactivate.Add(fun _ -> hide ())
+        // The search may hide the control, its page still shown
+        searchBox.TextChanged.Add(fun _ -> hide ())
+        page.Disposed.Add(fun _ -> delay.Dispose())
+        watch
 
     // The controls set from the settings do not change them (see SettingsPage.onChange)
     let withRefreshing f =
@@ -2229,6 +2277,7 @@ type SettingsDialog(conv: string -> string) =
         fits.Add(ResizeArray())
         wrappedAt.Add(-1)
         searchPages.Add(SearchPage())
+        let watchTips = showTipsOfDisabled table
 
         // A radio button drawn as a flat button: one is checked, and the arrow keys move in the list
         let item = new RadioButton(Appearance = Appearance.Button, AutoSize = true,
