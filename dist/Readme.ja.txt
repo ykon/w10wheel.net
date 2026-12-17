@@ -363,6 +363,7 @@ URL:
         設定を変更するとすぐに反映され、設定ファイルに保存されます。
         左の一覧でページを選びます。ウィンドウの大きさは変えられます。
         一覧の上の欄で設定を検索できます。(Ctrl+F で欄に移動、Esc で検索を解除)
+        今の設定では使われない項目は表示されません。(例: ドラッグ後固定は *DragTrigger を選ぶと表示)
         スイッチや数値などにマウスを重ねると、設定ファイルでの項目名を表示します。(検索にも使えます)
         ダーク/ライトの表示は起動時の Windows の設定に従います。
         (Windows で切り替えた場合は、W10Wheel を起動し直すと反映されます)
@@ -481,6 +482,7 @@ URL:
                 この値以下の移動ではスクロールせず、離すとクリックを送ります。
                 トラックポイントなどのわずかなドリフトでクリックが送られない場合に設定します。
                 0 の場合は少しでも動かすとドラッグになります。
+                LeftDragTrigger では 3 以上を推奨します。(0 ではわずかに動いただけで左クリックが効かなくなります)
         ignoreDragWithShift: bool (default: false) # *DragTrigger
         ignoreDragWithCtrl: bool (default: false) # *DragTrigger
         ignoreDragWithAlt: bool (default: false) # *DragTrigger

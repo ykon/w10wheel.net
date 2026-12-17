@@ -192,7 +192,7 @@ let ``a page chosen before the dialog is shown is the one shown`` () =
         finally
             form.Dispose())
 
-// A setting that cannot be changed (e.g. Dragged Lock for a drag trigger only): its switch disabled,
+// A setting that cannot be changed (e.g. the accel table with Real Wheel Mode): its switch disabled,
 // its texts not (a disabled label is drawn darker than its background: unreadable in the dark mode)
 // but grayed
 [<Fact>]
@@ -207,6 +207,125 @@ let ``a card not active has its switch disabled, its texts readable`` () =
         Assert.Equal(SystemColors.GrayText, (label "Name").ForeColor)
         Assert.True((label "Explanation").Enabled)
         Assert.Equal(SettingsForm.Card.DimColor, (label "Explanation").ForeColor))
+
+// The mouse events of a control raised, not made by the mouse (it is the user's)
+let private raiseMouse (name: string) (c: Control) (e: EventArgs) =
+    typeof<Control>.GetMethod(name, Reflection.BindingFlags.Instance ||| Reflection.BindingFlags.NonPublic)
+        .Invoke(c, [| box e |]) |> ignore
+
+// The mouse on the middle of target (disabled), as its container source is told of it
+let private moveOn (source: Control) (target: Control) =
+    let pt = source.PointToClient(target.PointToScreen(Point(target.Width / 2, target.Height / 2)))
+    raiseMouse "OnMouseMove" source (MouseEventArgs(MouseButtons.None, 0, pt.X, pt.Y, 0))
+
+let private leave (source: Control) = raiseMouse "OnMouseLeave" source EventArgs.Empty
+
+// The mouse over a disabled control: its container, which gets the mouse messages, has no tooltip of
+// its own meanwhile (else it was shown and hidden again and again after a click: the ToolTip finds the
+// disabled control under the mouse, not the container). The tip of the control is shown by the page.
+[<Fact>]
+let ``a container has no tooltip while the mouse is on a disabled control in it`` () =
+    let mutable usable = false
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        let page = d.AddPage "Page"
+        page.AddCheck("Name", (fun () -> false), ignore, enabled = (fun () -> false), key = "name")
+        page.AddRadioButtons([ "a", "Table A"; "c", "Custom Table" ], (fun id -> id = "a"), ignore, key = "table",
+                             itemEnabled = (fun id -> id = "a" || usable),
+                             itemTip = (fun id -> if id = "c" then Some("Made with Edit", "custom") else None))
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let switch = all form |> Seq.pick (function :? CheckBox as c when c.AccessibleName = "Name" -> Some(c :> Control) | _ -> None)
+            let card = switch.Parent
+            Assert.Equal("name", d.TipOf card)
+            moveOn card switch
+            Assert.Equal("", d.TipOf card)
+            Assert.Equal("name", d.TipOf switch)
+            // Refreshed, the switch as it was (e.g. after a number has been stored): not ended
+            d.RefreshValues()
+            Assert.Equal("", d.TipOf card)
+            // The texts set again meanwhile (e.g. another language): ended until the mouse moves
+            d.RetextLater()
+            pump ()
+            Assert.Equal("name", d.TipOf card)
+            moveOn card switch
+            Assert.Equal("", d.TipOf card)
+            leave card
+            Assert.Equal("name", d.TipOf card)
+            let radio (text: string) = all form |> Seq.pick (function :? RadioButton as r when r.Text = text -> Some(r :> Control) | _ -> None)
+            let custom = radio "Custom Table"
+            let panel = custom.Parent
+            Assert.Equal("table", d.TipOf panel)
+            moveOn panel custom
+            Assert.Equal("", d.TipOf panel)
+            // From one container to another: the leave of the first one, coming after, is not that of
+            // the second one
+            moveOn card switch
+            Assert.Equal("table", d.TipOf panel)
+            Assert.Equal("", d.TipOf card)
+            leave panel
+            Assert.Equal("", d.TipOf card)
+            leave card
+            Assert.Equal("name", d.TipOf card)
+            // The choice enabled meanwhile, without a move of the mouse
+            moveOn panel custom
+            usable <- true
+            d.RefreshValues()
+            Assert.Equal("table", d.TipOf panel)
+            moveOn panel custom
+            Assert.Equal("table", d.TipOf panel)
+        finally
+            form.Dispose())
+
+// A card not shown stays where it was, under the one that took its place: not found under the mouse,
+// the search having hidden it or the settings (shownIf)
+[<Fact>]
+let ``a card not shown is not taken for the one under the mouse`` () =
+    let mutable shown = true
+    let mutable used = true
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        let page = d.AddPage "Page"
+        // Without a tooltip: taken for the one under the mouse, none would be found
+        page.AddNumber("First", 10, 500, (fun () -> 120), ignore, shownIf = (fun () -> shown))
+        page.AddNumber("Second", 10, 500, (fun () -> 120), ignore, enabled = (fun () -> false),
+                       shownIf = (fun () -> used), key = "second")
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let second = all form |> Seq.pick (function :? NumericUpDown as n when not n.Enabled -> Some(n :> Control) | _ -> None)
+            let source = second.Parent
+            let card = source.Parent
+            let top = card.Top
+            let check () =
+                pump ()
+                Assert.True(card.Top < top, sprintf "Top %d, before %d" card.Top top)
+                Assert.Equal("second", d.TipOf source)
+                moveOn source second
+                Assert.Equal("", d.TipOf source)
+                leave source
+                Assert.Equal("second", d.TipOf source)
+            let box = all form |> Seq.pick (function :? SearchBox.SearchBox as t -> Some t | _ -> None)
+            box.Text <- "second"
+            check ()
+            box.Text <- ""
+            shown <- false
+            d.RefreshValues()
+            check ()
+            // Not shown any more while the mouse is on it: its tooltip ended, without a move of the mouse
+            moveOn source second
+            Assert.Equal("", d.TipOf source)
+            used <- false
+            d.RefreshValues()
+            Assert.False(second.Visible)
+            Assert.Equal("second", d.TipOf source)
+        finally
+            form.Dispose())
 
 // A text of two lines or more wrapped in as many lines as at the width it has, but with lines about
 // as long: as narrow as it can be without one more line
@@ -224,6 +343,105 @@ let ``an explanation is wrapped with its lines about as long`` () =
         let widths = l.Text.Split('\n') |> Array.map (fun line -> TextRenderer.MeasureText(line, l.Font).Width)
         Assert.True(Array.max widths < 500)
         Assert.True(Array.min widths * 4 >= Array.max widths * 3, sprintf "Lines %A" widths))
+
+// The page shown is wrapped again at each change of a setting: a text wrapped so already is left as
+// it is, one set since or at another width is wrapped again
+[<Fact>]
+let ``a text is wrapped again only if something has changed`` () =
+    runOnSta (fun () ->
+        use l = new Label(AutoSize = true, Text = LONG)
+        SettingsForm.wrapBalanced l 500
+        let at500 = l.Text
+        let mutable set = 0
+        l.TextChanged.Add(fun _ -> set <- set + 1)
+        SettingsForm.wrapBalanced l 500
+        Assert.Equal(0, set)
+        SettingsForm.wrapBalanced l 300
+        Assert.NotEqual<string>(at500, l.Text)
+        SettingsForm.wrapBalanced l 500
+        Assert.Equal(at500, l.Text)
+        // The same text set again (e.g. by a retext), then another
+        l.Text <- LONG
+        SettingsForm.wrapBalanced l 500
+        Assert.Equal(at500, l.Text)
+        l.Text <- "Other " + LONG
+        SettingsForm.wrapBalanced l 500
+        Assert.Equal("Other " + LONG, textOf l)
+        Assert.Contains("\n", l.Text)
+        // Another font
+        let lines = l.Text
+        use font = new Font(l.Font.FontFamily, l.Font.Size * 1.5f)
+        l.Font <- font
+        SettingsForm.wrapBalanced l 500
+        Assert.True(l.Text.Split('\n').Length > lines.Split('\n').Length))
+
+// The write of the file may take a while: a change is stored after the dialog shows it, and the dialog
+// is refreshed again only if what it tells of the store has changed
+[<Fact>]
+let ``a change is stored once the dialog shows it`` () =
+    let mutable on = false
+    let mutable refreshed = 0
+    let mutable failed = false
+    let events = ResizeArray<string>()
+    let mutable dialog: SettingsForm.SettingsDialog option = None
+    withDialog (fun d ->
+        dialog <- Some d
+        let page = d.AddPage "Page"
+        page.AddCheck("Switch", (fun () -> refreshed <- refreshed + 1; on), (fun b -> on <- b), key = "switch")
+        page.AddCheck("Option", (fun () -> false), ignore, shownIf = (fun () -> on), key = "option")
+        d.Status <- (fun () -> if failed then Some(DialogParts.NoteKind.Warning, "Not stored") else None)) (fun form ->
+        let d = dialog.Value
+        let cards () = all form |> Seq.filter (fun c -> c :? SettingsForm.Card && c.Visible) |> Seq.length
+        let note () = all form |> Seq.exists (fun c -> c.Visible && c.Text = "Not stored")
+        let mutable fails = false
+        d.Changed <- (fun () ->
+            events.Add(sprintf "stored, %d cards, %d refreshed" (cards ()) refreshed)
+            failed <- fails)
+        let switch = all form |> Seq.pick (function :? CheckBox as c when d.TipOf c = "switch" -> Some c | _ -> None)
+        refreshed <- 0
+        switch.Checked <- true
+        Assert.Equal<string seq>([ "stored, 2 cards, 1 refreshed" ], events)
+        Assert.Equal(1, refreshed)
+        // The store fails: told at once
+        fails <- true
+        switch.Checked <- false
+        Assert.Equal("stored, 1 cards, 2 refreshed", events.[1])
+        Assert.Equal(3, refreshed)
+        Assert.True(note ())
+        // Stored again: the warning ends
+        fails <- false
+        switch.Checked <- true
+        Assert.False(note ())
+        Assert.Equal(3, events.Count))
+
+// A change of the language: refreshed with its texts once (not in the language before first), then
+// stored, also if the dialog is closed before
+[<Fact>]
+let ``a change of the language is shown once, then stored, also when closed before`` () =
+    let mutable language = "en"
+    let mutable refreshed = 0
+    let stored = ResizeArray<string>()
+    let mutable dialog: SettingsForm.SettingsDialog option = None
+    withDialog (fun d ->
+        dialog <- Some d
+        let page = d.AddPage "Page"
+        page.AddCheck("Japanese", (fun () -> refreshed <- refreshed + 1; language = "ja"),
+                      (fun b ->
+                        language <- (if b then "ja" else "en")
+                        d.RetextLater()), key = "language")
+        d.Changed <- (fun () -> stored.Add(sprintf "%s, %d refreshed" language refreshed))) (fun form ->
+        let switch = all form |> Seq.pick (function :? CheckBox as c when dialog.Value.TipOf c = "language" -> Some c | _ -> None)
+        refreshed <- 0
+        switch.Checked <- true
+        Assert.Empty(stored)
+        pump ()
+        Assert.Equal<string seq>([ "ja, 1 refreshed" ], stored)
+        switch.Checked <- false
+        form.Close()
+        Assert.Equal(2, stored.Count)
+        Assert.StartsWith("en", stored.[1])
+        pump ()
+        Assert.Equal(2, stored.Count))
 
 // A Japanese text broken between its phrases, not at any character as Windows does ("キ" at the end of
 // a line, "ー割り当て" at the start of the next, "(" at the end of one): after the particles, 、 and
@@ -447,6 +665,103 @@ let ``the setting found is at the top of its page`` () =
             Assert.Equal(0, cards.[i].Top)
         box.Text <- ""
         Assert.Equal<int[]>(tops, cards |> Array.map (fun c -> c.Top)))
+
+// The settings without a use (shownIf: e.g. Dragged Lock for a drag trigger only): a page with a mode
+// (a setting turned on elsewhere in it), what depends on it between and after the settings always
+// shown, each group apart (AddGap)
+let private modePage (mode: unit -> bool) (sound: unit -> bool) (d: SettingsForm.SettingsDialog) =
+    let page = d.AddPage "Page"
+    page.AddCheck("Mode", mode, ignore, key = "mode")
+    page.AddGap ()
+    page.AddNumber("Move", 10, 500, (fun () -> 120), ignore, shownIf = mode, enabled = (fun () -> false), key = "move")
+    page.AddStatus(fun () -> Some(DialogParts.NoteKind.Plain, "State of the move"))
+    page.AddGap ()
+    page.AddCheckComboBox("Sound", sound, ignore, "Kind", [ "a", "Ratchet"; "b", "Click" ], (fun id -> id = "a"), ignore,
+                          shownIf = mode, key = "sound")
+    page.AddGap ()
+    page.AddCheck("Last", (fun () -> true), ignore, key = "last")
+
+let private modeTexts = [ "Mode"; "Move"; "State of the move"; "Sound"; "Kind"; "Last" ]
+let private shownOf (form: Form) = modeTexts |> List.filter (isShown form)
+
+[<Fact>]
+let ``a setting without a use is not shown until it has one`` () =
+    let mutable mode = false
+    let mutable sound = false
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        modePage (fun () -> mode) (fun () -> sound) d
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let cards = all form |> Seq.filter (fun c -> c :? SettingsForm.Card) |> Array.ofSeq
+            let size = form.Size
+            let refresh () =
+                d.RefreshValues()
+                pump ()
+            let space (a: int) (b: int) = cards.[b].Top - cards.[a].Bottom
+            Assert.Equal<string list>([ "Mode"; "Last" ], shownOf form)
+            // The spaces of the groups not shown are not added up
+            let apart = space 0 3
+            mode <- true
+            refresh ()
+            // The choice of the sound only while its switch is on
+            Assert.Equal<string list>([ "Mode"; "Move"; "State of the move"; "Sound"; "Last" ], shownOf form)
+            Assert.Equal(apart, space 0 1)
+            Assert.Equal(apart, space 2 3)
+            let low = cards.[2].Height
+            sound <- true
+            refresh ()
+            Assert.Equal<string list>(modeTexts, shownOf form)
+            Assert.True(cards.[2].Height > low)
+            // Shown, but disabled for another reason
+            let number = all form |> Seq.pick (function :? NumericUpDown as n -> Some n | _ -> None)
+            Assert.False(number.Enabled)
+            let box = all form |> Seq.pick (function :? ComboBox as c when c.Items.Contains "Ratchet" -> Some c | _ -> None)
+            Assert.True(box.Enabled)
+            mode <- false
+            refresh ()
+            Assert.Equal<string list>([ "Mode"; "Last" ], shownOf form)
+            Assert.Equal(apart, space 0 3)
+            Assert.Equal(size, form.Size)
+            form.Close()
+            mode <- true
+            d.Show()
+            pump ()
+            Assert.Equal<string list>(modeTexts, shownOf form)
+            // As high from the first as a dialog first shown with all of them (its size is that of the
+            // first time, whatever is shown after)
+            let all = SettingsForm.SettingsDialog(id)
+            modePage (fun () -> true) (fun () -> true) all
+            all.Show()
+            try
+                pump ()
+                Assert.Equal<string list>(modeTexts, shownOf all.Form)
+                Assert.Equal(all.Form.Size, size)
+            finally
+                all.Form.Dispose()
+        finally
+            form.Dispose())
+
+// Looked for, it is there: disabled, not missing. With the name of its page, as without a search.
+[<Fact>]
+let ``the search shows also a setting without a use, disabled`` () =
+    withDialog (modePage (fun () -> false) (fun () -> false)) (fun form ->
+        let box = searchBoxOf form
+        let search (text: string) =
+            box.Text <- text
+            pump ()
+        search "move"
+        Assert.Equal<string list>([ "Move"; "State of the move" ], shownOf form)
+        search "ratchet"
+        Assert.Equal<string list>([ "Sound"; "Kind" ], shownOf form)
+        for c in all form |> Seq.filter (fun c -> c.Visible && (c :? ComboBox || c :? CheckBox)) do Assert.False(c.Enabled)
+        search "page"
+        Assert.Equal<string list>([ "Mode"; "Last" ], shownOf form)
+        search ""
+        Assert.Equal<string list>([ "Mode"; "Last" ], shownOf form))
 
 // A key given to c as the message loop does: to the dialog first (Esc: its Close button), then to c
 // if it is not taken. Without its modifiers (the keyboard is the user's).

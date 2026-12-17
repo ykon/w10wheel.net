@@ -133,6 +133,7 @@ let private JapaneseMessage =
         "Used when Horizontal Scroll is enabled", "横スクロールが有効な場合に使われます";
         "The thresholds are not used while VH Adjuster is enabled", "縦/横スクロール調整が有効な場合、閾値は使われません";
         "Scrolling is disabled", "スクロール機能が無効になっています";
+        "A left click is lost if the mouse moves even slightly (Drag threshold: 3 or more is recommended)", "わずかに動いただけで左クリックが効かなくなります (ドラッグ閾値は 3 以上を推奨)";
         "Not made yet", "まだ作成されていません";
         "Not used: the numbers of thresholds and multipliers differ", "使われていません: 閾値と倍率の個数が違います";
         "Not used: the thresholds must be ascending numbers of 0 or more", "使われていません: 閾値は 0 以上の昇順にしてください";
@@ -176,7 +177,7 @@ let private JapaneseMessage =
             "実際のホイールのように一回分ずつスクロールします\nアクセルテーブルは使われません";
         "The wheel value of a notch (a usual mouse sends 120)", "一回分のホイール値です (通常のマウスは 120)";
         "The vertical move made into a notch", "一回分の縦スクロールに変換する移動量です";
-        "The horizontal move made into a notch", "一回分の横スクロールに変換する移動量です";
+        "The horizontal move made into a notch\nUsed when Horizontal Scroll is enabled", "一回分の横スクロールに変換する移動量です\n横スクロールが有効な場合に使われます";
         "Sends the first notch whatever the move (else after half of the move)",
             "移動量に関係なく最初の一回分を送ります (無効の場合は半分の移動量)";
         "Sends a notch at once when the move turns back, whatever the move", "折り返した場合、移動量に関係なく一回分を送ります";
