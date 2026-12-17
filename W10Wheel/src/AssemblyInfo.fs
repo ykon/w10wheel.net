@@ -42,8 +42,8 @@ open System.Runtime.InteropServices
 // すべての値を指定するか、下に示すように '*' を使用してビルドおよびリビジョン番号を
 // 既定値にすることができます。:
 // [<assembly: AssemblyVersion("1.0.*")>]
-[<assembly: AssemblyVersion("2.19.2.0")>]
-[<assembly: AssemblyFileVersion("2.19.2.0")>]
+[<assembly: AssemblyVersion("2.19.3.0")>]
+[<assembly: AssemblyFileVersion("2.19.3.0")>]
 
 do
     ()
