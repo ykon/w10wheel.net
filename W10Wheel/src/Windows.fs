@@ -614,14 +614,8 @@ let dropLoneUpOf (up: MouseEvent): bool =
 // Whether an up would be dropped as an up without its down (as dropLoneUp tells, without ending its
 // press): before it is offered to the LR trigger's wait (on the hook thread)
 let isLoneUp (up: MouseEvent): bool =
-    let button =
-        match up with
-        | LeftUp(_) -> 0
-        | RightUp(_) -> 1
-        | MiddleUp(_) -> 2
-        | X1Up(_) -> 3
-        | X2Up(_) -> 4
-        | _ -> raise (ArgumentException())
+    if not up.IsUp then raise (ArgumentException())
+    let button = Mouse.buttonOf up
     Volatile.Read(&remappedDirect.[button]) < 0 && hasNoDownPassed button up.Info
 
 // The ID of the current press of the button of a left or right event (on the hook thread)

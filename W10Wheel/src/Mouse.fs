@@ -100,6 +100,17 @@ let (|X2Event|_|) (me: MouseEvent) =
     | X2Down(_) | X2Up(_) -> Some(me.Info)
     | _ -> None
 
+// The button of an event (0: left, 1: right, 2: middle, 3: X1, 4: X2), as the records by button
+// are indexed (Windows, Ctx.LastFlags, EventHandler)
+let buttonOf (me: MouseEvent): int =
+    match me with
+    | LeftEvent(_) -> 0
+    | RightEvent(_) -> 1
+    | MiddleEvent(_) -> 2
+    | X1Event(_) -> 3
+    | X2Event(_) -> 4
+    | _ -> raise (ArgumentException())
+
 type MouseClick =
     | LeftClick of HookInfo
     | RightClick of HookInfo
@@ -114,6 +125,16 @@ type MouseClick =
         | LeftClick(info) | RightClick(info) -> info
         | MiddleClick(info) -> info
         | X1Click(info) | X2Click(info) -> info
+
+// The click of the button of an event, at its point
+let clickOf (me: MouseEvent): MouseClick =
+    match me with
+    | LeftEvent(info) -> LeftClick(info)
+    | RightEvent(info) -> RightClick(info)
+    | MiddleEvent(info) -> MiddleClick(info)
+    | X1Event(info) -> X1Click(info)
+    | X2Event(info) -> X2Click(info)
+    | _ -> raise (ArgumentException())
 
 type Trigger =
     | LRTrigger

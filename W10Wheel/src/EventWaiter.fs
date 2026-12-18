@@ -46,29 +46,17 @@ let private fromMove (w: Wait) =
 // down, the click is done
 let private fromUp (w: Wait) (up: MouseEvent) =
     let down = w.down
+    // SameButton is also true for an up and a down (in either order): both checked
+    if not (down.IsDown && up.IsUp && down.SameButton up) then
+        raise (InvalidOperationException())
 
-    let resendC (mc: MouseClick) =
+    if Mouse.samePoint down up then
+        let mc = Mouse.clickOf down
         Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): resend %s" down.Name up.Name mc.Name)
         Windows.resendClick mc
-
-    let resendUD () =
-        let wn = down.Name
-        let rn = up.Name
-        Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): resend %s, %s" wn rn wn rn)
+    else
+        Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): resend %s, %s" down.Name up.Name down.Name up.Name)
         Windows.resendDownUp w.pressId down up
-
-    match down, up with
-    | LeftDown(_), LeftUp(_)  ->
-        if Mouse.samePoint down up then
-            resendC(LeftClick(down.Info))
-        else
-            resendUD()
-    | RightDown(_), RightUp(_) ->
-        if Mouse.samePoint down up then
-            resendC(RightClick(down.Info))
-        else
-            resendUD()
-    | _ -> raise (InvalidOperationException())
 
 // The other button's down: both downs are suppressed (their ups too, EventHandler.
 // checkExitScrollUpLR, checkSuppressedDown), and scroll mode starts. Started in the hook, as the

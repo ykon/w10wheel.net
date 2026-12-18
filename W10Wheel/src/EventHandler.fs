@@ -48,7 +48,7 @@ let mutable private triggerStarted: MouseEvent = NonEvent
 let mutable private earlierDownSuppressed = false
 
 // The downs that started scroll mode of a trigger before it was changed (changeTrigger), by
-// button (buttonIndex): changed again while pressed, there can be several. Their up is
+// button (Mouse.buttonOf): changed again while pressed, there can be several. Their up is
 // suppressed before the handlers of the current trigger, which would handle it as their own
 // (e.g. the LR trigger's wait would resend it). Reset by the up or the next down of the button.
 let private canceledDowns = Array.create 5 false
@@ -60,15 +60,6 @@ let private canceledDowns = Array.create 5 false
 // not reached the hook yet, the up is dropped as alone, then the down as late, a lost click).
 // Reset by the up or the next down of the button.
 let private resentDowns = Array.create 2 false
-
-let private buttonIndex (me: MouseEvent): int =
-    match me with
-    | LeftEvent(_) -> 0
-    | RightEvent(_) -> 1
-    | MiddleEvent(_) -> 2
-    | X1Event(_) -> 3
-    | X2Event(_) -> 4
-    | _ -> raise (ArgumentException())
 
 let private initState () =
     lastEvent <- NonEvent
@@ -444,14 +435,7 @@ let private exitAndResendDrag (me: MouseEvent): nativeint option =
 
     if not dragged then
         debug "resend click" me
-
-        match me with
-        | LeftUp(info) -> Windows.resendClick(LeftClick(info))
-        | RightUp(info) -> Windows.resendClick(RightClick(info))
-        | MiddleUp(info) -> Windows.resendClick(MiddleClick(info))
-        | X1Up(info) -> Windows.resendClick(X1Click(info))
-        | X2Up(info) -> Windows.resendClick(X2Click(info))
-        | _ -> raise (InvalidOperationException())
+        Windows.resendClick (clickOf me)
 
     suppress()
 
@@ -669,7 +653,7 @@ let private __procDownLR, __procUpLR, __procDownS, __procUpS =
 let private procDown (proc: (MouseEvent -> nativeint) ref) (d: MouseEvent): nativeint =
     earlierDownSuppressed <- false
     if not (Windows.isInjectedEvent d) then
-        let i = buttonIndex d
+        let i = buttonOf d
         canceledDowns.[i] <- false
         if i < resentDowns.Length then resentDowns.[i] <- false
 
@@ -684,7 +668,7 @@ let private procDown (proc: (MouseEvent -> nativeint) ref) (d: MouseEvent): nati
     Volatile.Read(&proc.contents)(d)
 
 let private procUpBody (proc: (MouseEvent -> nativeint) ref) (u: MouseEvent): nativeint =
-    let i = buttonIndex u
+    let i = buttonOf u
     let physical = not (Windows.isInjectedEvent u)
     if physical && canceledDowns.[i] then
         canceledDowns.[i] <- false
@@ -802,7 +786,7 @@ let private changeTrigger (changed: bool): unit =
         // A pending LR trigger wait would still resend its down: cancel it, the down was
         // suppressed and so is its up
         match EventWaiter.cancel () with
-        | Some(down) when down.IsDown -> canceledDowns.[buttonIndex down] <- true
+        | Some(down) when down.IsDown -> canceledDowns.[buttonOf down] <- true
         | _ -> ()
 
         if Ctx.isScrollMode() && not (Ctx.isKeyboardScrollMode()) then
@@ -810,7 +794,7 @@ let private changeTrigger (changed: bool): unit =
             Ctx.exitScrollMode()
 
         if triggerStarted.IsDown then
-            canceledDowns.[buttonIndex triggerStarted] <- true
+            canceledDowns.[buttonOf triggerStarted] <- true
 
         // The downs suppressed by the old trigger (e.g. the LR trigger's pair) too: the new
         // handlers could take their up first (e.g. a new LR trigger wait)

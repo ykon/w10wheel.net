@@ -699,15 +699,6 @@ type LastFlags() =
     // What is known of each key's press whose up has not come yet (KeyState), by virtual-key code
     static let keys = Array.create 256 KeyState.Idle
 
-    static let buttonIndex (me: MouseEvent): int =
-        match me with
-        | LeftEvent(_) -> 0
-        | RightEvent(_) -> 1
-        | MiddleEvent(_) -> 2
-        | X1Event(_) -> 3
-        | X2Event(_) -> 4
-        | _ -> raise (ArgumentException())
-
     static let isLR (me: MouseEvent) =
         match me with
         | LeftEvent(_) | RightEvent(_) -> true
@@ -728,7 +719,7 @@ type LastFlags() =
     static let indexOf (me: MouseEvent) (isDown: bool) (lrOnly: bool) =
         let ok = if isDown then me.IsDown else me.IsUp
         if not ok || (lrOnly && not (isLR me)) then raise (ArgumentException())
-        buttonIndex me
+        Mouse.buttonOf me
 
     static let isKey (vk: int) =
         vk >= 0 && vk < keys.Length
@@ -827,14 +818,14 @@ type LastFlags() =
     static member IsSuppressedDown (me: MouseEvent): bool =
         match me with
         | LeftEvent(_) | RightEvent(_) | MiddleEvent(_) | X1Event(_) | X2Event(_) ->
-            getButton (buttonIndex me) = ButtonState.Suppressed
+            getButton (Mouse.buttonOf me) = ButtonState.Suppressed
         | _ -> false
 
     // The state of the press of the button of an event (ButtonState)
     static member ResetFor (me: MouseEvent) =
         match me with
         | LeftEvent(_) | RightEvent(_) | MiddleEvent(_) | X1Event(_) | X2Event(_) ->
-            setButton (buttonIndex me) ButtonState.Idle
+            setButton (Mouse.buttonOf me) ButtonState.Idle
         | _ -> ()
 
     (*
