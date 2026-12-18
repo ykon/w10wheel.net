@@ -1144,12 +1144,6 @@ let resendClick (mc: MouseClick) =
     | Some dst -> enqueue (Ctx.getPauseGeneration()) (createClickFor mc.Info.pt dst (uint64 resendClickTag))
     | None -> ()
 
-let resendClickDU (down:MouseEvent) (up:MouseEvent) =
-    match down, up with
-    | LeftDown(_), LeftUp(_) -> resendClick(LeftClick(down.Info))
-    | RightDown(_), RightUp(_) -> resendClick(RightClick(down.Info))
-    | _ -> raise (ArgumentException())
-
 // pressId: the press of the physical down (pressIdOf, recorded when the wait started)
 let resendDown (pressId: int) (me: MouseEvent) =
     let generation = Ctx.getPauseGeneration()

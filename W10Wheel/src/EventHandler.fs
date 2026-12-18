@@ -271,13 +271,6 @@ let private checkExitScrollUpLR (up: MouseEvent): nativeint option =
     else
         None
 
-let private passSingleEvent (me: MouseEvent): nativeint option =
-    if me.IsSingle then
-        debug "pass single event" me
-        callNextHook()
-    else
-        None
-
 let private offerEventWaiter (me: MouseEvent): nativeint option =
     // The up of the other button than the waiting down, whose own down did not reach the
     // application (e.g. suppressed by a wait canceled when Pause was turned on): an up without
@@ -478,13 +471,6 @@ let private passNotTrigger (me: MouseEvent): nativeint option =
     else
         None
 
-let private passNotTriggerLR (me: MouseEvent): nativeint option =
-    if not (Ctx.isLRTrigger()) && not (Ctx.isTriggerEvent me) then
-        debug "pass not trigger" me
-        callNextHook()
-    else
-        None
-
 let private passNotDragTrigger (me: MouseEvent): nativeint option =
     if not (Ctx.isDragTriggerEvent me) then
        debug "pass not trigger" me
@@ -501,16 +487,6 @@ let private endNotTrigger (me: MouseEvent): nativeint option =
 
 let private endPass (me: MouseEvent): nativeint option =
     endCallNextHook me ("endPass: " + me.Name)
-
-let private endUnknownEvent (me: MouseEvent): nativeint option =
-    endCallNextHook me ("unknown event: " + me.Name)
-
-let private endAfterTimeoutOrMove (me: MouseEvent): nativeint option =
-    endCallNextHook me ("pass after timeout or move?: " + me.Name)
-
-let private endSuppress (me:MouseEvent) (msg:string option): nativeint option =
-    Option.iter (fun s -> Debug.WriteLine(s)) msg
-    suppress()
 
 let private endIllegalState (me: MouseEvent): nativeint option =
     debug "illegal state" me
@@ -538,7 +514,6 @@ let private lrDown (me: MouseEvent): nativeint =
         offerEventWaiter
         checkExitScrollDown
         passPressedScrollMode
-        //passSingleEvent
         // Only to start a wait: scroll mode is left, and a wait in progress gets the down,
         // also on the excluded window (or the wait would resend its down after this one)
         passExcludedWindowLR
@@ -558,7 +533,6 @@ let private lrUp (me: MouseEvent): nativeint =
         checkResentDown
         skipFirstUp
         checkSameLastEvent
-        //checkSingleSuppressed
         checkPassedDown
         checkExitScrollUpLR
         offerEventWaiter
@@ -573,7 +547,6 @@ let private singleDown (me: MouseEvent): nativeint =
     let checkers = [
         skipResendEventSingle
         checkSameLastEvent
-        //resetLastFlags
         checkExitScrollDown
         passNotTrigger
         checkExitOtherScroll
@@ -607,7 +580,6 @@ let private dragDown (me: MouseEvent): nativeint =
     let checkers = [
         skipResendEventSingle
         checkSameLastEvent
-        //resetLastFlags
         checkExitScrollDown
         passNotDragTrigger
         checkExitOtherScroll
@@ -663,7 +635,6 @@ let private noneDown (me: MouseEvent): nativeint =
     let checkers = [
         skipResendEventSingle
         endWaitByOtherButton
-        //resetLastFlags
         checkExitScrollDown
         endPass
     ]

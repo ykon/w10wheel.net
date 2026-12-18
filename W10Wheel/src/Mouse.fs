@@ -52,18 +52,6 @@ type MouseEvent =
         | LeftUp(_) | RightUp(_) | MiddleUp(_) | X1Up(_) | X2Up(_) -> true
         | _ -> false
 
-    member self.IsSingle =
-        match self with
-        | MiddleDown(_) | MiddleUp(_) -> true
-        | X1Down(_) | X1Up(_) -> true
-        | X2Down(_) | X2Up(_) -> true
-        | _ -> false
-
-    member self.IsLR =
-        match self with 
-        | LeftDown(_) | LeftUp(_) | RightDown(_) | RightUp(_) -> true
-        | _ -> false
-
     member self.IsNone =
         match self with
         | NonEvent -> true
@@ -162,9 +150,6 @@ type Trigger =
 
 let isXButton1 (mouseData: uint32) =
     (mouseData >>> 16) = (uint32 WinAPI.XBUTTON1)
-
-let isXButton2 (mouseData: uint32) =
-    not (isXButton1 mouseData)
 
 let getTrigger = function
     | LeftEvent(_) -> LeftTrigger
