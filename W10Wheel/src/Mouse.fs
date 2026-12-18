@@ -180,20 +180,13 @@ let getTrigger = function
     | X2Event(_) -> X2Trigger
     | _ -> raise (ArgumentException())
 
-let getTriggerOfStr = function
-    | DataID.LR | "LRTrigger" -> LRTrigger
-    | DataID.Left | "LeftTrigger"  -> LeftTrigger
-    | DataID.Right | "RightTrigger" -> RightTrigger
-    | DataID.Middle | "MiddleTrigger" -> MiddleTrigger
-    | DataID.X1 | "X1Trigger" -> X1Trigger
-    | DataID.X2 | "X2Trigger" -> X2Trigger
-    | DataID.LeftDrag | "LeftDragTrigger" -> LeftDragTrigger
-    | DataID.RightDrag | "RightDragTrigger" -> RightDragTrigger
-    | DataID.MiddleDrag | "MiddleDragTrigger" -> MiddleDragTrigger
-    | DataID.X1Drag | "X1DragTrigger" -> X1DragTrigger
-    | DataID.X2Drag | "X2DragTrigger" -> X2DragTrigger
-    | DataID.None | "NoneTrigger" -> NoneTrigger
-    | e -> raise (ArgumentException(e))
+// A trigger by its stored name (its union case: LRTrigger) or its short name (DataID: LR, the stored
+// name without "Trigger"), as the properties have it
+let getTriggerOfStr (s: string): Trigger =
+    FSharpType.GetUnionCases(typeof<Trigger>)
+    |> Array.tryFind (fun c -> c.Name = s || c.Name = s + "Trigger")
+    |> Option.map (fun c -> FSharpValue.MakeUnion(c, [||]) :?> Trigger)
+    |> Option.defaultWith (fun () -> raise (ArgumentException(s)))
 
 let samePoint (me1:MouseEvent) (me2:MouseEvent) =
     (me1.Info.pt.x = me2.Info.pt.x) && (me1.Info.pt.y = me2.Info.pt.y)
