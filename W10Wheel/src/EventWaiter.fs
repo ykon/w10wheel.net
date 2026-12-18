@@ -80,9 +80,9 @@ let private fromDown (w: Wait) (d2: MouseEvent) =
 let private dispatchEvent (w: Wait) (me: MouseEvent) =
     match me with
     | Move(_) -> fromMove w
-    | LeftUp(_) | RightUp(_) -> fromUp w me
-    | LeftDown(_) | RightDown(_) -> fromDown w me
     | Cancel -> Debug.WriteLine("dispatchEvent: cancel")
+    | _ when me.IsUp -> fromUp w me
+    | _ when me.IsDown -> fromDown w me
     | _ -> raise (InvalidOperationException())
 
 // The wait ended by me, the event the hook is handling (Cancel: nothing resent): false if no wait

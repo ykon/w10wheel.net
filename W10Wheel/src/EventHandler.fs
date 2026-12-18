@@ -51,15 +51,15 @@ let mutable private earlierDownSuppressed = false
 // button (Mouse.buttonOf): changed again while pressed, there can be several. Their up is
 // suppressed before the handlers of the current trigger, which would handle it as their own
 // (e.g. the LR trigger's wait would resend it). Reset by the up or the next down of the button.
-let private canceledDowns = Array.create 5 false
+let private canceledDowns = Array.create Remap.BUTTON_COUNT false
 
-// The downs of the left and right buttons resent alone (LR trigger: the wait timed out or was
-// ended by a move) whose up had not come when the trigger was changed (changeTrigger), by button:
+// The downs resent alone (the LR trigger's buttons: the wait timed out or was ended by a
+// move) whose up had not come when the trigger was changed (changeTrigger), by button:
 // their up is resent (and the physical one suppressed) before the handlers of the current
 // trigger, which do not resend it (e.g. the middle trigger's would pass it: if the resent down has
 // not reached the hook yet, the up is dropped as alone, then the down as late, a lost click).
 // Reset by the up or the next down of the button.
-let private resentDowns = Array.create 2 false
+let private resentDowns = Array.create Remap.BUTTON_COUNT false
 
 let private initState () =
     lastEvent <- NonEvent
@@ -655,7 +655,7 @@ let private procDown (proc: (MouseEvent -> nativeint) ref) (d: MouseEvent): nati
     if not (Windows.isInjectedEvent d) then
         let i = buttonOf d
         canceledDowns.[i] <- false
-        if i < resentDowns.Length then resentDowns.[i] <- false
+        resentDowns.[i] <- false
 
         // Before the reset (see checkSameLastEvent)
         earlierDownSuppressed <- Ctx.LastFlags.IsSuppressedDown d
@@ -681,7 +681,7 @@ let private procUpBody (proc: (MouseEvent -> nativeint) ref) (u: MouseEvent): na
             debug "suppress (the down was canceled by changing the trigger)" u
             lastEvent <- u
             suppress().Value
-    elif physical && i < resentDowns.Length && resentDowns.[i] then
+    elif physical && resentDowns.[i] then
         resentDowns.[i] <- false
 
         // As checkResentDown does (after Esc, as lrUp)

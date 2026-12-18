@@ -694,15 +694,10 @@ type private ButtonState =
 type LastFlags() =
     // What became of each button's down (ButtonState): left, right, middle, X1, X2. Also set by the
     // LR trigger's wait (EventWaiter), on the same thread.
-    static let buttons = Array.create 5 ButtonState.Idle
+    static let buttons = Array.create Remap.BUTTON_COUNT ButtonState.Idle
 
     // What is known of each key's press whose up has not come yet (KeyState), by virtual-key code
     static let keys = Array.create 256 KeyState.Idle
-
-    static let isLR (me: MouseEvent) =
-        match me with
-        | LeftEvent(_) | RightEvent(_) -> true
-        | _ -> false
 
     static let getButton (i: int) = Volatile.Read(&buttons.[i])
     static let setButton (i: int) (state: ButtonState) = Volatile.Write(&buttons.[i], state)
@@ -715,10 +710,10 @@ type LastFlags() =
         else
             false
 
-    // The button of a down (set) or an up (take): the left or right one only for Resent and Passed
-    static let indexOf (me: MouseEvent) (isDown: bool) (lrOnly: bool) =
+    // The button of a down (set) or an up (take)
+    static let indexOf (me: MouseEvent) (isDown: bool) =
         let ok = if isDown then me.IsDown else me.IsUp
-        if not ok || (lrOnly && not (isLR me)) then raise (ArgumentException())
+        if not ok then raise (ArgumentException())
         Mouse.buttonOf me
 
     static let isKey (vk: int) =
@@ -748,19 +743,19 @@ type LastFlags() =
             if keys.[vk] = KeyState.Suppressed then keys.[vk] <- KeyState.LoneUp
 
     static member SetResent (down: MouseEvent): unit =
-        setButton (indexOf down true true) ButtonState.Resent
+        setButton (indexOf down true) ButtonState.Resent
 
     static member GetAndReset_ResentDown (up: MouseEvent) =
-        takeButton (indexOf up false true) ButtonState.Resent
+        takeButton (indexOf up false) ButtonState.Resent
 
     static member SetPassed (down: MouseEvent): unit =
-        setButton (indexOf down true true) ButtonState.Passed
+        setButton (indexOf down true) ButtonState.Passed
 
     static member GetAndReset_PassedDown (up: MouseEvent) =
-        takeButton (indexOf up false true) ButtonState.Passed
+        takeButton (indexOf up false) ButtonState.Passed
 
     static member SetSuppressed (down: MouseEvent): unit =
-        setButton (indexOf down true false) ButtonState.Suppressed
+        setButton (indexOf down true) ButtonState.Suppressed
 
     static member SetSuppressed (down: KeyboardEvent) =
         match down with
@@ -800,14 +795,14 @@ type LastFlags() =
 
     // The downs suppressed whose up has not come yet (left, right, middle, X1, X2); resets them
     static member TakeSuppressedDowns (): bool[] =
-        Array.init 5 (fun i -> takeButton i ButtonState.Suppressed)
+        Array.init buttons.Length (fun i -> takeButton i ButtonState.Suppressed)
 
-    // The downs resent alone whose up has not come yet (left, right); resets them
+    // The downs resent alone whose up has not come yet (left, right, middle, X1, X2); resets them
     static member TakeResentDowns (): bool[] =
-        Array.init 2 (fun i -> takeButton i ButtonState.Resent)
+        Array.init buttons.Length (fun i -> takeButton i ButtonState.Resent)
 
     static member GetAndReset_SuppressedDown (up: MouseEvent) =
-        takeButton (indexOf up false false) ButtonState.Suppressed
+        takeButton (indexOf up false) ButtonState.Suppressed
 
     static member GetAndReset_SuppressedDown (up: KeyboardEvent) =
         match up with

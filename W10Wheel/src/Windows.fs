@@ -419,9 +419,10 @@ let private packDirect (pressId: int) (targetBtn: int): int =
 let private unpackDirect (packed: int): (int * int) option =
     if packed < 0 then None else Some(packed >>> 4, packed &&& 0xF)
 
-// The remap target resolved when resendDown ran, per left/right physical button, so resendUp
-// and releaseRemappedDowns release the exact same target even if remap config changes while held.
-let private resentTargets = Array.init 2 (fun _ -> ref (NO_PRESS, Remap.Target.NoChange))
+// The remap target resolved when resendDown ran, per physical button (those of the double
+// trigger's pair are resent), so resendUp and releaseRemappedDowns release the exact same target
+// even if remap config changes while held.
+let private resentTargets = Array.init Remap.BUTTON_COUNT (fun _ -> ref (NO_PRESS, Remap.Target.NoChange))
 
 let private clearResentTargetIf (srcButton: int) (expectedId: int) =
     if srcButton >= 0 && srcButton < resentTargets.Length then
@@ -604,12 +605,9 @@ let dropLoneUp (button: int) (info: HookInfo): bool =
         else
             false
 
-// dropLoneUp for a left or right up (on the hook thread)
+// dropLoneUp for an up of the double trigger's pair (on the hook thread); false for another event
 let dropLoneUpOf (up: MouseEvent): bool =
-    match up with
-    | LeftUp(info) -> dropLoneUp 0 info
-    | RightUp(info) -> dropLoneUp 1 info
-    | _ -> false
+    up.IsUp && dropLoneUp (Mouse.buttonOf up) up.Info
 
 // Whether an up would be dropped as an up without its down (as dropLoneUp tells, without ending its
 // press): before it is offered to the LR trigger's wait (on the hook thread)
@@ -618,12 +616,9 @@ let isLoneUp (up: MouseEvent): bool =
     let button = Mouse.buttonOf up
     Volatile.Read(&remappedDirect.[button]) < 0 && hasNoDownPassed button up.Info
 
-// The ID of the current press of the button of a left or right event (on the hook thread)
+// The ID of the current press of the button of an event (on the hook thread)
 let pressIdOf (me: MouseEvent): int =
-    match me with
-    | LeftEvent(_) -> presses.[0].id
-    | RightEvent(_) -> presses.[1].id
-    | _ -> raise (ArgumentException())
+    presses.[Mouse.buttonOf me].id
 
 // Releases any target buttons whose physical buttons are still tracked as remapped-down
 // (direct remap, LR-resent down that passed hook, or LR-resent down still queued).
@@ -708,7 +703,7 @@ let resetRemapState () =
             || (p.id <> NO_PRESS && p.downPassedId = p.id && p.downPassedButton >= 0 && p.downPassedButton <> i)
             // The LR trigger's down resent as another button only (as releaseRemappedDowns): one
             // resent as it is (not remapped) is kept, its up resent later passes
-            || (i < resentTargets.Length && p.id <> NO_PRESS
+            || (p.id <> NO_PRESS
                 && (match Volatile.Read(&resentTargets.[i].contents) with
                     | id, Remap.Target.Button dst -> id = p.id && dst <> i
                     | _ -> false)))
@@ -1141,11 +1136,8 @@ let resendClick (mc: MouseClick) =
 // pressId: the press of the physical down (pressIdOf, recorded when the wait started)
 let resendDown (pressId: int) (me: MouseEvent) =
     let generation = Ctx.getPauseGeneration()
-    let srcButton =
-        match me with
-        | LeftDown(_) -> 0
-        | RightDown(_) -> 1
-        | _ -> raise (ArgumentException())
+    if not me.IsDown then raise (ArgumentException())
+    let srcButton = Mouse.buttonOf me
     let target =
         if Ctx.isPaused () || not (Remap.isActive ()) then
             Remap.Target.NoChange
@@ -1162,11 +1154,8 @@ let resendDown (pressId: int) (me: MouseEvent) =
 // The up of a down resent alone, for the physical up (suppressed) of the current press: called
 // on the hook thread
 let resendUp (me: MouseEvent) =
-    let srcButton =
-        match me with
-        | LeftUp(_) -> 0
-        | RightUp(_) -> 1
-        | _ -> raise (ArgumentException())
+    if not me.IsUp then raise (ArgumentException())
+    let srcButton = Mouse.buttonOf me
     let id = pressIdOf me
     let recordedId, target = Volatile.Read(&resentTargets.[srcButton].contents)
     if recordedId = id then
@@ -1189,13 +1178,10 @@ let resendUp (me: MouseEvent) =
 // as one batch, like resendClick: 10 ms apart, the up with retries and waited for at exit.
 let resendDownUp (pressId: int) (down: MouseEvent) (up: MouseEvent) =
     let generation = Ctx.getPauseGeneration()
-    let srcButton =
-        match down, up with
-        | LeftDown(_), LeftUp(_) -> 0
-        | RightDown(_), RightUp(_) -> 1
-        // Not of different buttons: the other button's up passes as it is (EventHandler.
-        // offerEventWaiter)
-        | _ -> raise (ArgumentException())
+    // Not of different buttons: the other button's up passes as it is (EventHandler.
+    // offerEventWaiter). SameButton is also true for an up and a down: both checked.
+    if not (down.IsDown && up.IsUp && down.SameButton up) then raise (ArgumentException())
+    let srcButton = Mouse.buttonOf down
     match resolveResendButton srcButton with
     | Some dst ->
         let extra = resendExtra ResendKind.Plain srcButton NO_PRESS
