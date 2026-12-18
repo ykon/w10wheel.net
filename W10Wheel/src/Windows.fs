@@ -466,7 +466,7 @@ let private sendRemapDown (srcButton: int) (pressId: int) (targetButton: int) (p
 let private sendRemapUp (srcButton: int) (pressId: int) (targetButton: int) (pt: WinAPI.POINT) =
     enqueue (Ctx.getPauseGeneration()) [| createButtonInput pt targetButton false (remapExtra ResendKind.Release srcButton pressId) |]
 
-// The up of a down resent by the LR trigger (resendDown), as the button it was sent as
+// The up of a down resent by the double trigger (resendDown), as the button it was sent as
 let private sendResentUp (srcButton: int) (pressId: int) (targetButton: int) (pt: WinAPI.POINT) =
     enqueue (Ctx.getPauseGeneration()) [| createButtonInput pt targetButton false (resendExtra ResendKind.Release srcButton pressId) |]
 
@@ -508,7 +508,7 @@ let dropResent (button: int) (isDown: bool) (info: HookInfo): bool =
 // A button still held by direct remapping has had its up missed (e.g. Windows skipped the hook):
 // the button sent for it is released now, before the triggers, which may take this down
 // (applyDirectRemap would not see it, e.g. the scroll trigger pressed out of an excluded program).
-// So is a down resent as another button that has passed the hook (the LR trigger's,
+// So is a down resent as another button that has passed the hook (the double trigger's,
 // remappedDownsPassed) with no up queued for it: its up was missed too, the other button would stay
 // pressed. One not passed yet is dropped when it comes (dropResent: not of this press).
 let handlingButton (button: int) (isDown: bool) (info: HookInfo) =
@@ -580,7 +580,7 @@ let handledButton (button: int) (isDown: bool) (info: HookInfo) (passed: bool) =
 // up is queued already (e.g. a remapped down sent late, after the mapping was turned off: the up
 // queued releases it, the physical up would pass alone). A down sent as another button whose up is
 // not queued is still held: the physical up releases it (applyDirectRemap), also after ending the
-// LR trigger's wait of the other button.
+// double trigger's wait of the other button.
 let private hasNoDownPassed (button: int) (info: HookInfo): bool =
     let p = presses.[button]
     let downPassed =
@@ -610,7 +610,7 @@ let dropLoneUpOf (up: MouseEvent): bool =
     up.IsUp && dropLoneUp (Mouse.buttonOf up) up.Info
 
 // Whether an up would be dropped as an up without its down (as dropLoneUp tells, without ending its
-// press): before it is offered to the LR trigger's wait (on the hook thread)
+// press): before it is offered to the double trigger's wait (on the hook thread)
 let isLoneUp (up: MouseEvent): bool =
     if not up.IsUp then raise (ArgumentException())
     let button = Mouse.buttonOf up
@@ -621,7 +621,7 @@ let pressIdOf (me: MouseEvent): int =
     presses.[Mouse.buttonOf me].id
 
 // Releases any target buttons whose physical buttons are still tracked as remapped-down
-// (direct remap, LR-resent down that passed hook, or LR-resent down still queued).
+// (direct remap, a down resent by the double trigger that passed the hook, or one still queued).
 let releaseRemappedDowns () =
     InputThread.assertInputThread "Windows.releaseRemappedDowns"
     let pt = Host.getCursorPos () |> Option.defaultValue (WinAPI.POINT(0, 0))
@@ -671,9 +671,9 @@ let releaseRemappedDowns () =
 // reached the application too) is not taken for an up without its down (dropLoneUp). A down resent
 // alone still queued for a press whose up has not been resent (releasesQueued) is dropped when it
 // comes (as after a passed up, dropResent), or it would reach the application alone and the button
-// stay pressed (e.g. the LR trigger's wait timed out, then the up missed); one whose up is queued
-// passes with it (the click is whole). The press IDs are kept (resent events in flight are still
-// told). On the input thread, as the hooks.
+// stay pressed (e.g. the double trigger's wait timed out, then the up missed); one whose up is
+// queued passes with it (the click is whole). The press IDs are kept (resent events in flight are
+// still told). On the input thread, as the hooks.
 let forgetPresses () =
     InputThread.assertInputThread "Windows.forgetPresses"
     releaseRemappedDowns ()
@@ -691,7 +691,8 @@ let setForgetPresses () =
 // The mapping applied, or turned on or off by a trigger change (Remap.resetHeld): the presses held as
 // remapped are not continued. Their targets are released now, and the physical up of their button,
 // which comes later, is dropped as an up whose down did not reach the application (dropLoneUp; the
-// LR trigger's up resent for it sends nothing, its down's release sent first: markResentReleased).
+// double trigger's up resent for it sends nothing, its down's release sent first:
+// markResentReleased).
 // Nothing is held as remapped after it, so an inactive mapping passes the buttons as before remapping
 // existed (Dispatcher.procMouse). On the input thread, as the hook.
 let resetRemapState () =
@@ -701,8 +702,8 @@ let resetRemapState () =
             let p = presses.[i]
             Volatile.Read(&remappedDirect.[i]) >= 0
             || (p.id <> NO_PRESS && p.downPassedId = p.id && p.downPassedButton >= 0 && p.downPassedButton <> i)
-            // The LR trigger's down resent as another button only (as releaseRemappedDowns): one
-            // resent as it is (not remapped) is kept, its up resent later passes
+            // The double trigger's down resent as another button only (as releaseRemappedDowns):
+            // one resent as it is (not remapped) is kept, its up resent later passes
             || (p.id <> NO_PRESS
                 && (match Volatile.Read(&resentTargets.[i].contents) with
                     | id, Remap.Target.Button dst -> id = p.id && dst <> i

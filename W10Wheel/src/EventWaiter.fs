@@ -10,7 +10,7 @@ open System.Diagnostics
 
 open Mouse
 
-// The wait of the LR trigger (and of the Left and Right triggers) for the second button: started by
+// The wait of the double triggers (Trigger.Pair) for the second button: started by
 // the mouse hook at the trigger's down (suppressed), ended by the event that decides it (the other
 // button's down starts scroll mode, the same button's up resends a click, a move or another button
 // resends the down) or by the timeout (the down resent). All on the input thread, which runs the
@@ -65,7 +65,7 @@ let private fromDown (w: Wait) (d2: MouseEvent) =
     Ctx.LastFlags.SetSuppressed w.down
     Ctx.LastFlags.SetSuppressed d2
 
-    // The keyboard trigger's scroll mode is on (see EventHandler.passPressedScrollMode): the LR
+    // The keyboard trigger's scroll mode is on (see EventHandler.passPressedScrollMode): the double
     // trigger ends it instead of starting one, as another trigger does. Neither started if it was
     // on when the wait started and has ended since (the keyboard trigger released in between): the
     // trigger was pressed to end it.

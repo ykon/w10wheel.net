@@ -5,12 +5,12 @@
  * Licensed under the MIT License.
  *)
 
-// The thread of the input: the low-level hooks, the LR trigger's wait (its timer), RawInput (its
-// window) and all the state of the triggers. Apart from the UI thread (the tray icon, the menu, the
-// dialogs, the properties files), so that nothing done there holds the hooks: Windows waits for a
-// hook at each input event (the cursor does not move meanwhile), and passes the event on without
-// it after LowLevelHooksTimeout (200 ms here), or removes it. The settings dialog takes about 0.4 s
-// to be made the first time. The sender keeps its own thread (Windows).
+// The thread of the input: the low-level hooks, the double trigger's wait (its timer), RawInput
+// (its window) and all the state of the triggers. Apart from the UI thread (the tray icon, the
+// menu, the dialogs, the properties files), so that nothing done there holds the hooks: Windows
+// waits for a hook at each input event (the cursor does not move meanwhile), and passes the event
+// on without it after LowLevelHooksTimeout (200 ms here), or removes it. The settings dialog takes
+// about 0.4 s to be made the first time. The sender keeps its own thread (Windows).
 //
 // The rule: the state of the input is changed on this thread only, its settings included. It runs
 // the hooks' calls, the timer and RawInput itself; anything else is asked by the UI thread

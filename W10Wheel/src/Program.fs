@@ -73,8 +73,8 @@ let private closeAll () =
         Windows.beginClose()
         WinHook.unhook()
 
-        // Cancel an LR trigger wait: after its timeout it would resend a down whose up does not
-        // come any more (the hook is removed)
+        // Cancel a double trigger's wait: after its timeout it would resend a down whose up does
+        // not come any more (the hook is removed)
         EventWaiter.cancel () |> ignore
 
         // Exiting while scrolling (e.g. --sendExit): restore the cursor and unregister RawInput.

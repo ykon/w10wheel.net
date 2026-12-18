@@ -151,7 +151,7 @@ let mutable private resumeMouseHook: unit -> string option = (fun () -> None)
 // physical ups pass W10Wheel since. Recorded when inputs are queued: the sender (on its own thread)
 // does not send the wheel events queued before, even if Pause has been turned off again by
 // then. (The resent downs and ups are checked by the hook: Windows.dropResent.) Changed on the
-// input thread only (the LR trigger's wait is canceled there at the same time).
+// input thread only (the double trigger's wait is canceled there at the same time).
 let private pauseGeneration = ref 0
 let getPauseGeneration () = Volatile.Read(&pauseGeneration.contents)
 
@@ -483,7 +483,7 @@ type private Scroll() =
         WinCursor.restore() |> ignore
 
     // Not while in scroll mode: the handlers end it before, another trigger's included (for the
-    // LR trigger, EventWaiter.fromDown). Refused while exiting or paused. Scroll mode starts
+    // double trigger, EventWaiter.fromDown). Refused while exiting or paused. Scroll mode starts
     // and ends on the input thread only (the triggers, Pause, the resets, the exit): with no lock.
     static member Start (info: HookInfo) =
         InputThread.assertInputThread "Scroll.Start"
@@ -610,7 +610,7 @@ let isReleasedScrollMode () = Scroll.ReleasedMode
 let isPressedScrollMode () = Scroll.IsMode && not (Scroll.ReleasedMode)
 
 // Pressed scroll mode started by a mouse trigger: the ups of mouse triggers end only this one.
-// The keyboard trigger can start scroll mode while their buttons are pressed (e.g. while the LR
+// The keyboard trigger can start scroll mode while their buttons are pressed (e.g. while the double
 // trigger waits); their ups are then suppressed like their downs.
 let isPressedMouseScrollMode () = isPressedScrollMode() && not Scroll.ByKeyboard
 let isKeyboardScrollMode () = Scroll.IsMode && Scroll.ByKeyboard
@@ -689,12 +689,12 @@ type private KeyState =
 // What became of the down of a button's press, for its up (whose up has not come yet): one at a
 // time, the last set kept. Reset at every physical down and up of the button (EventHandler.procDown,
 // procUp): the press is new, or over.
-// - Suppressed: its down was suppressed (e.g. to leave scroll mode, or the LR trigger's pair): its
-//   up is suppressed too.
-// - Resent: its down was resent alone (the LR trigger's wait timed out or was ended by a move or
-//   the other button's up; left and right only): its up is resent.
-// - Passed: its down passed (in the LR trigger's pressed scroll mode, or over an excluded window;
-//   left and right only): its up passes.
+// - Suppressed: its down was suppressed (e.g. to leave scroll mode, or the double trigger's
+//   pair): its up is suppressed too.
+// - Resent: its down was resent alone (the double trigger's wait timed out or was ended by a move
+//   or the other button's up): its up is resent.
+// - Passed: its down passed (in the double trigger's pressed scroll mode, or over an excluded
+//   window): its up passes.
 [<RequireQualifiedAccess>]
 type private ButtonState =
     | Idle
@@ -704,7 +704,7 @@ type private ButtonState =
 
 type LastFlags() =
     // What became of each button's down (ButtonState): left, right, middle, X1, X2. Also set by the
-    // LR trigger's wait (EventWaiter), on the same thread.
+    // double trigger's wait (EventWaiter), on the same thread.
     static let buttons = Array.create Remap.BUTTON_COUNT ButtonState.Idle
 
     // What is known of each key's press whose up has not come yet (KeyState), by virtual-key code
@@ -1608,8 +1608,8 @@ let private saveDefaults () =
         setSettings defaultProp
         defaultSaved <- true
 
-// Set by EventWaiter (setOfferEW): an LR trigger wait for a down at a point excluded now ends, its
-// down resent (EventWaiter.endIfExcluded)
+// Set by EventWaiter (setOfferEW): a double trigger's wait for a down at a point excluded now
+// ends, its down resent (EventWaiter.endIfExcluded)
 let mutable private endWaitIfExcluded: unit -> unit = ignore
 let setEndWaitIfExcluded f = endWaitIfExcluded <- f
 
@@ -1645,7 +1645,7 @@ let private newListFile list ext defaults onLoad notRead notSaved =
       file = { loaded = false; loadError = None; storeError = None }
       stored = [||]; rewrite = false; name = None }
 
-// The excluded programs: none by default. Set by a load with the LR trigger wait ended where
+// The excluded programs: none by default. Set by a load with the double trigger's wait ended where
 // excluded now and scroll mode left, as one step on the input thread. applyProperties has left
 // scroll mode, but a trigger pressed since (the input thread runs between the steps of a load) was
 // handled with the list running then: its scroll would go on, and its wait start one, in a program
@@ -2822,8 +2822,8 @@ let setForgetPresses f = forgetPresses <- f
 [<RequireQualifiedAccess>]
 type private ScrollReset = Keep | Mouse | Keyboard | Any
 
-// What it does with the buttons' records: keeps them; resets those of the mouse handlers (the LR
-// trigger's wait canceled, LastFlags' buttons); or also forgets the presses of the hook
+// What it does with the buttons' records: keeps them; resets those of the mouse handlers (the
+// double trigger's wait canceled, LastFlags' buttons); or also forgets the presses of the hook
 // (Windows.forgetPresses: their ups may have been missed)
 [<RequireQualifiedAccess>]
 type private ButtonsReset = Keep | Reset | Forget
@@ -2863,8 +2863,8 @@ let private resetState (r: Reset) =
             // before and sent after its physical up is dropped by the hook (Windows.dropResent). As
             // Pause does (again for it: as it is).
             newPauseGeneration ()
-            // Cancel the LR trigger wait before the buttons are reset: its timeout would set their
-            // state again after it (its down resent, with no up resent for it)
+            // Cancel the double trigger's wait before the buttons are reset: its timeout would set
+            // their state again after it (its down resent, with no up resent for it)
             offerEW(Cancel) |> ignore
             initStateMEH()
 
@@ -2907,7 +2907,7 @@ let keyboardHookGone () =
 // while the old one was still installed missed nothing: this is not called then.
 mouseHookLost <- (fun () ->
     Debug.WriteLine("mouseHookLost")
-    // As initState: the LR trigger's wait is canceled (its down not resent)
+    // As initState: the double trigger's wait is canceled (its down not resent)
     resetState RESET_MOUSE_HOOK_LOST)
 
 // The session was locked or unlocked, or the system suspended or resumed (SessionEvents): the hooks
@@ -2924,11 +2924,11 @@ let inputLost () =
         resetState RESET_INPUT_LOST
 
 // The mouse hook is removed while paused (Pause.Mode), so nothing the handlers wait for completes:
-// e.g. the LR trigger wait would resend a down after the timeout although the up has already
+// e.g. the double trigger's wait would resend a down after the timeout although the up has already
 // passed. Cancel the wait and reset their state (scroll mode is left by Scroll.SetPause), as at
 // the exit.
 onPauseOn <- (fun () ->
-    // A down resent by W10Wheel (LR trigger) waits for W10Wheel to resend its up when the
+    // A down resent by W10Wheel (double trigger) waits for W10Wheel to resend its up when the
     // physical up comes. While paused the physical up passes instead and releases it; a resent
     // down not sent yet is not sent (Windows.sendBatch).
     resetState RESET_PAUSE_ON)
