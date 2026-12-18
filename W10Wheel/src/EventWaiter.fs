@@ -58,6 +58,17 @@ let private fromUp (w: Wait) (up: MouseEvent) =
         Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): resend %s, %s" down.Name up.Name down.Name up.Name)
         Windows.resendDownUp w.pressId down up
 
+// Scroll mode could not start (RawInput could not be registered, see Ctx.Scroll.Start, or W10Wheel
+// is exiting): both downs are resent in their order, as a timeout resends the first (fromTimeout),
+// and their ups at their physical ups (EventHandler.checkResentDown), as the other triggers pass
+// their down and up then (EventHandler.passNotStartedScroll). Suppressed, both clicks would be lost.
+let private resendNotStarted (w: Wait) (d2: MouseEvent) =
+    Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): scroll mode not started, resend both" w.down.Name d2.Name)
+    Windows.resendDown w.pressId w.down
+    Ctx.LastFlags.SetResent w.down
+    Windows.resendDown (Windows.pressIdOf d2) d2
+    Ctx.LastFlags.SetResent d2
+
 // The other button's down: both downs are suppressed (their ups too, EventHandler.
 // checkExitScrollUpDouble, checkSuppressedDown), and scroll mode starts. Started in the hook, as the
 // other triggers start it.
@@ -76,6 +87,8 @@ let private fromDown (w: Wait) (d2: MouseEvent) =
     else
         Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): start scroll mode" w.down.Name d2.Name)
         Ctx.startScrollMode d2.Info
+        if not (Ctx.isScrollMode()) then
+            resendNotStarted w d2
 
 let private dispatchEvent (w: Wait) (me: MouseEvent) =
     match me with

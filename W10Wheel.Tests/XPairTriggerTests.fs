@@ -353,6 +353,30 @@ let ``N15 the locked scroll ended by a button of the pair: its up does not end t
             scrolling ()
 
 [<Fact>]
+let ``N16 the pair whose scroll cannot start resends both downs, and their ups`` () =
+    // RawInput refused: as the LR trigger, both clicks reach the application in their order
+    for c in cases do
+        for first, second in orders c do
+            reset c.trigger DataID.None
+            rawInputFails <- true
+            try
+                eq Suppress (down first 10 10 100)
+                eq Suppress (down second 10 10 120)
+                notScrolling ()
+                sentAndPassed [ (first, true); (second, true) ]
+                eq Suppress (up second 10 10 200)
+                eq Suppress (up first 10 10 220)
+                sentAndPassed [ (second, false); (first, false) ]
+                notScrolling ()
+                Assert.True(noneSent 50)
+            finally
+                rawInputFails <- false
+            // RawInput registered again: the pair starts the scroll
+            eq Suppress (down first 10 10 300)
+            eq Suppress (down second 10 10 320)
+            scrolling ()
+
+[<Fact>]
 let ``R-1 the X button remapped: its resent down and up are of the target`` () =
     for c in cases do
         reset c.trigger DataID.None
