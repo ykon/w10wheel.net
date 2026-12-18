@@ -2352,11 +2352,11 @@ let private triggerItems =
     [DataID.LR, DataID.LR + " (Left <<-->> Right)";
      DataID.Left, DataID.Left + " (Left -->> Right)";
      DataID.Right, DataID.Right + " (Right -->> Left)";
-     DataID.LX1, DataID.LX1 + " (Left <<-->> X1)"; DataID.LX2, DataID.LX2 + " (Left <<-->> X2)";
-     DataID.RX1, DataID.RX1 + " (Right <<-->> X1)"; DataID.RX2, DataID.RX2 + " (Right <<-->> X2)";
      DataID.Middle, DataID.Middle; DataID.X1, DataID.X1; DataID.X2, DataID.X2;
      DataID.LeftDrag, DataID.LeftDrag; DataID.RightDrag, DataID.RightDrag;
-     DataID.MiddleDrag, DataID.MiddleDrag; DataID.X1Drag, DataID.X1Drag; DataID.X2Drag, DataID.X2Drag]
+     DataID.MiddleDrag, DataID.MiddleDrag; DataID.X1Drag, DataID.X1Drag; DataID.X2Drag, DataID.X2Drag;
+     DataID.LX1, DataID.LX1 + " (Left <<-->> X1)"; DataID.LX2, DataID.LX2 + " (Left <<-->> X2)";
+     DataID.RX1, DataID.RX1 + " (Right <<-->> X1)"; DataID.RX2, DataID.RX2 + " (Right <<-->> X2)"]
 
 // The mouse trigger shown in the settings dialog: the last one while it is None
 let private getShownMouseTrigger () =

@@ -492,10 +492,11 @@ let ``R-9b a trigger change to a conflict: the target released at the change`` (
         Assert.True(noneSent 50)
 
 [<Fact>]
-let ``S-2 the new triggers are listed after Right, named as the LR trigger`` () =
+let ``S-2 the new triggers are listed last, after X2Drag, named as the LR trigger`` () =
     let items = Ctx.ForTests.triggerItems ()
     let values = items |> List.map fst
-    let i = values |> List.findIndex ((=) DataID.Right)
+    let i = values |> List.findIndex ((=) DataID.X2Drag)
+    Assert.Equal(values.Length, i + 5)
     Assert.Equal<string list>(
         [ DataID.LX1; DataID.LX2; DataID.RX1; DataID.RX2 ], values |> List.skip (i + 1) |> List.take 4)
     let texts = items |> List.map snd |> List.skip (i + 1) |> List.take 4
