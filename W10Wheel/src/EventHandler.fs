@@ -88,7 +88,8 @@ let private debug (msg: string) (me: MouseEvent) =
 // The injected events pass: W10Wheel's own resends (checked by the hook before, see
 // Windows.dropResent) and those of other software. A resent up cannot come before its down:
 // the down is queued first and the sender sends in order, so they are not reordered here.
-let private skipResendEventLR (me: MouseEvent): nativeint option =
+// The same for all the handlers: the debug output only tells which kind passed.
+let private skipInjectedEvent (me: MouseEvent): nativeint option =
     if not (Windows.isInjectedEvent me) then
         None
     elif Windows.isResendClickEvent me then
@@ -96,16 +97,6 @@ let private skipResendEventLR (me: MouseEvent): nativeint option =
         callNextHook()
     elif Windows.isResendEvent me then
         debug "pass resend event" me
-        callNextHook()
-    else
-        debug "pass other software event" me
-        callNextHook()
-
-let private skipResendEventSingle (me: MouseEvent): nativeint option =
-    if not (Windows.isInjectedEvent me) then
-        None
-    elif Windows.isResendClickEvent me then
-        debug "pass resendClick event" me
         callNextHook()
     else
         debug "pass other software event" me
@@ -505,7 +496,7 @@ let rec private getResult (cs:Checkers) (me:MouseEvent): nativeint =
 let private lrDown (me: MouseEvent): nativeint =
     //Debug.WriteLine("lrDown")
     let checkers = [
-        skipResendEventLR
+        skipInjectedEvent
         checkSameLastEvent
         // A wait in progress gets the down first, whatever the scroll mode: started during the
         // keyboard trigger's scroll mode, the second down ends it (see EventWaiter.fromDown),
@@ -526,7 +517,7 @@ let private lrDown (me: MouseEvent): nativeint =
 let private lrUp (me: MouseEvent): nativeint =
     //Debug.WriteLine("lrUp")
     let checkers = [
-        skipResendEventLR
+        skipInjectedEvent
         checkEscape
         // The down was resent: its up must be resent (and the down it follows), even without a
         // last event (skipFirstUp would pass this up, and the hook drop the down not sent yet)
@@ -545,7 +536,7 @@ let private lrUp (me: MouseEvent): nativeint =
 let private singleDown (me: MouseEvent): nativeint =
     //Debug.WriteLine("singleDown")
     let checkers = [
-        skipResendEventSingle
+        skipInjectedEvent
         checkSameLastEvent
         checkExitScrollDown
         passNotTrigger
@@ -562,7 +553,7 @@ let private singleDown (me: MouseEvent): nativeint =
 let private singleUp (me: MouseEvent): nativeint =
     //Debug.WriteLine("singleUp")
     let checkers = [
-        skipResendEventSingle
+        skipInjectedEvent
         checkEscape
         skipFirstUp
         checkSameLastEvent
@@ -578,7 +569,7 @@ let private singleUp (me: MouseEvent): nativeint =
 let private dragDown (me: MouseEvent): nativeint =
     //Debug.WriteLine("dragDown")
     let checkers = [
-        skipResendEventSingle
+        skipInjectedEvent
         checkSameLastEvent
         checkExitScrollDown
         passNotDragTrigger
@@ -594,7 +585,7 @@ let private dragDown (me: MouseEvent): nativeint =
 let private dragUp (me: MouseEvent): nativeint =
     //Debug.WriteLine("dragUp")
     let checkers = [
-        skipResendEventSingle
+        skipInjectedEvent
         checkEscape
         skipFirstUp
         checkSameLastEvent
@@ -633,7 +624,7 @@ let private endWaitByOtherButton (me: MouseEvent): nativeint option =
 let private noneDown (me: MouseEvent): nativeint =
     //Debug.WriteLine("noneDown")
     let checkers = [
-        skipResendEventSingle
+        skipInjectedEvent
         endWaitByOtherButton
         checkExitScrollDown
         endPass
@@ -644,7 +635,7 @@ let private noneDown (me: MouseEvent): nativeint =
 let private noneUp (me: MouseEvent): nativeint =
     //Debug.WriteLine("noneUp")
     let checkers = [
-        skipResendEventSingle
+        skipInjectedEvent
         checkEscape
         checkSuppressedDown
         endWaitByOtherButton
