@@ -362,6 +362,7 @@ let ``R-1 the X button remapped: its resent down and up are of the target`` () =
         sentAndPassed [ (Middle, true) ]
         eq Suppress (up c.x 10 10 400)
         sentAndPassed [ (Middle, false) ]
+        Assert.True(noneSent 50)
 
         // Its click
         eq Suppress (down c.x 10 10 500)
@@ -437,6 +438,7 @@ let ``R-6 the resent down still queued when the input is lost is released after 
         Ctx.inputLost ()
         releaseSender ()
         sentAndPassed [ (Middle, true); (Middle, false) ]
+        Assert.True(noneSent 50)
 
 [<Fact>]
 let ``R-7 Pause releases the target of the resent down`` () =
@@ -448,6 +450,7 @@ let ``R-7 Pause releases the target of the resent down`` () =
         sentAndPassed [ (Middle, true) ]
         setPaused true
         Assert.Equal<(Button * bool) list>([ (Middle, false) ], sentButtons 1)
+        Assert.True(noneSent 50)
 
 [<Fact>]
 let ``R-8 after Esc the physical up releases the target`` () =
@@ -461,6 +464,7 @@ let ``R-8 after Esc the physical up releases the target`` () =
         Assert.True(noneSent 50)
         eq Suppress (up c.x 10 10 400)
         sentAndPassed [ (Middle, false) ]
+        Assert.True(noneSent 50)
 
 [<Fact>]
 let ``R-9a a trigger change with no conflict: the target released at the physical up`` () =
@@ -474,6 +478,7 @@ let ``R-9a a trigger change with no conflict: the target released at the physica
         Assert.True(noneSent 50)
         eq Suppress (up c.x 10 10 400)
         sentAndPassed [ (Middle, false) ]
+        Assert.True(noneSent 50)
 
 [<Fact>]
 let ``R-9b a trigger change to a conflict: the target released at the change`` () =
