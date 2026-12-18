@@ -140,6 +140,10 @@ type Trigger =
     | LRTrigger
     | LeftTrigger
     | RightTrigger
+    | LX1Trigger
+    | LX2Trigger
+    | RX1Trigger
+    | RX2Trigger
     | MiddleTrigger
     | X1Trigger
     | X2Trigger
@@ -161,6 +165,10 @@ type Trigger =
     member self.Pair: (int * int) option =
         match self with
         | LRTrigger | LeftTrigger | RightTrigger -> Some(0, 1)
+        | LX1Trigger -> Some(0, 3)
+        | LX2Trigger -> Some(0, 4)
+        | RX1Trigger -> Some(1, 3)
+        | RX2Trigger -> Some(1, 4)
         | _ -> None
 
     member self.IsDouble = self.Pair.IsSome

@@ -93,6 +93,14 @@
     [<Literal>]
     let Right = "Right"
     [<Literal>]
+    let LX1 = "LX1"
+    [<Literal>]
+    let LX2 = "LX2"
+    [<Literal>]
+    let RX1 = "RX1"
+    [<Literal>]
+    let RX2 = "RX2"
+    [<Literal>]
     let Middle = "Middle"
     [<Literal>]
     let X1 = "X1"

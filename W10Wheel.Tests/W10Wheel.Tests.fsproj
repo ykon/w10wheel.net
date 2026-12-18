@@ -11,6 +11,7 @@
     <Compile Include="KeyboardTests.fs" />
     <Compile Include="MouseTests.fs" />
     <Compile Include="TriggerTests.fs" />
+    <Compile Include="XPairTriggerTests.fs" />
     <Compile Include="ExclusionTests.fs" />
     <Compile Include="HScrollTests.fs" />
     <Compile Include="NotchSoundTests.fs" />

@@ -2352,6 +2352,8 @@ let private triggerItems =
     [DataID.LR, DataID.LR + " (Left <<-->> Right)";
      DataID.Left, DataID.Left + " (Left -->> Right)";
      DataID.Right, DataID.Right + " (Right -->> Left)";
+     DataID.LX1, DataID.LX1 + " (Left <<-->> X1)"; DataID.LX2, DataID.LX2 + " (Left <<-->> X2)";
+     DataID.RX1, DataID.RX1 + " (Right <<-->> X1)"; DataID.RX2, DataID.RX2 + " (Right <<-->> X2)";
      DataID.Middle, DataID.Middle; DataID.X1, DataID.X1; DataID.X2, DataID.X2;
      DataID.LeftDrag, DataID.LeftDrag; DataID.RightDrag, DataID.RightDrag;
      DataID.MiddleDrag, DataID.MiddleDrag; DataID.X1Drag, DataID.X1Drag; DataID.X2Drag, DataID.X2Drag]
@@ -2547,9 +2549,9 @@ let private createSettingsDialog () =
                              "Trigger key", keyboardItems, (fun id -> Keyboard.getVKCode id = getTargetVKCode()), setTargetVKCode,
                              tip = "The key that starts scroll mode\nThe keys sent by other software (autofill, macros, key remapping tools) are not triggers", key = "keyboardHook, targetVKCode")
     trigger.AddGap()
-    // The wait for the second button: the LR, Left and Right triggers only (EventWaiter)
+    // The wait for the second button: the double triggers only (EventWaiter)
     addTime trigger DataID.pollTimeout 50 500 isDoubleTrigger
-        "How long the LR, Left and Right triggers wait for the other button"
+        "How long the two-button triggers wait for the other button"
     // The lock by a quick release: not for the drag triggers (EventHandler.dragUp), but for the
     // keyboard trigger (KEventHandler.checkExitScrollUp)
     addTime trigger DataID.scrollLocktime 150 500
@@ -2967,3 +2969,5 @@ module internal ForTests =
     let defaultSetting (key: string) = defaultProp.GetPropertyOption key
     // The custom table set as by the settings dialog
     let setCustomTable (thresholds: int[]) (multipliers: double[]) = setCustomTable thresholds multipliers
+    // The mouse triggers of the settings dialog (value, text shown), in their order
+    let triggerItems () = triggerItems
