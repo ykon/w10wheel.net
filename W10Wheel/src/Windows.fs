@@ -718,6 +718,7 @@ let resetRemapState () =
 
 let setResetRemapState () =
     Remap.setResetHeld resetRemapState
+    Ctx.setResetRemapState resetRemapState
 
 // Applies simple remapping after scroll processing for a button event that would pass to the app.
 let applyDirectRemap (button: int) (isDown: bool) (info: HookInfo) (passOriginal: unit -> nativeint): nativeint =

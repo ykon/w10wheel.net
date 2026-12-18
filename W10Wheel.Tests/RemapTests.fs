@@ -827,8 +827,9 @@ let ``the LR trigger's down resent as another button whose up was missed is rele
 
 [<Fact>]
 let ``a resent down dropped by the hook is not released at exit`` () =
-    // Left sent as Right at the timeout, the Left up handled after initState (dropped as an up whose
-    // down did not reach the application) before the Right down came back: the hook drops that
+    // Left sent as Right at the timeout, the Left up handled after the triggers' state was reset
+    // (dropped as an up whose down did not reach the application; the reset of initState, without
+    // the release of the remapped buttons) before the Right down came back: the hook drops that
     // down. Nothing of it is released afterwards (at exit the hooks are removed first, the up
     // would reach the application alone: a context menu).
     reset DataID.LR DataID.None
@@ -837,11 +838,49 @@ let ``a resent down dropped by the hook is not released at exit`` () =
     Assert.True(waitTimesOut ())
     let downR = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Right, true) ], downR |> List.choose buttonOfInput)
-    Ctx.initState ()
+    Ctx.ForTests.resetTriggers ()
     up Left 10 10 200 |> ignore
     eq Suppress (receive downR.Head)
     Windows.releaseRemappedDowns ()
     Assert.True(noneSent 50)
+
+[<Fact>]
+let ``Esc and a click release a remapped button, its up missed or still to come`` () =
+    let receiveAll (inputs: WinAPI.MINPUT list) = inputs |> List.iter (fun i -> eq Pass (receive i))
+    let escClick (t: int) =
+        setKeyDown WinAPI.VKey.VK_ESCAPE true
+        eq Pass (down Left 10 10 t)
+        eq Pass (up Left 10 10 (t + 50))
+        setKeyDown WinAPI.VKey.VK_ESCAPE false
+
+    // 1. X1 -> Right, the X1 up missed: Right is released; the next X1 press is remapped as usual,
+    //    nothing more released for the old one
+    reset DataID.Middle DataID.None
+    setRemap true [ 3, Remap.Target.Button 1 ]
+    eq Suppress (down X1 10 10 100)
+    receiveAll (sentInputs 1)
+    escClick 500
+    let released = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], released |> List.choose buttonOfInput)
+    receiveAll released
+    eq Suppress (down X1 10 10 700)
+    let again = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], again |> List.choose buttonOfInput)
+    receiveAll again
+    eq Suppress (up X1 10 10 750)
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], sentButtons 1)
+
+    // 2. X1 still held: Right is released, and the X1 up, when it comes, is dropped
+    reset DataID.Middle DataID.None
+    setRemap true [ 3, Remap.Target.Button 1 ]
+    eq Suppress (down X1 10 10 100)
+    receiveAll (sentInputs 1)
+    escClick 500
+    let released2 = sentInputs 1
+    Assert.Equal<(Button * bool) list>([ (Right, false) ], released2 |> List.choose buttonOfInput)
+    receiveAll released2
+    eq Suppress (up X1 10 10 700)
+    Assert.True(noneSent 100)
 
 [<Fact>]
 let ``the up of an LR down resent as Disabled or released by a mapping change queues nothing`` () =

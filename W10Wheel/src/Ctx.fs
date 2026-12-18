@@ -2818,6 +2818,9 @@ let setOfferEW f = offerEW <- f
 let mutable private forgetPresses: unit -> unit = (fun () -> ())
 let setForgetPresses f = forgetPresses <- f
 
+let mutable private resetRemapState: unit -> unit = (fun () -> ())
+let setResetRemapState f = resetRemapState <- f
+
 // What a reset ends of the triggers' state (resetState): each event ends what it may have left
 // behind, the table below (RESET_...)
 // The scroll it ends: none, a mouse trigger's, the keyboard trigger's, or any
@@ -2825,10 +2828,11 @@ let setForgetPresses f = forgetPresses <- f
 type private ScrollReset = Keep | Mouse | Keyboard | Any
 
 // What it does with the buttons' records: keeps them; resets those of the mouse handlers (the
-// double trigger's wait canceled, LastFlags' buttons); or also forgets the presses of the hook
-// (Windows.forgetPresses: their ups may have been missed)
+// double trigger's wait canceled, LastFlags' buttons); also releases the buttons held as remapped
+// (Windows.resetRemapState, as Apply releases them); or forgets the presses of the hook (Windows.
+// forgetPresses, which releases them too: their ups may have been missed)
 [<RequireQualifiedAccess>]
-type private ButtonsReset = Keep | Reset | Forget
+type private ButtonsReset = Keep | Reset | Release | Forget
 
 // What it does with the keys' records: keeps them; resets the keyboard handler's, the keys
 // suppressed having their up suppressed alone (LastFlags.SuppressedKeysToLoneUp); or forgets them
@@ -2838,9 +2842,12 @@ type private KeysReset = Keep | LoneUp | Clear
 
 type private Reset = { scroll: ScrollReset; buttons: ButtonsReset; keys: KeysReset }
 
-// initState (Esc, --sendInitState): the scroll ended, the triggers' state reset
+// initState (Esc, --sendInitState): the scroll ended, the triggers' state reset, and the buttons held
+// as remapped released: the up of the button pressed may have been missed (e.g. released over a
+// window of a higher integrity level), and the button sent for it would stay pressed. Still held,
+// its physical up is dropped (an up whose down did not reach the application).
 let private RESET_INIT_STATE =
-    { scroll = ScrollReset.Any; buttons = ButtonsReset.Reset; keys = KeysReset.LoneUp }
+    { scroll = ScrollReset.Any; buttons = ButtonsReset.Release; keys = KeysReset.LoneUp }
 // Pause turned on: as initState, its scroll ended by Scroll.SetPause (under its lock). The
 // buttons' records forgotten (Windows.forgetPresses, as the remapped buttons released): the mouse hook
 // is removed while paused, it sees none of their ups.
@@ -2881,8 +2888,10 @@ let private resetState (r: Reset) =
         | KeysReset.Clear -> LastFlags.ResetKeys()
         | KeysReset.Keep -> ()
 
-        if r.buttons = ButtonsReset.Forget then
-            forgetPresses ()
+        match r.buttons with
+        | ButtonsReset.Release -> resetRemapState ()
+        | ButtonsReset.Forget -> forgetPresses ()
+        | ButtonsReset.Keep | ButtonsReset.Reset -> ()
 
         match r.scroll with
         | ScrollReset.Any -> exitScrollMode()
@@ -2953,6 +2962,9 @@ module internal ForTests =
     let mouseHookLost () = mouseHookLost ()
     // The handlers' state reset as Pause is turned on (its scroll ended by Scroll.SetPause)
     let pauseOn () = onPauseOn ()
+    // The triggers' state reset as initState resets it, the buttons held as remapped kept (not
+    // released: Windows.resetRemapState)
+    let resetTriggers () = resetState { RESET_INIT_STATE with buttons = ButtonsReset.Reset }
     // Toggles Pause without touching tray menu items or reinstalling Windows hooks
     let setPaused (b: bool) = Pause.SetModeCore b
     // The properties files (in Properties.USER_DIR)

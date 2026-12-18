@@ -477,17 +477,22 @@ let ``R-7 Pause releases the target of the resent down`` () =
         Assert.True(noneSent 50)
 
 [<Fact>]
-let ``R-8 after Esc the physical up releases the target`` () =
-    for c in cases do
-        reset c.trigger DataID.None
-        setRemap true [ indexOf c.x, Remap.Target.Button 2 ]
-        eq Suppress (down c.x 10 10 100)
+let ``R-8 Esc releases the target, the physical up sends nothing`` () =
+    // As for the LR trigger: initState releases the buttons held as remapped (Windows.
+    // resetRemapState), and the physical up is dropped as an up whose down did not reach the
+    // application (the left button swapped with the middle one for the LR trigger: a Left button
+    // kept)
+    let lr = (DataID.LR, Left, [ 0, Remap.Target.Button 2; 2, Remap.Target.Button 0 ])
+    let xs = cases |> List.map (fun c -> (c.trigger, c.x, [ indexOf c.x, Remap.Target.Button 2 ]))
+    for trigger, b, targets in lr :: xs do
+        reset trigger DataID.None
+        setRemap true targets
+        eq Suppress (down b 10 10 100)
         Assert.True(waitTimesOut ())
         sentAndPassed [ (Middle, true) ]
         Ctx.initState ()
-        Assert.True(noneSent 50)
-        eq Suppress (up c.x 10 10 400)
         sentAndPassed [ (Middle, false) ]
+        eq Suppress (up b 10 10 400)
         Assert.True(noneSent 50)
 
 [<Fact>]
