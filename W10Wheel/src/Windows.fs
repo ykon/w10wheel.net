@@ -688,11 +688,11 @@ let forgetPresses () =
 let setForgetPresses () =
     Ctx.setForgetPresses forgetPresses
 
-// The mapping applied, or turned on or off by a trigger change (Remap.resetHeld): the presses held as
-// remapped are not continued. Their targets are released now, and the physical up of their button,
-// which comes later, is dropped as an up whose down did not reach the application (dropLoneUp; the
-// double trigger's up resent for it sends nothing, its down's release sent first:
-// markResentReleased).
+// The mapping applied, or turned on or off by a trigger change (Remap.resetHeld), or the state
+// initialized (Esc, --sendInitState: Ctx.initState): the presses held as remapped are not
+// continued. Their targets are released now, and the physical up of their button, which comes
+// later, is dropped as an up whose down did not reach the application (dropLoneUp; the double
+// trigger's up resent for it sends nothing, its down's release sent first: markResentReleased).
 // Nothing is held as remapped after it, so an inactive mapping passes the buttons as before remapping
 // existed (Dispatcher.procMouse). On the input thread, as the hook.
 let resetRemapState () =
