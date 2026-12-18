@@ -115,8 +115,7 @@ let private skipFirstUp (me: MouseEvent): nativeint option =
 // after the first up (the other button still holds it). By button, whatever the other buttons
 // have done since (lastEvent).
 let private isHeldByEarlierPress (down: MouseEvent): bool =
-    let isLR = match down with LeftDown(_) | RightDown(_) -> true | _ -> false
-    triggerStarted.SameEvent down || (Ctx.isDoubleTrigger() && isLR && earlierDownSuppressed)
+    triggerStarted.SameEvent down || (Ctx.isPairButton down && earlierDownSuppressed)
 
 let private checkSameLastEvent (me: MouseEvent): nativeint option =
     let held = me.IsDown && isHeldByEarlierPress me
@@ -172,7 +171,7 @@ let private checkExitOtherScroll (down: MouseEvent): nativeint option =
 // (EventWaiter.fromDown), as another trigger does; otherwise the down is resent (or the
 // click) as usual
 let private passPressedScrollMode (down: MouseEvent): nativeint option =
-    let isTriggerButton = Ctx.isLRTrigger() || Ctx.isTriggerEvent down
+    let isTriggerButton = Ctx.isWaitStartEvent down
     if Ctx.isPressedScrollMode() && not (Ctx.isPressedKeyboardScrollMode() && isTriggerButton) then
         debug "pass scroll mode (Pressed)" down
         Ctx.LastFlags.SetPassed(down)
@@ -187,8 +186,8 @@ let private passPressedScrollMode (down: MouseEvent): nativeint option =
 // Right triggers, which passes anyway (endNotTrigger). Nor while the keyboard trigger holds scroll
 // mode: its wait ends it (passPressedScrollMode), as the other triggers end it on an excluded
 // window (checkExitOtherScroll before passExcludedWindow).
-let private passExcludedWindowLR (down: MouseEvent): nativeint option =
-    if (Ctx.isLRTrigger() || Ctx.isTriggerEvent down) && not (Ctx.isPressedKeyboardScrollMode())
+let private passExcludedWindowDouble (down: MouseEvent): nativeint option =
+    if Ctx.isWaitStartEvent down && not (Ctx.isPressedKeyboardScrollMode())
        && Windows.isExcludedWindowAt down.Info.pt then
         debug "pass (excluded program)" down
         Ctx.LastFlags.SetPassed(down)
@@ -196,7 +195,7 @@ let private passExcludedWindowLR (down: MouseEvent): nativeint option =
     else
         None
 
-// As passExcludedWindowLR for the single and drag triggers, where scroll mode would start: their up
+// As passExcludedWindowDouble for the single and drag triggers, where scroll mode would start: their up
 // passes as the up of a down that did not start it (passNotStartedTrigger)
 let private passExcludedWindow (down: MouseEvent): nativeint option =
     if Windows.isExcludedWindowAt down.Info.pt then
@@ -235,7 +234,7 @@ let private checkExitScrollUp (me: MouseEvent): nativeint option =
     else
         None
 
-let private checkExitScrollUpLR (up: MouseEvent): nativeint option =
+let private checkExitScrollUpDouble (up: MouseEvent): nativeint option =
     if Ctx.isPressedMouseScrollMode() then
         if not secondTriggerUp then
             debug "ignore first up" up
@@ -294,7 +293,7 @@ let private checkSuppressedDown (up: MouseEvent): nativeint option =
     else
         None
 
-// Also before skipFirstUp (lrUp): the flag is of this press (reset at its down), e.g. the last
+// Also before skipFirstUp (doubleUp): the flag is of this press (reset at its down), e.g. the last
 // event was reset by a trigger change after the down was resent. The last event is this up then,
 // as checkSameLastEvent would set it.
 let private checkResentDown (up: MouseEvent): nativeint option =
@@ -321,7 +320,7 @@ let private checkPassedDown (up: MouseEvent): nativeint option =
         None
 
 let private checkTriggerWaitStart (me: MouseEvent): nativeint option =
-    if Ctx.isLRTrigger() || Ctx.isTriggerEvent me then
+    if Ctx.isWaitStartEvent me then
         debug "start wait trigger" me
         EventWaiter.start me
         suppress()
@@ -477,8 +476,8 @@ let rec private getResult (cs:Checkers) (me:MouseEvent): nativeint =
         | None -> getResult fs me
     | _ -> raise (ArgumentException())
 
-let private lrDown (me: MouseEvent): nativeint =
-    //Debug.WriteLine("lrDown")
+let private doubleDown (me: MouseEvent): nativeint =
+    //Debug.WriteLine("doubleDown")
     let checkers = [
         skipInjectedEvent
         checkSameLastEvent
@@ -491,15 +490,15 @@ let private lrDown (me: MouseEvent): nativeint =
         passPressedScrollMode
         // Only to start a wait: scroll mode is left, and a wait in progress gets the down,
         // also on the excluded window (or the wait would resend its down after this one)
-        passExcludedWindowLR
+        passExcludedWindowDouble
         checkTriggerWaitStart
         endNotTrigger
     ]
 
     getResult checkers me
 
-let private lrUp (me: MouseEvent): nativeint =
-    //Debug.WriteLine("lrUp")
+let private doubleUp (me: MouseEvent): nativeint =
+    //Debug.WriteLine("doubleUp")
     let checkers = [
         skipInjectedEvent
         checkEscape
@@ -509,7 +508,7 @@ let private lrUp (me: MouseEvent): nativeint =
         skipFirstUp
         checkSameLastEvent
         checkPassedDown
-        checkExitScrollUpLR
+        checkExitScrollUpDouble
         offerEventWaiter
         checkSuppressedDown
         endNotTrigger
@@ -594,10 +593,7 @@ let private dragUp (me: MouseEvent): nativeint =
 // Then the event is handled as when no wait is in progress: a down before the end of a released
 // scroll (it ends the wait too, as in the Rust version, and the scroll, suppressed).
 let private endWaitByOtherButton (me: MouseEvent): nativeint option =
-    let isOther =
-        match me with
-        | MiddleEvent(_) | X1Event(_) | X2Event(_) -> true
-        | _ -> false
+    let isOther = not (Ctx.isPairButton me)
     if isOther && EventWaiter.isWaitingOtherThan me && not (me.IsUp && Windows.isLoneUp me)
        && EventWaiter.endByResend me then
         debug "the LR wait ended (its down resent)" me
@@ -628,29 +624,26 @@ let private noneUp (me: MouseEvent): nativeint =
 
     getResult checkers me
 
-// The handlers of the trigger: of the left and right buttons, of the other buttons
+// The handlers (down, up) of the trigger, by button (Mouse.buttonOf): the double trigger's for the
+// buttons of its pair, the single trigger's for the middle and X buttons (a single trigger's
+// handlers pass the buttons that are not it), the drag trigger's for all
 let private handlersOfTrigger () =
-    if Ctx.isDoubleTrigger() then
-        Debug.WriteLine("set double down/up")
-        lrDown, lrUp, noneDown, noneUp
-    elif Ctx.isSingleTrigger() then
-        Debug.WriteLine("set single down/up")
-        noneDown, noneUp, singleDown, singleUp
-    elif Ctx.isDragTrigger() then
-        Debug.WriteLine("set drag down/up")
-        dragDown, dragUp, dragDown, dragUp
-    else
-        Debug.WriteLine("set none down/up")
-        noneDown, noneUp, noneDown, noneUp
+    let handlersOf (button: int) =
+        match Ctx.getPair() with
+        | Some(a, b) -> if button = a || button = b then (doubleDown, doubleUp) else (noneDown, noneUp)
+        | None when Ctx.isSingleTrigger() -> if button >= 2 then (singleDown, singleUp) else (noneDown, noneUp)
+        | None when Ctx.isDragTrigger() -> (dragDown, dragUp)
+        | None -> (noneDown, noneUp)
+    Debug.WriteLine("set the handlers of the trigger")
+    Array.init Remap.BUTTON_COUNT handlersOf
 
 // Those of the default trigger at first: also used if the properties cannot be read at startup
-// (nothing is applied then, see Ctx.loadProperties), then set by changeTrigger
-let private __procDownLR, __procUpLR, __procDownS, __procUpS =
-    let downLR, upLR, downS, upS = handlersOfTrigger ()
-    ref downLR, ref upLR, ref downS, ref upS
+// (nothing is applied then, see Ctx.loadProperties), then set by changeTrigger (the whole table
+// at once)
+let private handlers = ref (handlersOfTrigger ())
 
 // Before the handlers of the trigger (see canceledDowns)
-let private procDown (proc: (MouseEvent -> nativeint) ref) (d: MouseEvent): nativeint =
+let private procDown (d: MouseEvent): nativeint =
     earlierDownSuppressed <- false
     if not (Windows.isInjectedEvent d) then
         let i = buttonOf d
@@ -665,9 +658,10 @@ let private procDown (proc: (MouseEvent -> nativeint) ref) (d: MouseEvent): nati
         // that was missed would make the up of the next middle click suppressed)
         Ctx.LastFlags.ResetFor d
 
-    Volatile.Read(&proc.contents)(d)
+    let down, _ = Volatile.Read(&handlers.contents).[buttonOf d]
+    down d
 
-let private procUpBody (proc: (MouseEvent -> nativeint) ref) (u: MouseEvent): nativeint =
+let private procUpBody (u: MouseEvent): nativeint =
     let i = buttonOf u
     let physical = not (Windows.isInjectedEvent u)
     if physical && canceledDowns.[i] then
@@ -684,7 +678,7 @@ let private procUpBody (proc: (MouseEvent -> nativeint) ref) (u: MouseEvent): na
     elif physical && resentDowns.[i] then
         resentDowns.[i] <- false
 
-        // As checkResentDown does (after Esc, as lrUp)
+        // As checkResentDown does (after Esc, as doubleUp)
         match checkEscape u with
         | Some(res) -> res
         | None ->
@@ -693,10 +687,11 @@ let private procUpBody (proc: (MouseEvent -> nativeint) ref) (u: MouseEvent): na
             Windows.resendUp u
             suppress().Value
     else
-        Volatile.Read(&proc.contents)(u)
+        let _, up = Volatile.Read(&handlers.contents).[i]
+        up u
 
-let private procUp (proc: (MouseEvent -> nativeint) ref) (u: MouseEvent): nativeint =
-    let res = procUpBody proc u
+let private procUp (u: MouseEvent): nativeint =
+    let res = procUpBody u
 
     // The press is over: its flags (resent, suppressed, passed) are not needed any more, reset
     // them whatever handled the up (e.g. after changing the trigger, the handlers of the new one
@@ -706,46 +701,41 @@ let private procUp (proc: (MouseEvent -> nativeint) ref) (u: MouseEvent): native
 
     res
 
-let private procDownLR (d: MouseEvent): nativeint = procDown __procDownLR d
-let private procUpLR (u: MouseEvent): nativeint = procUp __procUpLR u
-let private procDownS (d: MouseEvent): nativeint = procDown __procDownS d
-let private procUpS (u: MouseEvent): nativeint = procUp __procUpS u
-
 let leftDown (info: HookInfo) =
     //Debug.WriteLine("LeftDown")
     let ld = LeftDown(info)
-    procDownLR ld
+    procDown ld
 
 let leftUp (info: HookInfo) =
     //Debug.WriteLine("LeftUp")
     let lu = LeftUp(info)
-    procUpLR lu
+    procUp lu
     
 let rightDown(info: HookInfo) =
     //Debug.WriteLine("RightDown")
     let rd = RightDown(info)
-    procDownLR rd
+    procDown rd
 
 let rightUp (info: HookInfo) =
     //Debug.WriteLine("RightUp")
     let ru = RightUp(info)
-    procUpLR ru
+    procUp ru
 
 let middleDown (info: HookInfo) =
     let md = MiddleDown(info)
-    procDownS md
+    procDown md
 
 let middleUp (info: HookInfo) =
     let mu = MiddleUp(info)
-    procUpS mu
+    procUp mu
 
 let xDown (info: HookInfo) =
     let xd = if Mouse.isXButton1(info.mouseData) then X1Down(info) else X2Down(info)
-    procDownS xd
+    procDown xd
 
 let xUp (info: HookInfo) =
     let xu = if Mouse.isXButton1(info.mouseData) then X1Up(info) else X2Up(info)
-    procUpS xu
+    procUp xu
 
 let move (info: HookInfo) =
     //Debug.WriteLine "Move: test"
@@ -772,12 +762,7 @@ let private changeTrigger (changed: bool): unit =
     InputThread.assertInputThread "EventHandler.changeTrigger"
     Debug.WriteLine("changeTrigger: EventHandler")
 
-    let downLR, upLR, downS, upS = handlersOfTrigger ()
-
-    Volatile.Write(__procDownLR, downLR)
-    Volatile.Write(__procUpLR, upLR)
-    Volatile.Write(__procDownS, downS)
-    Volatile.Write(__procUpS, upS)
+    Volatile.Write(handlers, handlersOfTrigger ())
 
     // The handlers of the old trigger are not used any more, so its scroll mode would not end
     // (e.g. the up of the drag trigger is not handled as such). End it (not the keyboard

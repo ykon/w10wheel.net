@@ -345,8 +345,19 @@ let isTrigger (e: Trigger) =
 let isTriggerEvent (e: MouseEvent) =
     isTrigger(getTrigger e)
 
-let isLRTrigger () =
-    isTrigger LRTrigger
+// The two buttons of the double trigger (Mouse.buttonOf), None for another trigger
+let getPair () =
+    getFirstTrigger().Pair
+
+// An event of a button of the double trigger's pair
+let isPairButton (me: MouseEvent) =
+    match getPair() with
+    | Some(a, b) -> let i = Mouse.buttonOf me in i = a || i = b
+    | None -> false
+
+// A down of the button starts the double trigger's wait (Trigger.StartsWait)
+let isWaitStartEvent (me: MouseEvent) =
+    getFirstTrigger().StartsWait (Mouse.buttonOf me)
 
 let isDragTriggerEvent = function
     | LeftEvent(_) -> isTrigger(LeftDragTrigger)

@@ -157,11 +157,23 @@ type Trigger =
         | MiddleTrigger | X1Trigger | X2Trigger -> true
         | _ -> false
 
-    member self.IsDouble =
+    // The two buttons of a double trigger (Mouse.buttonOf): those its wait takes
+    member self.Pair: (int * int) option =
         match self with
-        | LRTrigger | LeftTrigger | RightTrigger -> true
-        | _ -> false
-        
+        | LRTrigger | LeftTrigger | RightTrigger -> Some(0, 1)
+        | _ -> None
+
+    member self.IsDouble = self.Pair.IsSome
+
+    // Whether a down of the button starts the wait of the double trigger: either of its pair, but
+    // only the left button for the Left trigger and the right one for the Right trigger
+    member self.StartsWait (button: int): bool =
+        match self, self.Pair with
+        | LeftTrigger, _ -> button = 0
+        | RightTrigger, _ -> button = 1
+        | _, Some(a, b) -> button = a || button = b
+        | _, None -> false
+
     member self.IsDrag =
         match self with
         | LeftDragTrigger | RightDragTrigger | MiddleDragTrigger | X1DragTrigger | X2DragTrigger -> true

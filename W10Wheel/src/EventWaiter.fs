@@ -59,7 +59,7 @@ let private fromUp (w: Wait) (up: MouseEvent) =
         Windows.resendDownUp w.pressId down up
 
 // The other button's down: both downs are suppressed (their ups too, EventHandler.
-// checkExitScrollUpLR, checkSuppressedDown), and scroll mode starts. Started in the hook, as the
+// checkExitScrollUpDouble, checkSuppressedDown), and scroll mode starts. Started in the hook, as the
 // other triggers start it.
 let private fromDown (w: Wait) (d2: MouseEvent) =
     Ctx.LastFlags.SetSuppressed w.down
@@ -164,8 +164,8 @@ let isWaitingAt (me: MouseEvent): bool =
 
 // The excluded programs changed (a load: Ctx.loadList): a wait for a down at a point excluded
 // now ends as a move ends it (its down resent, its up at its physical up), as the trigger pressed
-// there would have passed (EventHandler.passExcludedWindowLR). Else the other button pressed there
-// would start scroll mode over the program excluded.
+// there would have passed (EventHandler.passExcludedWindowDouble). Else the other button pressed
+// there would start scroll mode over the program excluded.
 let private endIfExcluded () =
     match wait with
     | Some w when Windows.isExcludedWindowAt w.down.Info.pt ->
