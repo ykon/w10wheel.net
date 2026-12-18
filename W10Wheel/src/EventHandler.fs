@@ -645,9 +645,9 @@ let private handlers = ref (handlersOfTrigger ())
 
 // Before the handlers of the trigger (see canceledDowns)
 let private procDown (d: MouseEvent): nativeint =
+    let i = buttonOf d
     earlierDownSuppressed <- false
     if not (Windows.isInjectedEvent d) then
-        let i = buttonOf d
         canceledDowns.[i] <- false
         resentDowns.[i] <- false
 
@@ -659,7 +659,7 @@ let private procDown (d: MouseEvent): nativeint =
         // that was missed would make the up of the next middle click suppressed)
         Ctx.LastFlags.ResetFor d
 
-    let down, _ = Volatile.Read(&handlers.contents).[buttonOf d]
+    let down, _ = Volatile.Read(&handlers.contents).[i]
     down d
 
 let private procUpBody (u: MouseEvent): nativeint =
