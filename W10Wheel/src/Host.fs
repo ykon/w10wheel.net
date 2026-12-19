@@ -216,11 +216,11 @@ let mutable wheelScrollChars: unit -> uint32 =
         let mutable n = 0u
         if WinAPI.SystemParametersInfoUInt(WinAPI.SPI_GETWHEELSCROLLCHARS, 0u, &n, 0u) then n else 3u
 
-// The timer of the LR trigger's wait (EventWaiter): started for a time (ms) with what to call when it
-// ticks (once), and stopped. A WinForms timer (SetTimer): it ticks on the thread that starts it, the
-// input thread where the hooks run (InputThread), so the wait needs no thread of its own. A tick of
-// a timer stopped or started again is not raised (WinForms gives each start a new timer ID). The
-// tests tick it themselves.
+// The timer of the double trigger's wait (EventWaiter): started for a time (ms) with what to call
+// when it ticks (once), and stopped. A WinForms timer (SetTimer): it ticks on the thread that
+// starts it, the input thread where the hooks run (InputThread), so the wait needs no thread of its
+// own. A tick of a timer stopped or started again is not raised (WinForms gives each start a new
+// timer ID). The tests tick it themselves.
 let mutable private waitTick: unit -> unit = ignore
 
 let private waitTimer = lazy (

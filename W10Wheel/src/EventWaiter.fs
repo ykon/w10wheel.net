@@ -10,7 +10,7 @@ open System.Diagnostics
 
 open Mouse
 
-// The wait of the LR trigger (and of the Left and Right triggers) for the second button: started by
+// The wait of the double triggers (Trigger.Pair) for the second button: started by
 // the mouse hook at the trigger's down (suppressed), ended by the event that decides it (the other
 // button's down starts scroll mode, the same button's up resends a click, a move or another button
 // resends the down) or by the timeout (the down resent). All on the input thread, which runs the
@@ -46,38 +46,37 @@ let private fromMove (w: Wait) =
 // down, the click is done
 let private fromUp (w: Wait) (up: MouseEvent) =
     let down = w.down
+    // SameButton is also true for an up and a down (in either order): both checked
+    if not (down.IsDown && up.IsUp && down.SameButton up) then
+        raise (InvalidOperationException())
 
-    let resendC (mc: MouseClick) =
+    if Mouse.samePoint down up then
+        let mc = Mouse.clickOf down
         Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): resend %s" down.Name up.Name mc.Name)
         Windows.resendClick mc
-
-    let resendUD () =
-        let wn = down.Name
-        let rn = up.Name
-        Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): resend %s, %s" wn rn wn rn)
+    else
+        Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): resend %s, %s" down.Name up.Name down.Name up.Name)
         Windows.resendDownUp w.pressId down up
 
-    match down, up with
-    | LeftDown(_), LeftUp(_)  ->
-        if Mouse.samePoint down up then
-            resendC(LeftClick(down.Info))
-        else
-            resendUD()
-    | RightDown(_), RightUp(_) ->
-        if Mouse.samePoint down up then
-            resendC(RightClick(down.Info))
-        else
-            resendUD()
-    | _ -> raise (InvalidOperationException())
+// Scroll mode could not start (RawInput could not be registered, see Ctx.Scroll.Start, or W10Wheel
+// is exiting): both downs are resent in their order, as a timeout resends the first (fromTimeout),
+// and their ups at their physical ups (EventHandler.checkResentDown), as the other triggers pass
+// their down and up then (EventHandler.passNotStartedScroll). Suppressed, both clicks would be lost.
+let private resendNotStarted (w: Wait) (d2: MouseEvent) =
+    Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): scroll mode not started, resend both" w.down.Name d2.Name)
+    Windows.resendDown w.pressId w.down
+    Ctx.LastFlags.SetResent w.down
+    Windows.resendDown (Windows.pressIdOf d2) d2
+    Ctx.LastFlags.SetResent d2
 
 // The other button's down: both downs are suppressed (their ups too, EventHandler.
-// checkExitScrollUpLR, checkSuppressedDown), and scroll mode starts. Started in the hook, as the
+// checkExitScrollUpDouble, checkSuppressedDown), and scroll mode starts. Started in the hook, as the
 // other triggers start it.
 let private fromDown (w: Wait) (d2: MouseEvent) =
     Ctx.LastFlags.SetSuppressed w.down
     Ctx.LastFlags.SetSuppressed d2
 
-    // The keyboard trigger's scroll mode is on (see EventHandler.passPressedScrollMode): the LR
+    // The keyboard trigger's scroll mode is on (see EventHandler.passPressedScrollMode): the double
     // trigger ends it instead of starting one, as another trigger does. Neither started if it was
     // on when the wait started and has ended since (the keyboard trigger released in between): the
     // trigger was pressed to end it.
@@ -88,13 +87,15 @@ let private fromDown (w: Wait) (d2: MouseEvent) =
     else
         Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): start scroll mode" w.down.Name d2.Name)
         Ctx.startScrollMode d2.Info
+        if not (Ctx.isScrollMode()) then
+            resendNotStarted w d2
 
 let private dispatchEvent (w: Wait) (me: MouseEvent) =
     match me with
     | Move(_) -> fromMove w
-    | LeftUp(_) | RightUp(_) -> fromUp w me
-    | LeftDown(_) | RightDown(_) -> fromDown w me
     | Cancel -> Debug.WriteLine("dispatchEvent: cancel")
+    | _ when me.IsUp -> fromUp w me
+    | _ when me.IsDown -> fromDown w me
     | _ -> raise (InvalidOperationException())
 
 // The wait ended by me, the event the hook is handling (Cancel: nothing resent): false if no wait
@@ -176,8 +177,8 @@ let isWaitingAt (me: MouseEvent): bool =
 
 // The excluded programs changed (a load: Ctx.loadList): a wait for a down at a point excluded
 // now ends as a move ends it (its down resent, its up at its physical up), as the trigger pressed
-// there would have passed (EventHandler.passExcludedWindowLR). Else the other button pressed there
-// would start scroll mode over the program excluded.
+// there would have passed (EventHandler.passExcludedWindowDouble). Else the other button pressed
+// there would start scroll mode over the program excluded.
 let private endIfExcluded () =
     match wait with
     | Some w when Windows.isExcludedWindowAt w.down.Info.pt ->

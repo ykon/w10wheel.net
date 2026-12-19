@@ -499,9 +499,16 @@ let private inputEvents = [
     (WinAPI.Event.MOUSEEVENTF_RIGHTDOWN, (Right, true)); (WinAPI.Event.MOUSEEVENTF_RIGHTUP, (Right, false))
     (WinAPI.Event.MOUSEEVENTF_MIDDLEDOWN, (Middle, true)); (WinAPI.Event.MOUSEEVENTF_MIDDLEUP, (Middle, false)) ]
 
+// The X button of an input, from mouseData as it is sent (the value itself): another value is a
+// wrong input, not taken for X2
+let private xOfInput (mouseData: uint32) =
+    if int mouseData = WinAPI.XBUTTON1 then X1
+    elif int mouseData = WinAPI.XBUTTON2 then X2
+    else failwithf "an X button input with a wrong mouseData: %d" mouseData
+
 let buttonOfInput (input: WinAPI.MINPUT): (Button * bool) option =
     let flags = int input.mi.dwFlags
-    let x () = if int input.mi.mouseData = WinAPI.XBUTTON1 then X1 else X2
+    let x () = xOfInput input.mi.mouseData
     if flags &&& WinAPI.Event.MOUSEEVENTF_XDOWN <> 0 then Some(x (), true)
     elif flags &&& WinAPI.Event.MOUSEEVENTF_XUP <> 0 then Some(x (), false)
     else inputEvents |> List.tryPick (fun (flag, e) -> if flags &&& flag <> 0 then Some e else None)
@@ -518,11 +525,13 @@ let receive (input: WinAPI.MINPUT) =
 // The buttons' downs and ups the application has got since the last call, in its order
 let takeAppLog (): (Button * bool) list =
     let ofMsg (msg: int) (mouseData: uint32) =
-        let x = if Mouse.isXButton1 mouseData then X1 else X2
+        // Only for an X button message (the others have no button in mouseData): in its high
+        // word, as the hook gets it
+        let x () = xOfInput (mouseData >>> 16)
         if msg = WM_LBUTTONDOWN then Some(Left, true) elif msg = WM_LBUTTONUP then Some(Left, false)
         elif msg = WM_RBUTTONDOWN then Some(Right, true) elif msg = WM_RBUTTONUP then Some(Right, false)
         elif msg = WM_MBUTTONDOWN then Some(Middle, true) elif msg = WM_MBUTTONUP then Some(Middle, false)
-        elif msg = WM_XBUTTONDOWN then Some(x, true) elif msg = WM_XBUTTONUP then Some(x, false)
+        elif msg = WM_XBUTTONDOWN then Some(x (), true) elif msg = WM_XBUTTONUP then Some(x (), false)
         else None
     let res = List<Button * bool>()
     let mutable e = Unchecked.defaultof<Choice<int * uint32, WinAPI.MINPUT>>

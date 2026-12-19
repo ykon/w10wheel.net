@@ -634,6 +634,37 @@ let ``a single or drag trigger whose scroll cannot start passes its down and up`
         scrolling ()
 
 [<Fact>]
+let ``the LR pair whose scroll cannot start resends both downs, and their ups`` () =
+    // RawInput refused: both clicks reach the application in their order, as the other triggers
+    // pass theirs
+    reset DataID.LR DataID.None
+    rawInputFails <- true
+    try
+        eq Suppress (down Left 10 10 100)
+        eq Suppress (down Right 10 10 120)
+        notScrolling ()
+        let downs = sentInputs 2
+        Assert.Equal<(Button * bool) list>([ (Left, true); (Right, true) ],
+                                           downs |> List.choose buttonOfInput)
+        for i in downs do
+            eq Pass (receive i)
+        eq Suppress (up Right 10 10 200)
+        eq Suppress (up Left 10 10 220)
+        let ups = sentInputs 2
+        Assert.Equal<(Button * bool) list>([ (Right, false); (Left, false) ],
+                                           ups |> List.choose buttonOfInput)
+        for i in ups do
+            eq Pass (receive i)
+        notScrolling ()
+        Assert.True(noneSent 50)
+    finally
+        rawInputFails <- false
+    // RawInput registered again: the pair starts the scroll
+    eq Suppress (down Left 10 10 300)
+    eq Suppress (down Right 10 10 320)
+    scrolling ()
+
+[<Fact>]
 let ``another button's down ends the LR wait: the waiting down is resent, and the up for it`` () =
     // As the Rust version: the waiting down is resent at once (not after the timeout, nor after the
     // other button's whole click), and its up is resent for it

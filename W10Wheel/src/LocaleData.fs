@@ -155,8 +155,8 @@ let private JapaneseMessage =
             "チェックしたキーを押しながら Drag のトリガーを押すと、トリガーにせずボタンをそのまま使います (他のツールの Alt + 右ドラッグなど)";
         "The key that starts scroll mode\nThe keys sent by other software (autofill, macros, key remapping tools) are not triggers",
             "スクロールモードを始めるキーです\n他のソフトが送ったキー (自動入力、マクロ、キー割り当てツールなど) はトリガーになりません";
-        "How long the LR, Left and Right triggers wait for the other button",
-            "LR、Left、Right のトリガーで、同時押しのもう一方のボタンを待つ時間です";
+        "How long the two-button triggers wait for the other button",
+            "同時押しのトリガーで、もう一方のボタンを待つ時間です";
         "A trigger released within this time locks scroll mode", "この時間内にトリガーを離すと、スクロールモードに固定します";
         "A move of a Drag trigger up to this is not a drag: it does not scroll, and its release sends a click",
             "Drag のトリガーでこの値以下の移動ではスクロールせず、ボタンを離すとクリックを送ります";
@@ -198,6 +198,10 @@ let private JapaneseMessage =
         "LR (Left <<-->> Right)", "LR (左 <<-->> 右)";
         "Left (Left -->> Right)", "Left (左 -->> 右)";
         "Right (Right -->> Left)", "Right (右 -->> 左)";
+        "LX1 (Left <<-->> X1)", "LX1 (左 <<-->> X1)";
+        "LX2 (Left <<-->> X2)", "LX2 (左 <<-->> X2)";
+        "RX1 (Right <<-->> X1)", "RX1 (右 <<-->> X1)";
+        "RX2 (Right <<-->> X2)", "RX2 (右 <<-->> X2)";
         "X1", "X1 (拡張1)";
         "X2", "X2 (拡張2)";
         "Send MiddleClick", "中クリック送信";

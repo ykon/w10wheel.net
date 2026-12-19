@@ -204,6 +204,32 @@ let ``the modifier keys of the drag triggers and reinstallHooks are loaded, else
     Assert.True(Ctx.isReinstallHooksAfterResume ())
 
 [<Fact>]
+let ``the new double triggers are read by both names, stored by the long one when changed`` () =
+    // Not written while it is the default, written when set (a file there: only the settings
+    // changed are written)
+    loadEmpty ()
+    File.WriteAllText(propertiesPath (), "pollTimeout=250\r\n")
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Ctx.ForTests.setNumber DataID.pollTimeout 300
+    Ctx.storeProperties ()
+    Assert.DoesNotContain("firstTrigger", File.ReadAllText(propertiesPath ()))
+    Ctx.ForTests.setTrigger DataID.LX1
+    Ctx.storeProperties ()
+    Assert.Contains("firstTrigger=LX1Trigger\r\n", File.ReadAllText(propertiesPath ()))
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.True(Ctx.isTrigger Mouse.LX1Trigger)
+
+    let load (line: string) =
+        File.WriteAllText(propertiesPath (), line + "\r\n")
+        Assert.True(Ctx.ForTests.reloadProperties ())
+    for name, t in [ DataID.LX1, Mouse.LX1Trigger; DataID.LX2, Mouse.LX2Trigger
+                     DataID.RX1, Mouse.RX1Trigger; DataID.RX2, Mouse.RX2Trigger ] do
+        load ("firstTrigger=" + name)
+        Assert.True(Ctx.isTrigger t)
+        load ("firstTrigger=" + name + "Trigger")
+        Assert.True(Ctx.isTrigger t)
+
+[<Fact>]
 let ``the defaults are those of a start, not the settings of a test`` () =
     // Reset to defaults sets them back (resetSettings): kept before the tests changed any setting
     loadEmpty ()
