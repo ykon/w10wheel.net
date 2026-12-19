@@ -341,6 +341,14 @@ let ``the thresholds and the multipliers of the custom table are written togethe
     Assert.Contains("customAccelMultiplier=1.0, 4.0\r\n", text)
 
 [<Fact>]
+let ``a file of the name Default is not listed, whatever its case`` () =
+    loadEmpty ()
+    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
+    for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
+    Assert.Equal<string[]>([| file "Defaults" |], Properties.getPropFiles ())
+    for name in [ "default"; "Defaults" ] do File.Delete(file name)
+
+[<Fact>]
 let ``the keys are compared and sorted by ordinal`` () =
     let p = Properties.Properties()
     p.LoadLines [| "horizontalScroll=True"; "hWheelMove=60"; "poll\u00ADTimeout=300" |]

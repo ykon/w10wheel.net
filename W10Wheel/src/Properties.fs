@@ -230,7 +230,8 @@ let private userDefRegex = new Regex(sprintf "^\.%s\.(?!--)(.+)\.%s$" PROGRAM_NA
 
 let private isPropFile (path:String): bool =
     let name = Path.GetFileName(path)
-    name <> BAD_DEFAULT_NAME && userDefRegex.Match(name).Success
+    // Not the file of Default whatever its case: Default cannot be a name of properties (Ctx)
+    not (name.Equals(BAD_DEFAULT_NAME, StringComparison.OrdinalIgnoreCase)) && userDefRegex.Match(name).Success
 
 let getUserDefName (path:String): string =
     let name = Path.GetFileName(path)
