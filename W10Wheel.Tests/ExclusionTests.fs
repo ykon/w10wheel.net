@@ -73,6 +73,24 @@ let ``the entries of the apps are kept as written, once, beside the paths`` () =
     Assert.False(Ctx.exclusions.ContainsPath app)
 
 [<Fact>]
+let ``the programs are compared without case as Windows compares the names of files`` () =
+    reset DataID.Middle DataID.None
+    let path (name: string) = @"C:\Games\" + name + ".exe"
+    // Files of their own (two of them can be in a folder), the same for OrdinalIgnoreCase: the micro
+    // sign and the Greek capital mu, the Greek capital beta and the beta symbol
+    for a, b in [ ("\u00B5", "\u039C"); ("\u0392", "\u03D0") ] do
+        Ctx.setExcludedPrograms [| path a |]
+        Assert.True(Ctx.exclusions.ContainsPath (path a))
+        Assert.False(Ctx.exclusions.ContainsPath (path b))
+        Ctx.setExcludedPrograms [| path a; path b |]
+        Assert.Equal<string[]>([| path a; path b |], Ctx.getExcludedPrograms ())
+    // The same file in another case
+    for a, b in [ ("game", "GAME"); ("\u00E9t\u00E9", "\u00C9T\u00C9"); ("\u03BC", "\u039C") ] do
+        Ctx.setExcludedPrograms [| path a; path b |]
+        Assert.Equal<string[]>([| path a |], Ctx.getExcludedPrograms ())
+        Assert.True(Ctx.exclusions.ContainsPath ((path b).ToUpperInvariant()))
+
+[<Fact>]
 let ``an entry is an app's only with its prefix`` () =
     Assert.Equal(Some UWP_APP, Apps.appIdOfEntry ("aumid:" + UWP_APP))
     Assert.Equal(None, Apps.appIdOfEntry EXCLUDED_PROGRAM)

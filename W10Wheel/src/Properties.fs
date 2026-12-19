@@ -361,7 +361,7 @@ let getExclusionsPath (name:string): string = getListPath EXCLUSIONS_EXT name
 // The same entries as the defaults (a path without case, as the lists look them up)
 let private isDefaultList (defaults:string[]) (entries:string[]) =
     entries.Length = defaults.Length
-    && Array.forall2 (fun (e:string) d -> String.Equals(e, d, StringComparison.OrdinalIgnoreCase)) entries defaults
+    && Array.forall2 (fun (e:string) d -> Apps.entryComparer.Equals(e, d)) entries defaults
 
 // A path on each line (no comments), the spaces at the ends and the empty lines ignored. Not found:
 // the defaults of the list (an empty file: none). Another error (e.g. locked) is thrown.

@@ -12,9 +12,28 @@
 // all of them). An older version keeps such a line as a path, which matches no program.
 
 open System
+open System.Collections.Generic
 open System.IO
 open System.Drawing
 open System.Runtime.InteropServices
+
+// The upper case of each char as Windows gives it, asked once (at the first comparison)
+let private upcase =
+    lazy (Array.init 65536 (fun c -> WinAPI.RtlUpcaseUnicodeChar(uint16 c)))
+
+// The paths of the programs (and the AUMIDs) without case, char by char as Windows compares the names
+// of files. Not StringComparer.OrdinalIgnoreCase, for which some names of different files are the
+// same (e.g. U+00B5, the micro sign, and U+039C, the Greek capital mu).
+let entryComparer: IEqualityComparer<string> =
+    { new IEqualityComparer<string> with
+        member _.Equals (a: string, b: string) =
+            let table = upcase.Value
+            a.Length = b.Length && Seq.forall2 (fun x y -> table.[int x] = table.[int y]) a b
+        member _.GetHashCode (s: string) =
+            let table = upcase.Value
+            let mutable h = 17
+            for c in s do h <- h * 31 + int table.[int c]
+            h }
 
 let private APP_PREFIX = "aumid:"
 

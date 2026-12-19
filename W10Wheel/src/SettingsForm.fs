@@ -1637,7 +1637,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 flushChanged ()
                 let added = ask ()
                 if added.Length > 0 then
-                    let chosen = Collections.Generic.HashSet<string>(added, StringComparer.OrdinalIgnoreCase)
+                    let chosen = Collections.Generic.HashSet<string>(added, Apps.entryComparer)
                     setItems (Array.append shown added)
                     // The items chosen selected and shown: the new ones, and those already in the list
                     // (where they were)

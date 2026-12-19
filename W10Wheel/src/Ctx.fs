@@ -195,7 +195,7 @@ type private Pause() =
 // A list of programs (e.g. those in whose windows the triggers do nothing), each in a file of its
 // own (see ProgramListFile): their entries (Apps: the full paths of their .exe, and the apps by
 // their AUMID) in the order they were added (as the settings dialog shows them), and the paths and
-// the AUMIDs looked up without case (as the file system and Windows compare them). All replaced as
+// the AUMIDs looked up without case (Apps.entryComparer: as Windows compares them). All replaced as
 // a whole, never changed: the hooks read the lookups as they are when they read them.
 type private ProgramLookup = { paths: HashSet<string>; apps: HashSet<string> }
 
@@ -204,8 +204,8 @@ type ProgramList(name: string) =
     let mutable programs: string[] = [||]
     [<VolatileField>]
     let mutable lookup: ProgramLookup =
-        { paths = HashSet<string>(StringComparer.OrdinalIgnoreCase)
-          apps = HashSet<string>(StringComparer.OrdinalIgnoreCase) }
+        { paths = HashSet<string>(Apps.entryComparer)
+          apps = HashSet<string>(Apps.entryComparer) }
 
     // A full path is written as Windows gives the path of a process (e.g. "/" as "\", "..", the
     // spaces at its ends): a relative one (e.g. written in the file by hand) is kept as it is, it
@@ -218,10 +218,10 @@ type ProgramList(name: string) =
             match Apps.normalizeAppEntry p with
             | Some(app) -> app
             | None -> if Path.IsPathFullyQualified(p) then (try Path.GetFullPath(p) with _ -> p) else p
-        let set = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        let set = HashSet<string>(Apps.entryComparer)
         let es = entries |> Array.map normalize |> Array.filter (fun e -> e <> "" && set.Add e)
-        let paths = HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        let apps = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        let paths = HashSet<string>(Apps.entryComparer)
+        let apps = HashSet<string>(Apps.entryComparer)
         for e in es do
             match Apps.appIdOfEntry e with
             | Some(id) -> apps.Add(id) |> ignore
