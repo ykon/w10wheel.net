@@ -386,6 +386,18 @@ let private wheelsOf (inputs: WinAPI.MINPUT list): int =
     inputs |> List.filter (fun i -> int i.mi.dwFlags &&& WinAPI.Event.MOUSEEVENTF_WHEEL <> 0) |> List.length
 
 [<Fact>]
+let ``an up with a time before the start of the scroll is a short press`` () =
+    reset DataID.Middle DataID.None
+    for start, time, locked in [ (1000, 999, true); (1000, 1200, true); (1000, 1201, false); (-2, 100, true) ] do
+        eq Suppress (down Middle 10 10 start)
+        eq Suppress (up Middle 10 10 time)
+        Assert.Equal(locked, isScrolling ())
+        if locked then
+            eq Suppress (down Middle 10 10 2000)
+            eq Suppress (up Middle 10 10 2010)
+            notScrolling ()
+
+[<Fact>]
 let ``a move of RawInput before the start of the scroll is dropped, and the click is resent`` () =
     reset DataID.RightDrag DataID.None
     // Also with the time wrapped around (0xFFFFFFFE before 5)

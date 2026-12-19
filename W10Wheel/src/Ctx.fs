@@ -540,9 +540,11 @@ type private Scroll() =
             exit ()
 
     static member CheckExit (time: uint32) =
-        let dt = time - stime
+        // Signed, as the wait of the double triggers (EventWaiter.expireIfDue): a time a little
+        // before the start is not a long press
+        let dt = int (time - stime)
         Debug.WriteLine(sprintf "scroll time: %d ms" dt)
-        dt > (uint32 locktime)
+        dt > locktime
 
     static member IsMode with get() = mode
     static member ByKeyboard with get() = byKeyboard
