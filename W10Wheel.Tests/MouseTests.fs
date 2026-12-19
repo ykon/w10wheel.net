@@ -150,6 +150,47 @@ let ``a button whose down was resent, released and pressed again keeps its order
             [ (b, true); (b, false); (b, true); (b, false) ], takeAppLog ())
 
 [<Fact>]
+let ``the passed up of a resent down does not end the wait of the other button`` () =
+    // Left's down resent and passed, then Right (X1 after a trigger change) waits: Left's up
+    // passes, and the wait goes on, as in the Rust and Java versions. (The up of a down that
+    // passed as it was ends it: see "the passed up of the other button of the pair ends the LR
+    // wait".)
+    let resentLeft () =
+        reset DataID.LR DataID.None
+        eq Suppress (down Left 10 10 100)
+        Assert.True(waitTimesOut ())
+        let downs = sentInputs 1
+        Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
+        eq Pass (receive downs.Head)
+
+    // The wait times out in its turn
+    resentLeft ()
+    eq Suppress (down Right 10 10 1000)
+    eq Pass (up Left 10 10 1050)
+    Assert.True(noneSent 50)
+    Assert.True(waitTimesOut ())
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], sentButtons 1)
+    notScrolling ()
+
+    // Left pressed again within it makes the pair
+    resentLeft ()
+    eq Suppress (down Right 10 10 1000)
+    eq Pass (up Left 10 10 1050)
+    eq Suppress (down Left 10 10 1100)
+    scrolling ()
+    Assert.True(noneSent 50)
+
+    // The trigger changed after the resend: Left is not of the new pair
+    resentLeft ()
+    Ctx.ForTests.setTrigger DataID.RX1
+    eq Suppress (down X1 10 10 1000)
+    eq Pass (up Left 10 10 1050)
+    Assert.True(noneSent 50)
+    Assert.True(waitTimesOut ())
+    Assert.Equal<(Button * bool) list>([ (X1, true) ], sentButtons 1)
+    notScrolling ()
+
+[<Fact>]
 let ``a move at the point of the waiting down does not end the wait`` () =
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore
