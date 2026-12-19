@@ -116,6 +116,22 @@ let ``the LR wait timed out resends its down, and the up before it has passed`` 
     notScrolling ()
 
 [<Fact>]
+let ``an up resent just after its down is sent 10 ms after it`` () =
+    // Released later than pollTimeout, before the timer ticks: the down and the up are queued together
+    reset DataID.LR DataID.None
+    let times = Collections.Concurrent.ConcurrentQueue<int64>()
+    let send = Host.sendInput
+    Host.sendInput <- (fun input -> times.Enqueue(Diagnostics.Stopwatch.GetTimestamp()); send input)
+    try
+        eq Suppress (down Left 10 10 100)
+        eq Suppress (up Left 10 10 305)
+        Assert.Equal<(Button * bool) list>([ (Left, true); (Left, false) ], sentButtons 2)
+    finally
+        Host.sendInput <- send
+    let t = times.ToArray()
+    Assert.InRange(Diagnostics.Stopwatch.GetElapsedTime(t.[0], t.[1]).TotalMilliseconds, 10.0, 1000.0)
+
+[<Fact>]
 let ``a waiting down resent by a move passes, and its up`` () =
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore

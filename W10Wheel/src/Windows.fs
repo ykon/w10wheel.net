@@ -29,6 +29,18 @@ let private inputQueue = new BlockingCollection<int * WinAPI.MINPUT[]>()
 // leaving the remapped button pressed.
 let private BATCH_INPUT_INTERVAL_MS = 10
 
+// When the last down sent alone (resent or remapped) was sent (Stopwatch.GetTimestamp). Under sendLock.
+let mutable private lastDownSent = 0L
+
+// An up sent alone is also at least BATCH_INPUT_INTERVAL_MS after its down: both can be queued
+// together (e.g. the double trigger's button released just after pollTimeout, before WM_TIMER).
+// Counted from the last down sent alone, of any button: its own is not later.
+let rec private waitAfterDown () =
+    let left = float BATCH_INPUT_INTERVAL_MS - Stopwatch.GetElapsedTime(lastDownSent).TotalMilliseconds
+    if left > 0.0 then
+        Thread.Sleep(int (ceil left))
+        waitAfterDown ()
+
 // Held while a batch is being sent (by the sender thread only, see closeInput)
 let private sendLock = new Object()
 
@@ -231,6 +243,7 @@ let private sendBatch (generation: int) (msgs: WinAPI.MINPUT[]) = lock sendLock 
             | Some(ResendKind.Release, srcButton, id) when not (sentDownIds.[srcButton].Remove(id)) ->
                 Debug.WriteLine("sendBatch: dropped an up (down not sent)")
             | _ ->
+                waitAfterDown ()
                 sendUps msgs
         | 1 when isDown msgs.[0] ->
             // A down sent alone (its up comes later). Not before unsent ups: they would be
@@ -242,6 +255,7 @@ let private sendBatch (generation: int) (msgs: WinAPI.MINPUT[]) = lock sendLock 
             elif Ctx.isPaused() then
                 Debug.WriteLine("sendBatch: dropped a down (Pause)")
             elif sendOne msgs.[0] then
+                lastDownSent <- Stopwatch.GetTimestamp()
                 recordSentDown msgs.[0]
             else
                 Debug.WriteLine("sendBatch: SendInput failed (down)")
