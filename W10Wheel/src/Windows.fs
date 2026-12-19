@@ -122,6 +122,8 @@ let private MAX_RELEASES_QUEUED = 16
 
 // The presses of downs sent alone (resent or remapped) that have not yet had their Release sent,
 // by physical source button (0..4), for dropping unmatched releases and for the exit. Under sendLock.
+// Those released by their physical up (takeResentDownPassed) stay until the oldest are forgotten (past
+// MAX_RELEASES_QUEUED): no Release is queued for them.
 let private sentDownIds = Array.init Remap.BUTTON_COUNT (fun _ -> List<int>())
 
 let private recordSentDown (input: WinAPI.MINPUT) =
