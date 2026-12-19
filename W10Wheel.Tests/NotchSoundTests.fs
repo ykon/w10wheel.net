@@ -107,6 +107,20 @@ let ``the notch sound plays nothing when it is disabled, out of Real Wheel Mode,
     Assert.Equal(4, h)
     Assert.Empty(takeNotchesPlayed ())
 
+[<Fact>]
+let ``a move sends no more than 256 notches, whatever it is`` () =
+    reset DataID.Middle DataID.None
+    Ctx.ForTests.setBoolean DataID.realWheelMode true
+    Ctx.ForTests.setNumber DataID.horizontalThreshold 0
+    Ctx.ForTests.setNumber DataID.vWheelMove 10
+    Ctx.ForTests.setNumber DataID.hWheelMove 10
+    // Half of a notch counted at the start: 5 + 3001 leaves 6, not the notches dropped
+    Assert.Equal((256, 256), scroll [ 3001, 3001 ])
+    Assert.Equal((256, 256), scroll [ 3001, 3001; 3, 3 ])
+    Assert.Equal((257, 257), scroll [ 3001, 3001; 4, 4 ])
+    for d in [ Int32.MinValue; Int32.MaxValue ] do
+        Assert.Equal((256, 256), scroll [ d, d ])
+
 // The Default properties loaded from the folder of the tests emptied (see StoreTests): the default
 // values
 let private loadEmpty () =

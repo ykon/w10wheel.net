@@ -961,6 +961,14 @@ let private isTurnMove last d =
     | Plus -> d < 0
     | Minus -> d > 0
 
+// The notches sent for a move: no more than this, the others dropped (a move no mouse gives would
+// queue inputs without end)
+let private NOTCHES_MAX = 256
+
+// The notches of a count of moves (wheelMove each), and the count left
+let private takeNotches (count: int) (wheelMove: int): int * int =
+    if wheelMove > 0 then min (count / wheelMove) NOTCHES_MAX, count % wheelMove else 0, count
+
 // On a turn, the move left from the other direction does not count: start counting again
 // as at the scroll start (quickTurn sends a notch at once, like quickFirst).
 // A move larger than wheelMove sends a notch for each wheelMove. The notch sound (an option) plays the
@@ -973,11 +981,9 @@ let private sendRealVWheel pt d =
 
     vwCount <- vwCount + Math.Abs(d)
 
-    let mutable notches = 0
-    while vWheelMove > 0 && vwCount >= vWheelMove do
-        send()
-        vwCount <- vwCount - vWheelMove
-        notches <- notches + 1
+    let notches, rest = takeNotches vwCount vWheelMove
+    vwCount <- rest
+    for _ in 1 .. notches do send()
 
     if notches > 0 && NotchSound.isEnabled() then
         Host.playNotches notches
@@ -998,9 +1004,9 @@ let private sendRealHWheel pt d =
 
     hwCount <- hwCount + Math.Abs(d)
 
-    if hWheelMove > 0 && hwCount >= hWheelMove then
-        let notches = hwCount / hWheelMove
-        hwCount <- hwCount - notches * hWheelMove
+    let notches, rest = takeNotches hwCount hWheelMove
+    hwCount <- rest
+    if notches > 0 then
         sendHWheelInputs pt (getHWheelDelta d) notches
 
     hLastMove <- if d > 0 then Plus else Minus
@@ -1121,6 +1127,10 @@ let sendWheel (movePt: WinAPI.POINT) =
     let wspt = WinAPI.POINT(sx, sy)
     sendWheelIf wspt dx dy
 
+// A move is cut to this: its double and its sum with a count fit in an int (Math.Abs throws for the
+// smallest int)
+let private MOVE_MAX = Int32.MaxValue / 4
+
 let private sendWheelRaw (time: uint32) (x: int) (y: int): unit =
     let sx, sy = scrollStartPoint
     // x and y are relative moves. WM_INPUT already queued is still handled after scroll mode
@@ -1130,7 +1140,8 @@ let private sendWheelRaw (time: uint32) (x: int) (y: int): unit =
     // see EventHandler.dragStart).
     if Ctx.isScrollMode() && not (Ctx.isScrollHeld()) && not (Ctx.isBeforeScrollStart time)
        && (x <> 0 || y <> 0) then
-        let dx, dy = swapIf x y
+        let cut (d: int) = max -MOVE_MAX (min MOVE_MAX d)
+        let dx, dy = swapIf (cut x) (cut y)
         let wspt = WinAPI.POINT(sx, sy)
         sendWheelIf wspt dx dy
 
