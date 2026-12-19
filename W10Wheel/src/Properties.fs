@@ -82,7 +82,9 @@ let private writeLines (path: string) (lines: string[]): unit =
             direct ()
 
 type Properties() =
-    let sdict = SortedDictionary<string, string>()
+    // By ordinal: by default, the culture is used (its order in a new file, and the chars it ignores,
+    // e.g. a soft hyphen in a key)
+    let sdict = SortedDictionary<string, string>(StringComparer.Ordinal)
     let trims (ss:string[]) = ss |> Array.map (fun s -> s.Trim())
 
     let removeComment (l:string) =

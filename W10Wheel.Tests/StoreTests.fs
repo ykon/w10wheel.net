@@ -341,6 +341,13 @@ let ``the thresholds and the multipliers of the custom table are written togethe
     Assert.Contains("customAccelMultiplier=1.0, 4.0\r\n", text)
 
 [<Fact>]
+let ``the keys are compared and sorted by ordinal`` () =
+    let p = Properties.Properties()
+    p.LoadLines [| "horizontalScroll=True"; "hWheelMove=60"; "poll\u00ADTimeout=300" |]
+    Assert.Equal(None, p.GetPropertyOption "pollTimeout")
+    Assert.Equal<string list>([ "hWheelMove"; "horizontalScroll"; "poll\u00ADTimeout" ], p.Keys)
+
+[<Fact>]
 let ``Reset to defaults keeps the custom table of the file`` () =
     loadEmpty ()
     editFile [| "customAccelThreshold=1,3"; "customAccelMultiplier=1.0,2.0" |]
