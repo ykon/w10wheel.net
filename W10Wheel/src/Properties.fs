@@ -33,9 +33,10 @@ let private propLineRegex = new Regex("^\s*[^\s=]+\s*=\s*\S.*$")
 // - a folder of its name: the same error as before
 // - the replacement failed (e.g. the file open in another program that does not share its
 //   deletion, the temporary file being scanned): tried 3 times first, 10 ms apart (about 16 ms
-//   each with the timer of Windows: about 31 ms in all), not longer as this thread also runs the
-//   low-level hooks (the mouse stops meanwhile). The temporary file has been written, so the disk
-//   had room, which its deletion gives back first (the new lines may need more than the old).
+//   each with the timer of Windows: about 31 ms in all), for a file open for a moment: one that stays
+//   open would not be freed by a longer wait. Written directly, it only needs the other program to
+//   share its writing. The temporary file has been written, so the disk had room, which its deletion
+//   gives back first (the new lines may need more than the old).
 let private writeLines (path: string) (lines: string[]): unit =
     // Read once (None if not found): not an error if the file is deleted meanwhile
     let attrs =
