@@ -255,11 +255,9 @@ let ``a Reload that excludes the program under a waiting LR trigger ends its wai
     Assert.False(waitTimesOut ())
     Assert.Equal(Pass, down Right 100 100 1050)
     Assert.False(isScrolling ())
-    // The up resent for the resent down, the other button's up passes
-    Assert.Equal(Suppress, up Left 100 100 1100)
-    let ups = takeSent 1 1000
-    Assert.Equal<(Button * bool) list>([ (Left, false) ], ups |> List.choose buttonOfInput)
-    Assert.Equal(Pass, receive ups.Head)
+    // The up of the resent down passes, and the other button's
+    Assert.Equal(Pass, up Left 100 100 1100)
+    Assert.True(noneSent 50)
     Assert.Equal(Pass, up Right 100 100 1150)
 
 [<Fact>]

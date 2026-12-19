@@ -113,7 +113,7 @@ let ``N2 the pair's scroll ends at the second up, is locked by quick ups, and en
         notScrolling ()
 
 [<Fact>]
-let ``N3 a timed out wait resends its down, and the up for it, of the X button too`` () =
+let ``N3 a timed out wait resends its down, its up passes, of the X button too`` () =
     // The X button sent with its mouseData (buttonOfInput fails on a wrong one)
     for c in cases do
         for b in [ c.lr; c.x ] do
@@ -121,8 +121,7 @@ let ``N3 a timed out wait resends its down, and the up for it, of the X button t
             eq Suppress (down b 50 60 100)
             Assert.True(waitTimesOut ())
             sentAndPassed [ (b, true) ]
-            eq Suppress (up b 50 60 400)
-            sentAndPassed [ (b, false) ]
+            eq Pass (up b 50 60 400)
             notScrolling ()
             Assert.True(noneSent 50)
 
@@ -138,7 +137,7 @@ let ``N4 a button of the pair released at its point resends its click`` () =
             notScrolling ()
 
 [<Fact>]
-let ``N5 a move ends the wait: the down resent, and the up for it`` () =
+let ``N5 a move ends the wait: the down resent, its up passes`` () =
     for c in cases do
         for b in [ c.lr; c.x ] do
             reset c.trigger DataID.None
@@ -146,14 +145,14 @@ let ``N5 a move ends the wait: the down resent, and the up for it`` () =
             eq Suppress (move 12 10 120)
             sentAndPassed [ (b, true) ]
             eq Pass (move 14 10 130)
-            eq Suppress (up b 14 10 200)
-            sentAndPassed [ (b, false) ]
+            eq Pass (up b 14 10 200)
+            Assert.True(noneSent 50)
             notScrolling ()
 
 [<Fact>]
 let ``N6 a button not of the pair passes and ends the wait`` () =
-    // The waiting down is resent at once, its up at its physical up. Which of the resent down and
-    // the other button's down the application gets first is not checked.
+    // The waiting down is resent at once, its up passes. Which of the resent down and the other
+    // button's down the application gets first is not checked.
     for c in cases do
         for b in [ c.lr; c.x ] do
             for n in [ c.other; Middle; c.otherX ] do
@@ -163,8 +162,7 @@ let ``N6 a button not of the pair passes and ends the wait`` () =
                 eq Pass (down n 10 10 120)
                 sentAndPassed [ (b, true) ]
                 eq Pass (up n 10 10 150)
-                eq Suppress (up b 10 10 200)
-                sentAndPassed [ (b, false) ]
+                eq Pass (up b 10 10 200)
                 Assert.True(noneSent 50)
                 notScrolling ()
 
@@ -196,14 +194,23 @@ let ``N8 the trigger changed while waiting or after the resend`` () =
         eq Suppress (up c.x 10 10 500)
         Assert.True(noneSent 50)
 
-        // The down resent (timed out): its up is resent
+        // The down resent (timed out), and passed: its up passes
         reset c.trigger DataID.None
         eq Suppress (down c.x 10 10 100)
         Assert.True(waitTimesOut ())
         sentAndPassed [ (c.x, true) ]
         Ctx.ForTests.setTrigger DataID.LR
+        eq Pass (up c.x 10 10 400)
+        Assert.True(noneSent 50)
+
+        // The down resent, not passed yet: its up is resent after it
+        reset c.trigger DataID.None
+        eq Suppress (down c.x 10 10 100)
+        Assert.True(waitTimesOut ())
+        Ctx.ForTests.setTrigger DataID.LR
         eq Suppress (up c.x 10 10 400)
-        sentAndPassed [ (c.x, false) ]
+        sentAndPassed [ (c.x, true); (c.x, false) ]
+        Assert.True(noneSent 50)
 
         // The pair's scroll: ended, both ups suppressed
         reset c.trigger DataID.None
@@ -328,9 +335,9 @@ let ``N14 the partner exactly at pollTimeout is the pair, 1 ms later is not`` ()
             sentAndPassed [ (first, true) ]
             Assert.True(waitTimesOut ())
             sentAndPassed [ (second, true) ]
-            eq Suppress (up first 10 10 700)
-            eq Suppress (up second 10 10 720)
-            sentAndPassed [ (first, false); (second, false) ]
+            eq Pass (up first 10 10 700)
+            eq Pass (up second 10 10 720)
+            Assert.True(noneSent 50)
 
 [<Fact>]
 let ``N15 the locked scroll ended by a button of the pair: its up does not end the partner's wait`` () =
@@ -353,7 +360,7 @@ let ``N15 the locked scroll ended by a button of the pair: its up does not end t
             scrolling ()
 
 [<Fact>]
-let ``N16 the pair whose scroll cannot start resends both downs, and their ups`` () =
+let ``N16 the pair whose scroll cannot start resends both downs, their ups pass`` () =
     // RawInput refused: as the LR trigger, both clicks reach the application in their order
     for c in cases do
         for first, second in orders c do
@@ -364,9 +371,8 @@ let ``N16 the pair whose scroll cannot start resends both downs, and their ups``
                 eq Suppress (down second 10 10 120)
                 notScrolling ()
                 sentAndPassed [ (first, true); (second, true) ]
-                eq Suppress (up second 10 10 200)
-                eq Suppress (up first 10 10 220)
-                sentAndPassed [ (second, false); (first, false) ]
+                eq Pass (up second 10 10 200)
+                eq Pass (up first 10 10 220)
                 notScrolling ()
                 Assert.True(noneSent 50)
             finally

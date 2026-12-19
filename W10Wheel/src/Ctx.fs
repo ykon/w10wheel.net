@@ -692,7 +692,8 @@ type private KeyState =
 // - Suppressed: its down was suppressed (e.g. to leave scroll mode, or the double trigger's
 //   pair): its up is suppressed too.
 // - Resent: its down was resent alone (the double trigger's wait timed out or was ended by a move
-//   or the other button's up): its up is resent.
+//   or the other button's up): its up passes, or is resent if that down has not passed as the
+//   button itself (EventHandler.endResentDown).
 // - Passed: its down passed (in the double trigger's pressed scroll mode, or over an excluded
 //   window): its up passes.
 [<RequireQualifiedAccess>]

@@ -262,7 +262,7 @@ let ``applying the mapping ends the presses held as remapped`` () =
     Assert.True(noneSent 100)
 
     // 5. The LR trigger's resent down of a button not remapped (Left) held when another button's
-    //    mapping is applied: not reset, the up resent for the Left up passes
+    //    mapping is applied: not reset, the Left up passes
     reset DataID.LR DataID.None
     setRemap true [ 3, Remap.Target.Button 1 ]
     eq Suppress (down Left 10 10 100)
@@ -272,10 +272,8 @@ let ``applying the mapping ends the presses held as remapped`` () =
     receiveAll lDown5
     setRemap true [ 3, Remap.Target.Button 2 ]
     Assert.True(noneSent 100)
-    eq Suppress (up Left 10 10 400)
-    let lUp5 = sentInputs 1
-    Assert.Equal<(Button * bool) list>([ (Left, false) ], lUp5 |> List.choose buttonOfInput)
-    receiveAll lUp5
+    eq Pass (up Left 10 10 400)
+    Assert.True(noneSent 100)
 
 [<Fact>]
 let ``remap is inactive when non-admin, disabled, or for injected inputs`` () =
@@ -403,10 +401,9 @@ let ``LRTrigger with X1 remapped to Left lets X1Up end wait and release Left`` (
     Assert.Contains((Right, true), pairs)
     for inp in sent do
         eq Pass (receive inp)
-    eq Suppress (up Right 10 10 200)
-    let rUp = sentInputs 1
-    Assert.Equal<(Button * bool) list>([ (Right, false) ], rUp |> List.choose buttonOfInput)
-    eq Pass (receive rUp.Head)
+    // Right, not remapped, was resent as itself: its up passes
+    eq Pass (up Right 10 10 200)
+    Assert.True(noneSent 50)
 
 [<Fact>]
 let ``Send MiddleClick is never remapped`` () =
@@ -962,10 +959,7 @@ let ``after Pause, the LR trigger's button held as another button is released an
     let sent = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Right, true) ], sent |> List.choose buttonOfInput)
     eq Pass (receive sent.Head)
-    eq Suppress (up Right 20 10 150)
-    let fin = sentInputs 1
-    Assert.Equal<(Button * bool) list>([ (Right, false) ], fin |> List.choose buttonOfInput)
-    eq Pass (receive fin.Head)
+    eq Pass (up Right 20 10 150)
     Assert.True(noneSent 50)
 
 [<Fact>]
