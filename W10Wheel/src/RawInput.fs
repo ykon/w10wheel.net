@@ -10,7 +10,8 @@ open System.ComponentModel
 open WinAPI.RawInput
 open Dialog
 
-let mutable private sendWheelRaw: int -> int -> unit = (fun x y -> ())
+// The time of the move (as the time of the hook events), then the move
+let mutable private sendWheelRaw: uint32 -> int -> int -> unit = (fun _ _ _ -> ())
 
 let setSendWheelRaw f =
     sendWheelRaw <- f
@@ -37,7 +38,7 @@ let private procRawInput (lParam:nativeint): unit =
                 let ri = Marshal.PtrToStructure(buf, typeof<WinAPI.RAWINPUT>) :?> WinAPI.RAWINPUT
                 if isMouseMoveRelative ri then
                     let rm = ri.mouse
-                    sendWheelRaw rm.lLastX rm.lLastY
+                    sendWheelRaw (uint32 (WinAPI.GetMessageTime())) rm.lLastX rm.lLastY
         finally
             Marshal.FreeHGlobal(buf)
 

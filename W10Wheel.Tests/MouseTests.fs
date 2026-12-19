@@ -386,6 +386,25 @@ let private wheelsOf (inputs: WinAPI.MINPUT list): int =
     inputs |> List.filter (fun i -> int i.mi.dwFlags &&& WinAPI.Event.MOUSEEVENTF_WHEEL <> 0) |> List.length
 
 [<Fact>]
+let ``a move of RawInput before the start of the scroll is dropped, and the click is resent`` () =
+    reset DataID.RightDrag DataID.None
+    // Also with the time wrapped around (0xFFFFFFFE before 5)
+    for start, before in [ (1000, 999); (5, -2) ] do
+        eq Suppress (down Right 10 10 start)
+        Windows.ForTests.sendWheelRawAt before 0 30
+        eq Suppress (up Right 10 10 (start + 50))
+        notScrolling ()
+        let sent = sentInputs 2
+        Assert.Equal(0, wheelsOf sent)
+        Assert.True(isClick sent Right)
+
+    // One at the same time scrolls: a drag
+    eq Suppress (down Right 10 10 2000)
+    Windows.ForTests.sendWheelRawAt 2000 0 30
+    eq Suppress (up Right 10 10 2050)
+    Assert.Equal(1, wheelsOf (takeSent 3 100))
+
+[<Fact>]
 let ``the drag trigger: a move within dragThreshold is not a drag, nothing scrolled`` () =
     // The moves added up by axis (x: 2 + 3, y: 1) are within it: the scroll is held (the move of
     // RawInput dropped), the up ends the scroll and the click is resent

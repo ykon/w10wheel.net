@@ -267,6 +267,9 @@ extern bool RegisterRawInputDevices([<MarshalAs(UnmanagedType.LPArray, SizeParam
 [<DllImport("user32.dll", SetLastError = true)>]
 extern uint32 GetRawInputData([<In>]nativeint hRawInput, [<In>]uint32 uiCommand, [<Out>]nativeint pData, [<In; Out>]uint32& pcbSize, [<In>]uint32 cbSizeHeader)
 
+[<DllImport("user32.dll")>]
+extern int32 GetMessageTime()
+
 [<DllImport("user32.dll", SetLastError = true)>]
 extern nativeint WindowFromPoint(POINT point)
 

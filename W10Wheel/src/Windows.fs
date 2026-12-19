@@ -1121,12 +1121,15 @@ let sendWheel (movePt: WinAPI.POINT) =
     let wspt = WinAPI.POINT(sx, sy)
     sendWheelIf wspt dx dy
 
-let private sendWheelRaw (x: int) (y: int): unit =
+let private sendWheelRaw (time: uint32) (x: int) (y: int): unit =
     let sx, sy = scrollStartPoint
     // x and y are relative moves. WM_INPUT already queued is still handled after scroll mode
-    // has ended (RawInput unregistered). Dropped while the scroll of a drag trigger is held (its
-    // move within dragThreshold, see EventHandler.dragStart).
-    if Ctx.isScrollMode() && not (Ctx.isScrollHeld()) && (x <> 0 || y <> 0) then
+    // has ended (RawInput unregistered), also after another has started (the hooks come before the
+    // queued messages): a move before its start is dropped, it would be taken for a drag and the
+    // click lost. Dropped while the scroll of a drag trigger is held (its move within dragThreshold,
+    // see EventHandler.dragStart).
+    if Ctx.isScrollMode() && not (Ctx.isScrollHeld()) && not (Ctx.isBeforeScrollStart time)
+       && (x <> 0 || y <> 0) then
         let dx, dy = swapIf x y
         let wspt = WinAPI.POINT(sx, sy)
         sendWheelIf wspt dx dy
@@ -1437,8 +1440,10 @@ let setInitScroll () =
 
 // For the tests (W10Wheel.Tests)
 module internal ForTests =
-    // A move in scroll mode, as RawInput gives it
-    let sendWheelRaw (x: int) (y: int) = sendWheelRaw x y
+    // A move at a time, as RawInput gives it
+    let sendWheelRawAt (time: int) (x: int) (y: int) = sendWheelRaw (uint32 time) x y
+    // A move in scroll mode (at its start)
+    let sendWheelRaw (x: int) (y: int) = sendWheelRaw (Ctx.getScrollStartTime()) x y
 
     // The presses of a button whose up has been queued and not come back to the hook yet
     // (releasesQueued). An up the sender drops (its down not sent) stays there.

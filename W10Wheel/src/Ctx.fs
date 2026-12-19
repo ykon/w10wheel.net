@@ -599,6 +599,9 @@ setScrollPause <- (fun b -> Scroll.SetPause b)
 
 let checkExitScroll (time: uint32) = Scroll.CheckExit time
 let getScrollStartPoint () = Scroll.StartPoint
+let getScrollStartTime () = Scroll.StartTime
+// Whether a time (of an event) is before the start of the scroll
+let isBeforeScrollStart (time: uint32) = int (time - Scroll.StartTime) < 0
 let getScrollLockTime () = Scroll.LockTime
 let isCursorChange () = Scroll.CursorChange
 let isReverseScroll () = Scroll.Reverse
