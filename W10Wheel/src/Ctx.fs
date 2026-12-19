@@ -692,7 +692,8 @@ type private KeyState =
 // - Suppressed: its down was suppressed (e.g. to leave scroll mode, or the double trigger's
 //   pair): its up is suppressed too.
 // - Resent: its down was resent alone (the double trigger's wait timed out or was ended by a move
-//   or the other button's up): its up is resent.
+//   or the other button's up): its up passes, or is resent if that down has not passed as the
+//   button itself (EventHandler.endResentDown).
 // - Passed: its down passed (in the double trigger's pressed scroll mode, or over an excluded
 //   window): its up passes.
 [<RequireQualifiedAccess>]
@@ -2939,9 +2940,9 @@ let inputLost () =
 // passed. Cancel the wait and reset their state (scroll mode is left by Scroll.SetPause), as at
 // the exit.
 onPauseOn <- (fun () ->
-    // A down resent by W10Wheel (double trigger) waits for W10Wheel to resend its up when the
-    // physical up comes. While paused the physical up passes instead and releases it; a resent
-    // down not sent yet is not sent (Windows.sendBatch).
+    // A down resent by W10Wheel (double trigger) that has passed the hook as the button itself is
+    // released by the physical up, which passes while paused too. One sent as another button is
+    // released now (Windows.forgetPresses), and one not sent yet is not sent (Windows.sendBatch).
     resetState RESET_PAUSE_ON)
 
 // For the tests (W10Wheel.Tests): the settings the handlers read, set as a load sets them, and the

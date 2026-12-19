@@ -37,8 +37,8 @@ let private endWait () =
 
 let private fromMove (w: Wait) =
     Debug.WriteLine(sprintf "wait Trigger (%s -->> Move): resend %s" w.down.Name w.down.Name)
-    // The down first, then its flag: the up of the press resends its up after it (EventHandler.
-    // checkResentDown)
+    // The down first, then its flag: the up of the press comes after it (passed, or resent if the
+    // down is still queued: EventHandler.checkResentDown)
     Windows.resendDown w.pressId w.down
     Ctx.LastFlags.SetResent w.down
 
@@ -60,7 +60,7 @@ let private fromUp (w: Wait) (up: MouseEvent) =
 
 // Scroll mode could not start (RawInput could not be registered, see Ctx.Scroll.Start, or W10Wheel
 // is exiting): both downs are resent in their order, as a timeout resends the first (fromTimeout),
-// and their ups at their physical ups (EventHandler.checkResentDown), as the other triggers pass
+// and their ups come at their physical ups (EventHandler.checkResentDown), as the other triggers pass
 // their down and up then (EventHandler.passNotStartedScroll). Suppressed, both clicks would be lost.
 let private resendNotStarted (w: Wait) (d2: MouseEvent) =
     Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): scroll mode not started, resend both" w.down.Name d2.Name)
@@ -141,7 +141,7 @@ let expireIfDue (info: HookInfo) =
         fromTimeout w
     | _ -> ()
 
-// Ends the wait in progress as a move does: its down is resent now, its up at its physical up
+// Ends the wait in progress as a move does: its down is resent now, its up comes at its physical up
 // (EventHandler.checkResentDown). For an event that passes as it is (me, at whose point): another
 // button's down or up, or the up of the other button of the pair whose down passed (EventHandler.
 // endWaitByOtherButton, checkPassedDown, offerEventWaiter). False if no wait is in progress.
@@ -176,7 +176,7 @@ let isWaitingAt (me: MouseEvent): bool =
     | None -> false
 
 // The excluded programs changed (a load: Ctx.loadList): a wait for a down at a point excluded
-// now ends as a move ends it (its down resent, its up at its physical up), as the trigger pressed
+// now ends as a move ends it (its down resent, its up passes or is resent), as the trigger pressed
 // there would have passed (EventHandler.passExcludedWindowDouble). Else the other button pressed
 // there would start scroll mode over the program excluded.
 let private endIfExcluded () =

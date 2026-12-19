@@ -122,6 +122,8 @@ let private MAX_RELEASES_QUEUED = 16
 
 // The presses of downs sent alone (resent or remapped) that have not yet had their Release sent,
 // by physical source button (0..4), for dropping unmatched releases and for the exit. Under sendLock.
+// Those released by their physical up (takeResentDownPassed) stay until the oldest are forgotten (past
+// MAX_RELEASES_QUEUED): no Release is queued for them.
 let private sentDownIds = Array.init Remap.BUTTON_COUNT (fun _ -> List<int>())
 
 let private recordSentDown (input: WinAPI.MINPUT) =
@@ -616,6 +618,21 @@ let isLoneUp (up: MouseEvent): bool =
     let button = Mouse.buttonOf up
     Volatile.Read(&remappedDirect.[button]) < 0 && hasNoDownPassed button up.Info
 
+// For the physical up of a press whose down was resent alone (on the hook thread): whether that down
+// has reached the application as the button itself. The up passes as it is then (the target of the
+// resent down is forgotten: it is released). Not resent (resendUp): the button pressed again before
+// the sender has sent the up, its down passed (e.g. over an excluded window), would drop that up as
+// of an earlier press (dropResent): down, down, up. Nor would the up come while SendInput fails. Not
+// one sent as another button (the negation of hasNoDownPassed holds for it too).
+let takeResentDownPassed (up: MouseEvent): bool =
+    if not up.IsUp then raise (ArgumentException())
+    let button = Mouse.buttonOf up
+    let p = presses.[button]
+    let passed = p.downPassedId = p.id && p.downPassedButton = button
+    if passed then
+        clearResentTargetIf button p.id
+    passed
+
 // The ID of the current press of the button of an event (on the hook thread)
 let pressIdOf (me: MouseEvent): int =
     presses.[Mouse.buttonOf me].id
@@ -703,7 +720,7 @@ let resetRemapState () =
             Volatile.Read(&remappedDirect.[i]) >= 0
             || (p.id <> NO_PRESS && p.downPassedId = p.id && p.downPassedButton >= 0 && p.downPassedButton <> i)
             // The double trigger's down resent as another button only (as releaseRemappedDowns):
-            // one resent as it is (not remapped) is kept, its up resent later passes
+            // one resent as it is (not remapped) is kept, its up passes later
             || (p.id <> NO_PRESS
                 && (match Volatile.Read(&resentTargets.[i].contents) with
                     | id, Remap.Target.Button dst -> id = p.id && dst <> i
@@ -1153,8 +1170,9 @@ let resendDown (pressId: int) (me: MouseEvent) =
     | Remap.Target.Button dst ->
         enqueue generation [| createButtonInput me.Info.pt dst true (resendExtra ResendKind.Down srcButton pressId) |]
 
-// The up of a down resent alone, for the physical up (suppressed) of the current press: called
-// on the hook thread
+// The up of a down resent alone that has not reached the hook yet, or was sent as another button
+// (not one passed as the button itself: takeResentDownPassed), for the physical up (suppressed) of
+// the current press: called on the hook thread
 let resendUp (me: MouseEvent) =
     if not me.IsUp then raise (ArgumentException())
     let srcButton = Mouse.buttonOf me

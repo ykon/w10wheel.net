@@ -55,9 +55,9 @@ let private canceledDowns = Array.create Remap.BUTTON_COUNT false
 
 // The downs resent alone (the double trigger's pair: the wait timed out or was ended by a
 // move) whose up had not come when the trigger was changed (changeTrigger), by button:
-// their up is resent (and the physical one suppressed) before the handlers of the current
-// trigger, which do not resend it (e.g. the middle trigger's would pass it: if the resent down has
-// not reached the hook yet, the up is dropped as alone, then the down as late, a lost click).
+// their up is handled as theirs (endResentDown) before the handlers of the current trigger, which
+// do not know it (e.g. the middle trigger's would pass it: if the resent down has not reached the
+// hook yet, the up is dropped as alone, then the down as late, a lost click).
 // Reset by the up or the next down of the button.
 let private resentDowns = Array.create Remap.BUTTON_COUNT false
 
@@ -294,17 +294,24 @@ let private checkSuppressedDown (up: MouseEvent): nativeint option =
     else
         None
 
-// Also before skipFirstUp (doubleUp): the flag is of this press (reset at its down), e.g. the last
-// event was reset by a trigger change after the down was resent. The last event is this up then,
-// as checkSameLastEvent would set it.
-let private checkResentDown (up: MouseEvent): nativeint option =
-    if Ctx.LastFlags.GetAndReset_ResentDown up then
-        debug "resendUp and suppress (checkResentDown)" up
-        lastEvent <- up
+// The physical up of a down resent alone: it passes if that down has passed the hook as the button
+// itself (Windows.takeResentDownPassed). If not (still queued, or sent as another button), the up of
+// the button sent is resent after it, and this one suppressed. The last event is this up, as
+// checkSameLastEvent would set it.
+let private endResentDown (up: MouseEvent): nativeint option =
+    lastEvent <- up
+    if Windows.takeResentDownPassed up then
+        debug "pass (the resent down has passed)" up
+        callNextHook()
+    else
+        debug "resendUp and suppress (endResentDown)" up
         Windows.resendUp up
         suppress()
-    else
-        None
+
+// Also before skipFirstUp (doubleUp): the flag is of this press (reset at its down), e.g. the last
+// event was reset by a trigger change after the down was resent
+let private checkResentDown (up: MouseEvent): nativeint option =
+    if Ctx.LastFlags.GetAndReset_ResentDown up then endResentDown up else None
 
 // The other button of the pair waiting (a down passed, e.g. over an excluded window, then the other
 // pressed out of it): its wait ends, the waiting down resent at once, as the Rust version does (it
@@ -503,8 +510,8 @@ let private doubleUp (me: MouseEvent): nativeint =
     let checkers = [
         skipInjectedEvent
         checkEscape
-        // The down was resent: its up must be resent (and the down it follows), even without a
-        // last event (skipFirstUp would pass this up, and the hook drop the down not sent yet)
+        // The down was resent: if it is not sent yet, its up must be resent after it, even without
+        // a last event (skipFirstUp would pass this up, and the hook drop the down)
         checkResentDown
         skipFirstUp
         checkSameLastEvent
@@ -585,7 +592,7 @@ let private dragUp (me: MouseEvent): nativeint =
 
 // While the double trigger waits (a down of the pair), another button (not of the pair) ends the
 // wait, as the Rust version does: the waiting down is resent at once (EventWaiter), not after the
-// timeout nor after the other button's whole click, and its up is resent at its physical up
+// timeout nor after the other button's whole click, and its up comes at its physical up
 // (checkResentDown). The other button's down and up pass as they are (as the hook returns: the
 // application gets them just before the resent down). Not resent after the waiting down: the button
 // pressed again before the sender has sent its up would have its down before that up (X1 down,
@@ -680,13 +687,7 @@ let private procUpBody (u: MouseEvent): nativeint =
         resentDowns.[i] <- false
 
         // As checkResentDown does (after Esc, as doubleUp)
-        match checkEscape u with
-        | Some(res) -> res
-        | None ->
-            debug "resendUp and suppress (the down was resent before changing the trigger)" u
-            lastEvent <- u
-            Windows.resendUp u
-            suppress().Value
+        (checkEscape u |> Option.orElseWith (fun () -> endResentDown u)).Value
     else
         let _, up = Volatile.Read(&handlers.contents).[i]
         up u
@@ -787,8 +788,8 @@ let private changeTrigger (changed: bool): unit =
         Ctx.LastFlags.TakeSuppressedDowns() |> Array.iteri (fun i b ->
             if b then canceledDowns.[i] <- true)
 
-        // The downs resent alone (the wait timed out or was ended by a move): their up is resent
-        // before the new handlers, which would not resend it (see resentDowns)
+        // The downs resent alone (the wait timed out or was ended by a move): their up is handled
+        // as theirs before the new handlers, which do not know it (see resentDowns)
         Ctx.LastFlags.TakeResentDowns() |> Array.iteri (fun i b ->
             if b then resentDowns.[i] <- true)
 

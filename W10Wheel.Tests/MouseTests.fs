@@ -99,7 +99,7 @@ let ``the LR pair ends or releases at its second up by the locktime`` () =
     notScrolling ()
 
 [<Fact>]
-let ``the LR wait timed out resends its down, and the up for it`` () =
+let ``the LR wait timed out resends its down, and the up before it has passed`` () =
     reset DataID.LR DataID.None
     eq Suppress (down Left 50 60 100)
     Assert.True(waitTimesOut ())
@@ -116,18 +116,78 @@ let ``the LR wait timed out resends its down, and the up for it`` () =
     notScrolling ()
 
 [<Fact>]
-let ``a waiting down resent by a move passes, and the up for it`` () =
+let ``a waiting down resent by a move passes, and its up`` () =
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore
     eq Suppress (move 12 10 120)
     let downs = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
     eq Pass (receive downs.Head)
-    // Its up is resent for it
-    eq Suppress (up Left 12 10 200)
-    let ups = sentInputs 1
-    Assert.Equal<(Button * bool) list>([ (Left, false) ], ups |> List.choose buttonOfInput)
-    eq Pass (receive ups.Head)
+    // Its up passes as it is (not resent)
+    eq Pass (up Left 12 10 200)
+    Assert.True(noneSent 50)
+    notScrolling ()
+
+[<Fact>]
+let ``a button whose down was resent, released and pressed again keeps its order`` () =
+    // The resent down has passed. Released, then pressed again over an excluded window (passed)
+    // before the sender could send anything: the application gets down, up, down and up. An up
+    // resent would come after the second down, and be dropped (down, down, up).
+    for trigger, b in [ (DataID.LR, Left); (DataID.LR, Right); (DataID.LX1, X1); (DataID.RX2, X2) ] do
+        reset trigger DataID.None
+        exclude ()
+        addExcludedPoint 100 100
+        eq Suppress (down b 10 10 100)
+        Assert.True(waitTimesOut ())
+        eq Pass (receive (sentInputs 1).Head)
+        holdSender ()
+        eq Pass (up b 10 10 400)
+        eq Pass (down b 100 100 450)
+        releaseSender ()
+        Assert.True(noneSent 50)
+        eq Pass (up b 100 100 500)
+        Assert.Equal<(Button * bool) list>(
+            [ (b, true); (b, false); (b, true); (b, false) ], takeAppLog ())
+
+[<Fact>]
+let ``the passed up of a resent down does not end the wait of the other button`` () =
+    // Left's down resent and passed, then Right (X1 after a trigger change) waits: Left's up
+    // passes, and the wait goes on, as in the Rust and Java versions. (The up of a down that
+    // passed as it was ends it: see "the passed up of the other button of the pair ends the LR
+    // wait".)
+    let resentLeft () =
+        reset DataID.LR DataID.None
+        eq Suppress (down Left 10 10 100)
+        Assert.True(waitTimesOut ())
+        let downs = sentInputs 1
+        Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
+        eq Pass (receive downs.Head)
+
+    // The wait times out in its turn
+    resentLeft ()
+    eq Suppress (down Right 10 10 1000)
+    eq Pass (up Left 10 10 1050)
+    Assert.True(noneSent 50)
+    Assert.True(waitTimesOut ())
+    Assert.Equal<(Button * bool) list>([ (Right, true) ], sentButtons 1)
+    notScrolling ()
+
+    // Left pressed again within it makes the pair
+    resentLeft ()
+    eq Suppress (down Right 10 10 1000)
+    eq Pass (up Left 10 10 1050)
+    eq Suppress (down Left 10 10 1100)
+    scrolling ()
+    Assert.True(noneSent 50)
+
+    // The trigger changed after the resend: Left is not of the new pair
+    resentLeft ()
+    Ctx.ForTests.setTrigger DataID.RX1
+    eq Suppress (down X1 10 10 1000)
+    eq Pass (up Left 10 10 1050)
+    Assert.True(noneSent 50)
+    Assert.True(waitTimesOut ())
+    Assert.Equal<(Button * bool) list>([ (X1, true) ], sentButtons 1)
     notScrolling ()
 
 [<Fact>]
@@ -459,17 +519,28 @@ let ``the trigger changed while the LR pair holds its scroll: the pair's ups are
     eq Pass (up Left 0 0 350)
 
 [<Fact>]
-let ``the trigger changed after the LR wait resent its down: its up is resent`` () =
+let ``the trigger changed after the LR wait resent its down: the click is whole`` () =
+    // The resent down has passed: its up passes
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore
     Assert.True(waitTimesOut ())
     let downs = sentInputs 1
     eq Pass (receive downs.Head)
     Ctx.ForTests.setTrigger DataID.Middle
+    eq Pass (up Left 10 10 400)
+    Assert.True(noneSent 50)
+
+    // It has not passed yet (the sender slow): its up is resent after it
+    reset DataID.LR DataID.None
+    down Left 10 10 100 |> ignore
+    holdSender ()
+    Assert.True(waitTimesOut ())
+    Ctx.ForTests.setTrigger DataID.Middle
     eq Suppress (up Left 10 10 400)
-    let ups = sentInputs 1
-    Assert.Equal<(Button * bool) list>([ (Left, false) ], ups |> List.choose buttonOfInput)
-    eq Pass (receive ups.Head)
+    releaseSender ()
+    let inputs = sentInputs 2
+    Assert.Equal<(Button * bool) list>([ (Left, true); (Left, false) ], inputs |> List.choose buttonOfInput)
+    Assert.Equal<Decision list>([ Pass; Pass ], inputs |> List.map receive)
 
 [<Fact>]
 let ``the trigger changed while the LR wait is pending: the wait is canceled, the up suppressed`` () =
@@ -634,7 +705,7 @@ let ``a single or drag trigger whose scroll cannot start passes its down and up`
         scrolling ()
 
 [<Fact>]
-let ``the LR pair whose scroll cannot start resends both downs, and their ups`` () =
+let ``the LR pair whose scroll cannot start resends both downs, their ups pass`` () =
     // RawInput refused: both clicks reach the application in their order, as the other triggers
     // pass theirs
     reset DataID.LR DataID.None
@@ -648,13 +719,8 @@ let ``the LR pair whose scroll cannot start resends both downs, and their ups`` 
                                            downs |> List.choose buttonOfInput)
         for i in downs do
             eq Pass (receive i)
-        eq Suppress (up Right 10 10 200)
-        eq Suppress (up Left 10 10 220)
-        let ups = sentInputs 2
-        Assert.Equal<(Button * bool) list>([ (Right, false); (Left, false) ],
-                                           ups |> List.choose buttonOfInput)
-        for i in ups do
-            eq Pass (receive i)
+        eq Pass (up Right 10 10 200)
+        eq Pass (up Left 10 10 220)
         notScrolling ()
         Assert.True(noneSent 50)
     finally
@@ -665,9 +731,9 @@ let ``the LR pair whose scroll cannot start resends both downs, and their ups`` 
     scrolling ()
 
 [<Fact>]
-let ``another button's down ends the LR wait: the waiting down is resent, and the up for it`` () =
+let ``another button's down ends the LR wait: the waiting down is resent, and its up passes`` () =
     // As the Rust version: the waiting down is resent at once (not after the timeout, nor after the
-    // other button's whole click), and its up is resent for it
+    // other button's whole click), and its up passes
     for b in [ Middle; X1; X2 ] do
         reset DataID.LR DataID.None
         // Longer than the waits below: the timeout does not resend the down
@@ -678,10 +744,7 @@ let ``another button's down ends the LR wait: the waiting down is resent, and th
         Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
         eq Pass (receive downs.Head)
         eq Pass (up b 10 10 150)
-        eq Suppress (up Left 10 10 200)
-        let ups = sentInputs 1
-        Assert.Equal<(Button * bool) list>([ (Left, false) ], ups |> List.choose buttonOfInput)
-        eq Pass (receive ups.Head)
+        eq Pass (up Left 10 10 200)
         Assert.True(noneSent 300)
         notScrolling ()
 
@@ -698,9 +761,8 @@ let ``another button's up ends the LR wait, and passes`` () =
         let inputs = sentInputs 1
         Assert.Equal<(Button * bool) list>([ (Left, true) ], inputs |> List.choose buttonOfInput)
         eq Pass (receive inputs.Head)
-        eq Suppress (up Left 10 10 200)
-        let ups = sentInputs 1
-        Assert.Equal<(Button * bool) list>([ (Left, false) ], ups |> List.choose buttonOfInput)
+        eq Pass (up Left 10 10 200)
+        Assert.True(noneSent 50)
         notScrolling ()
 
 [<Fact>]
@@ -814,9 +876,8 @@ let ``another button ending a released scroll ends the LR wait too`` () =
     Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
     eq Pass (receive downs.Head)
     eq Suppress (up Middle 10 10 350)
-    eq Suppress (up Left 10 10 400)
-    let ups = sentInputs 1
-    Assert.Equal<(Button * bool) list>([ (Left, false) ], ups |> List.choose buttonOfInput)
+    eq Pass (up Left 10 10 400)
+    Assert.True(noneSent 50)
 
 [<Fact>]
 let ``the passed up of the other button of the pair ends the LR wait`` () =
@@ -870,14 +931,14 @@ let ``a second down later than the timeout is not the pair, whether the timer ha
     let downs = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
     eq Pass (receive downs.Head)
-    // Right's wait times out in its turn: its down resent, both ups resent for them
+    // Right's wait times out in its turn: its down resent, both ups pass
     Assert.True(waitTimesOut ())
     let rDown = sentInputs 1
     Assert.Equal<(Button * bool) list>([ (Right, true) ], rDown |> List.choose buttonOfInput)
     eq Pass (receive rDown.Head)
-    eq Suppress (up Left 10 10 700)
-    eq Suppress (up Right 10 10 720)
-    Assert.Equal<(Button * bool) list>([ (Left, false); (Right, false) ], sentButtons 2)
+    eq Pass (up Left 10 10 700)
+    eq Pass (up Right 10 10 720)
+    Assert.True(noneSent 50)
 
     // Exactly at the timeout: still the pair (as the Rust version, later than it is not)
     reset DataID.LR DataID.None
@@ -910,5 +971,5 @@ let ``a move later than the timeout before the timer ticks ends the wait as a mo
     Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
     eq Pass (receive downs.Head)
     eq Pass (move 14 10 410)
-    eq Suppress (up Left 14 10 500)
-    Assert.Equal<(Button * bool) list>([ (Left, false) ], sentButtons 1)
+    eq Pass (up Left 14 10 500)
+    Assert.True(noneSent 50)
