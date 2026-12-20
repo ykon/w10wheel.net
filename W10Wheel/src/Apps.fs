@@ -36,6 +36,14 @@ let entryComparer: IEqualityComparer<string> =
             for c in s do h <- h * 31 + int table.[int c]
             h }
 
+// The order of names without case (as entryComparer), those only differing in case by ordinal
+let entryOrder (a: string) (b: string): int =
+    let table = upcase.Value
+    let upper (s: string) = String.map (fun c -> char table.[int c]) s
+    match String.CompareOrdinal(upper a, upper b) with
+    | 0 -> String.CompareOrdinal(a, b)
+    | n -> n
+
 let private APP_PREFIX = "aumid:"
 
 let entryOfApp (appId: string) = APP_PREFIX + appId

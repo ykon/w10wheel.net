@@ -362,6 +362,17 @@ let ``a file of the name Default is not listed, whatever its case`` () =
     for name in [ "default"; "Defaults" ] do File.Delete(file name)
 
 [<Fact>]
+let ``the properties are listed by name without case``() =
+    loadEmpty ()
+    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
+    let names = [ "_x"; "Delta"; "apple"; "Banana"; "a"; "a b" ]
+    for name in names do File.WriteAllText(file name, "")
+    Assert.Equal<string[]>([| "a"; "a b"; "apple"; "Banana"; "Delta"; "_x" |],
+                           Properties.getPropFiles () |> Array.map Properties.getUserDefName)
+    for name in names do File.Delete(file name)
+    Assert.True(Apps.entryOrder "A" "a" < 0)
+
+[<Fact>]
 let ``a file of the name Default is not found by its name either, whatever its case`` () =
     loadEmpty ()
     let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)

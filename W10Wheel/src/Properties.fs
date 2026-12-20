@@ -238,8 +238,11 @@ let getUserDefName (path:String): string =
     let name = Path.GetFileName(path)
     userDefRegex.Match(name).Groups.[1].Value
 
+// In the order of their names without case, as the Java and Rust versions: the order of the file
+// system is so on NTFS, not on all
 let getPropFiles (): string[] =
-    Directory.GetFiles(USER_DIR) |> Array.filter isPropFile 
+    Directory.GetFiles(USER_DIR) |> Array.filter isPropFile
+    |> Array.sortWith (fun a b -> Apps.entryOrder (getUserDefName a) (getUserDefName b))
 
 let getDefaultPath (): string =
     Path.Combine(USER_DIR, DEFAULT_PROP_NAME)
