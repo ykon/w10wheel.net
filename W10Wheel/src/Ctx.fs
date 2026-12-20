@@ -2009,13 +2009,15 @@ let private shownPropertiesName name =
 
 // At startup, once the hooks are installed (Program.main): the error of the properties that could not
 // be read (loadProperties), shown from the message loop. W10Wheel runs with the default settings
-// then, and does not store them: nothing else would tell it until the settings dialog is opened.
+// then, and does not store them: nothing else would tell it until the settings dialog is opened. Not
+// if Exit has been asked meanwhile (e.g. by the Restart Manager): the exit would wait for its answer.
 let showStartupLoadError () =
     propertiesFile.loadError |> Option.iter (fun e ->
         InputThread.postUI (fun () ->
-            Dialog.errorMessage (sprintf "%s: %s\n\n%s" (convLang "The properties file could not be read")
-                                         (shownPropertiesName (getSelectedProperties())) e.Message)
-                                (convLang "Error")))
+            if not (isExitRequested ()) then
+                Dialog.errorMessage (sprintf "%s: %s\n\n%s" (convLang "The properties file could not be read")
+                                             (shownPropertiesName (getSelectedProperties())) e.Message)
+                                    (convLang "Error")))
 
 // The files of the lists of programs, whose errors are told: those whose changes are left first
 // (not one only not read, unchanged), each in its order
