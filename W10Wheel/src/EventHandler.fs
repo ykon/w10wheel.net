@@ -391,7 +391,7 @@ let private dragStart (info: HookInfo) =
         if dragMoveX > threshold || dragMoveY > threshold then
             Ctx.releaseScrollHeld()
             if Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
-                WinCursor.changeV()
+                WinCursor.changeVOnce()
 
             drag <- dragDefault
             dragged <- true
@@ -743,8 +743,8 @@ let move (info: HookInfo) =
     //Debug.WriteLine "Move: test"
     if Ctx.isScrollMode() then
         // Only for the drag trigger's own scroll, also once released (draggedLock: a drag that only
-        // scrolled, e.g. toward the edge the cursor is at, changes the cursor at its first move).
-        // Not for the keyboard trigger's (the drag trigger's scroll ended otherwise before it).
+        // scrolled, e.g. toward the edge the cursor is at). Not for the keyboard trigger's (the drag
+        // trigger's scroll ended otherwise before it).
         if not (Ctx.isKeyboardScrollMode()) then
             drag info
         //Windows.sendWheel info.pt

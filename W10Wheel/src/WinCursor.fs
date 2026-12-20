@@ -42,6 +42,11 @@ let changeV () =
 let changeH () =
     change(CURSOR_H)
 
+// If they have not been changed yet (a drag: at its first move or its first scroll, whichever comes
+// first, see EventHandler.dragStart and Windows.setScrolled)
+let changeVOnce () =
+    if not (Volatile.Read(&changed.contents)) then changeV()
+
 let restore () =
     if Volatile.Read(&changed.contents) then
         let res = Host.restoreSystemCursors ()

@@ -798,11 +798,19 @@ let applyDirectRemap (button: int) (isDown: bool) (info: HookInfo) (passOriginal
                 sendRemapDown button id targetBtn info.pt
                 IntPtr(1)
 
+// It has scrolled: the press of the drag trigger is a drag (see EventHandler.dragStart). Its cursor is
+// changed now if the cursor has not moved (e.g. a drag toward the edge of the screen it is at).
+let private setScrolled () =
+    if not (Ctx.isScrolled()) then
+        Ctx.setScrolled()
+        if Ctx.isDragTrigger() && not (Ctx.isKeyboardScrollMode())
+           && Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
+            WinCursor.changeVOnce()
+
 // The wheel events of scroll mode
 let sendInput (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (extra:uint32) =
     let input = createInput pt data flags time (uint64 extra)
-    // It has scrolled: the press of the drag trigger is a drag (see EventHandler.dragStart)
-    Ctx.setScrolled()
+    setScrolled ()
     //WinAPI.SendInput(1u, [|input|], MINPUT_SIZE)
     enqueue (Ctx.getPauseGeneration()) [|input|]
 
@@ -843,7 +851,7 @@ let private sendHWheels (pt: WinAPI.POINT) (delta: int) (count: int) =
 // the deltas (each an input) none of whose lines was posted. Not a delta some of whose were: the
 // window would scroll twice (if it takes WM_MOUSEHWHEEL too), its lines not posted are dropped.
 let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) (count: int) =
-    Ctx.setScrolled()
+    setScrolled ()
     if (hScrollRest > 0L && delta < 0) || (hScrollRest < 0L && delta > 0) then
         hScrollRest <- 0L
     let restBefore = abs hScrollRest
