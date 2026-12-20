@@ -10,7 +10,7 @@ type HookInfo = WinAPI.MSLLHOOKSTRUCT
 type KHookInfo = WinAPI.KBDLLHOOKSTRUCT
 
 // The button (0: left, 1: right, 2: middle, 3: X1, 4: X2) and whether it is a down, for the
-// checks of Windows (dropResent, dropLoneUp)
+// checks of Windows (dropResent, dropLoneUp). None for the others (also an X button not known).
 let private buttonOf (msg: int) (info: HookInfo): (int * bool) option =
     let x () = if Mouse.isXButton1 info.mouseData then 3 else 4
     if msg = WM_LBUTTONDOWN then Some(0, true)
@@ -19,6 +19,7 @@ let private buttonOf (msg: int) (info: HookInfo): (int * bool) option =
     elif msg = WM_RBUTTONUP then Some(1, false)
     elif msg = WM_MBUTTONDOWN then Some(2, true)
     elif msg = WM_MBUTTONUP then Some(2, false)
+    elif not (Mouse.isXButton info.mouseData) then None
     elif msg = WM_XBUTTONDOWN then Some(x (), true)
     elif msg = WM_XBUTTONUP then Some(x (), false)
     else None
@@ -38,8 +39,8 @@ let private procMouseEvent (wParam: nativeint) (info: HookInfo) (callNextHook: u
         | WM_RBUTTONUP -> EventHandler.rightUp info
         | WM_MBUTTONDOWN -> EventHandler.middleDown info
         | WM_MBUTTONUP -> EventHandler.middleUp info
-        | WM_XBUTTONDOWN -> EventHandler.xDown info
-        | WM_XBUTTONUP -> EventHandler.xUp info
+        | WM_XBUTTONDOWN when Mouse.isXButton info.mouseData -> EventHandler.xDown info
+        | WM_XBUTTONUP when Mouse.isXButton info.mouseData -> EventHandler.xUp info
         | _ -> callNextHook()
 
 let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =

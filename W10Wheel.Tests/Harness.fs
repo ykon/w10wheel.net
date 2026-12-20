@@ -489,6 +489,9 @@ let private xData = function
 let down (b: Button) (x: int) (y: int) (time: int) = mouse (downMsg b) (mouseInfo x y (xData b) 0u (uint32 time) 0UL)
 let up (b: Button) (x: int) (y: int) (time: int) = mouse (upMsg b) (mouseInfo x y (xData b) 0u (uint32 time) 0UL)
 let move (x: int) (y: int) (time: int) = mouse WM_MOUSEMOVE (mouseInfo x y 0u 0u (uint32 time) 0UL)
+// An X button of a number (mouseData), down or up
+let xButtonOf (number: int) (isDown: bool) (time: int) =
+    mouse (if isDown then WM_XBUTTONDOWN else WM_XBUTTONUP) (mouseInfo 10 10 (uint32 number <<< 16) 0u (uint32 time) 0UL)
 // A move of other software (injected)
 let moveInjected (x: int) (y: int) (time: int) = mouse WM_MOUSEMOVE (mouseInfo x y 0u 1u (uint32 time) 0UL)
 

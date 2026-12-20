@@ -572,6 +572,16 @@ let ``a drag that only scrolled changes the cursor at its first move, also once 
     Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
 
 [<Fact>]
+let ``an X button not known passes, not taken as X2`` () =
+    reset DataID.X2 DataID.None
+    for number in [ 0; 3 ] do
+        eq Pass (xButtonOf number true 100)
+        notScrolling ()
+        eq Pass (xButtonOf number false 110)
+    eq Suppress (xButtonOf 2 true 200)
+    scrolling ()
+
+[<Fact>]
 let ``the Left trigger passes the right button alone`` () =
     reset DataID.Left DataID.None
     eq Pass (down Right 10 10 100)

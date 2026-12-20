@@ -192,6 +192,10 @@ type Trigger =
 let isXButton1 (mouseData: uint32) =
     (mouseData >>> 16) = (uint32 WinAPI.XBUTTON1)
 
+// X1 or X2: no other X button is known (mouseData of other software could have another number)
+let isXButton (mouseData: uint32) =
+    isXButton1 mouseData || (mouseData >>> 16) = (uint32 WinAPI.XBUTTON2)
+
 let getTrigger = function
     | LeftEvent(_) -> LeftTrigger
     | RightEvent(_) -> RightTrigger
