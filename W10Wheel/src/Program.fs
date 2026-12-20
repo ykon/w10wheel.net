@@ -217,6 +217,9 @@ let main argv =
     Ctx.setSystemTray ()
     match InputThread.invoke WinHook.setMouseHook with
     | Some(err) ->
+        // The keyboard hook (the load installed it) is removed before the error is shown: the trigger
+        // key would be suppressed until it is closed
+        InputThread.invoke WinHook.unhook
         Ctx.hideSystemTray ()
         Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed mouse hook install") err) (convLang "Error")
         Environment.Exit(1)
