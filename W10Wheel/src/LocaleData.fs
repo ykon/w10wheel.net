@@ -290,6 +290,8 @@ let private JapaneseMessage =
         "Refresh", "更新";
         "Select programs to exclude", "除外するプログラムの選択";
         "Programs", "プログラム";
+        "These files are not programs (.exe): they were not added", "次のファイルはプログラム (.exe) ではないため、追加しませんでした";
+        "... and {0} more", "... ほか {0} 件";
         "The exclusions file could not be read: changes are not saved", "除外リストのファイルを読み込めませんでした (変更は保存されません)";
         "The changes could not be saved to the exclusions file", "除外リストのファイルに保存できませんでした";
 

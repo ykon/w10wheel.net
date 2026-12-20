@@ -1919,12 +1919,14 @@ let private whyInvalidPropertiesName (name: string) =
     | None when Properties.exists name -> Some "Properties of this name already exist"
     | None -> None
 
-// An error of an action of the settings dialog, modal to and centered on it (owner)
-let private showError (owner: IWin32Window) (heading: string) (e: exn) =
-    let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Error,
-                              Heading = heading, Text = e.Message)
+// A message of an action of the settings dialog, modal to and centered on it (owner)
+let private showMessage (icon: TaskDialogIcon) (owner: IWin32Window) (heading: string) (text: string) =
+    let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = icon, Heading = heading, Text = text)
     page.Buttons.Add(TaskDialogButton.OK)
     TaskDialog.ShowDialog(owner, page, TaskDialogStartupLocation.CenterOwner) |> ignore
+
+let private showError (owner: IWin32Window) (heading: string) (e: exn) =
+    showMessage TaskDialogIcon.Error owner heading e.Message
 
 // The new properties are a copy of the selected ones (see below), and selected
 let private addProperties (owner: IWin32Window) =
@@ -2322,13 +2324,28 @@ let private resetSettings (owner: IWin32Window) =
     if confirm owner (convLang "Reset all the settings to their defaults?") text (convLang "Reset to defaults") then
         resetToDefaults ()
 
+// The files chosen that are programs (.exe), and the others
+let private splitPrograms (files: string[]): string[] * string[] =
+    files |> Array.partition (fun f -> Path.GetExtension(f).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+
 // The programs to add to a list chosen in a file dialog titled title, modal to owner (the settings
-// dialog): their paths, none if canceled. A shortcut is taken for its target (DereferenceLinks).
+// dialog): their paths, none if canceled. A shortcut is taken for its target (DereferenceLinks). A
+// file chosen that is not a program all the same (its name typed, or a shortcut to a document: the
+// dialog shows the shortcuts whatever the filter) is told and not added: it would never match.
 let private askPrograms (title: string) (owner: IWin32Window) (): string[] =
     use d = new OpenFileDialog(Title = convLang title,
                                Filter = sprintf "%s (*.exe)|*.exe" (convLang "Programs"),
                                Multiselect = true, DereferenceLinks = true, CheckFileExists = true)
-    if d.ShowDialog(owner) = DialogResult.OK then d.FileNames else [||]
+    let programs, others = splitPrograms (if d.ShowDialog(owner) = DialogResult.OK then d.FileNames else [||])
+    if others.Length > 0 then
+        // The first ones only: the dialog would be taller than the screen
+        let shown = 10
+        let more = others.Length - shown
+        let lines = Array.append (Array.truncate shown others)
+                                 (if more > 0 then [| String.Format(convLang "... and {0} more", more) |] else [||])
+        showMessage TaskDialogIcon.Warning owner (convLang "These files are not programs (.exe): they were not added")
+                    (String.Join("\n", lines))
+    programs
 
 // The programs to add to a list chosen among the open windows (Apps.openWindows), in a dialog
 // titled title, modal to owner (the settings dialog): their entries, an app (UWP, or a packaged
@@ -2989,6 +3006,7 @@ module internal ForTests =
     // The remap dialog of the menu (made on first use, as when it is opened)
     let remapDialog () = remapDialog.Value
     let storeStatus () = storeStatus ()
+    let splitPrograms (files: string[]) = splitPrograms files
     let unstoredReason (settingsUnstored: bool) = unstoredReason settingsUnstored
     // The default values kept as at startup, before any setting is changed (the first load would keep
     // the settings as they are then)

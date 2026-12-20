@@ -113,3 +113,9 @@ let ``the filter of the open windows keeps a window by its title, program or ent
     Assert.Equal<string list>([w.title], kept @"program files\mozilla")
     Assert.Equal<string list>([app.title], kept "8wekyb3d8bbwe")
     Assert.Equal<string list>([], kept "notepad")
+
+[<Fact>]
+let ``only programs are added from the files chosen``() =
+    let programs, others = Ctx.ForTests.splitPrograms [| @"C:\a.exe"; @"C:\b.txt"; @"C:\C.EXE"; @"C:\exe"; @"C:\d.lnk" |]
+    Assert.Equal<string[]>([| @"C:\a.exe"; @"C:\C.EXE" |], programs)
+    Assert.Equal<string[]>([| @"C:\b.txt"; @"C:\exe"; @"C:\d.lnk" |], others)
