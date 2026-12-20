@@ -1749,43 +1749,46 @@ let private applyLoaded (writtenLists: string[] list option) =
     storedSettings <- currentSettings ()
     loadLists (getSelectedProperties()) writtenLists
 
+// The properties of name read: Error if they cannot be (e.g. locked by another program). Default may
+// have no file yet: empty (all the settings have their default values, see setOrDefault). The others
+// must exist (e.g. deleted outside W10Wheel, still in the list of the settings dialog, also while
+// they are read): they would be loaded with the default values, and written again with them.
+let private readProperties (name: string): Result<Properties.Properties, exn> =
+    let p = Properties.Properties()
+    let path = Properties.getPath name
+    try
+        p.Load(path, true)
+        Ok p
+    with
+        | :? FileNotFoundException when name = Properties.DEFAULT_DEF -> Ok p
+        | :? FileNotFoundException ->
+            Error(FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path))
+        | e -> Error e
+
 // At startup: the file of the selected properties read in prop (again after loadPropertiesFileOnly:
 // it may have been edited while the question of the administrator was shown) and applied. Not loaded
-// if it could not be read (e.g. locked): the settings (the default values) are not stored until a
+// if it could not be read (e.g. locked, or deleted then, see readProperties): the settings (the default values) are not stored until a
 // load succeeds, or they would overwrite the file; their changes are not stored (see
 // switchProperties). The lists of programs are loaded all the same, and stored: they have files of
 // their own (the programs excluded stay so). Reload and a switch load only what they could read
 // (tryLoadProperties).
 let loadProperties (): unit =
     saveDefaults ()
-    try
-        propertiesFile.loaded <- false
-        prop.Clear()
+    propertiesFile.loaded <- false
+    prop.Clear()
+    match readProperties (getSelectedProperties()) with
+    | Ok p ->
+        prop.CopyFrom(p)
         try
-            prop.Load(getSelectedPropertiesPath(), true)
+            applyLoaded None
         with
-            // All the settings have their default values (see setOrDefault)
-            | :? FileNotFoundException -> Debug.WriteLine("Properties file not found")
-        applyLoaded None
-    with
-        | e ->
-            if not propertiesFile.loaded then
-                propertiesFile.loadError <- Some e
-                // The settings running: those changed from now on are not stored
-                storedSettings <- currentSettings ()
-                loadLists (getSelectedProperties()) None
-            Debug.WriteLine("load: " + (e.ToString()))
-
-// The properties of path read: Error if they cannot be (e.g. locked by another program), or are
-// not found and missingIsDefault is false (else empty: the default values, for Default)
-let private readProperties (path: string) (missingIsDefault: bool): Result<Properties.Properties, exn> =
-    let p = Properties.Properties()
-    try
-        p.Load(path, true)
-        Ok p
-    with
-        | :? FileNotFoundException when missingIsDefault -> Ok p
-        | e -> Error e
+            | e -> Debug.WriteLine("load: " + (e.ToString()))
+    | Error e ->
+        propertiesFile.loadError <- Some e
+        // The settings running: those changed from now on are not stored
+        storedSettings <- currentSettings ()
+        loadLists (getSelectedProperties()) None
+        Debug.WriteLine("load: " + (e.ToString()))
 
 // The properties of name selected and loaded from what has been read of them (p): in prop (the
 // keys of the previous file not kept, they would be stored in this file), applied
@@ -1808,14 +1811,8 @@ let private loadRead (name: string) (p: Properties.Properties) =
 // The properties of name selected and loaded if they can be read. Else nothing changes (the
 // selected properties, their settings, their changes not stored) and why is returned.
 let private tryLoadProperties (name: string): exn option =
-    let path = Properties.getPath name
-    // Other properties than Default must exist (e.g. deleted outside W10Wheel, still in the list of
-    // the settings dialog, also while they are read): they would be loaded with the default values,
-    // and written again with them
-    match readProperties path (name = Properties.DEFAULT_DEF) with
+    match readProperties name with
     | Ok p -> loadRead name p; None
-    | Error (:? FileNotFoundException) ->
-        Some(FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path))
     | Error e -> Some e
 
 // The settings changed since they were loaded or stored (current: as running). The thresholds and
@@ -2285,7 +2282,7 @@ let private deleteProperties (owner: IWin32Window) =
                    (sprintf "%s: %s" (convLang "Properties") name) (convLang "Delete") then
             // Default read first: if it cannot be (e.g. locked), these properties are not deleted
             // (their settings would run as Default, and be written again as these properties)
-            match readProperties (Properties.getPath DEFAULT_DEF) true with
+            match readProperties DEFAULT_DEF with
             | Error e -> showError owner (convLang "The properties file could not be read") e
             | Ok p ->
                 Properties.delete name

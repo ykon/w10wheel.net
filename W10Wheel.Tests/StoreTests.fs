@@ -83,6 +83,23 @@ let ``the properties not read at startup are not stored`` () =
     Assert.Equal(before, File.ReadAllText(propertiesPath ()))
 
 [<Fact>]
+let ``other properties than Default not found at startup are not loaded, nor written again`` () =
+    // Deleted during the question of the administrator (they existed when they were selected)
+    loadEmpty ()
+    Ctx.setSelectedProperties "Game"
+    try
+        Ctx.loadProperties ()
+        Assert.Equal(Some "The properties file could not be read: changes are not saved", status ())
+        Ctx.ForTests.setNumber DataID.pollTimeout 400
+        Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+        Ctx.storeProperties ()
+        Assert.Empty(Directory.GetFiles(Properties.USER_DIR))
+    finally
+        loadEmpty ()
+    // Default may have no file yet
+    Assert.Equal(None, status ())
+
+[<Fact>]
 let ``the lists of programs are read and stored though the properties are not read at startup``() =
     loadEmpty ()
     Ctx.storeProperties ()
