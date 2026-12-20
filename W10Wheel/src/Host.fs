@@ -79,11 +79,18 @@ let mutable fullPathOfProcess: uint32 -> string option =
         if hProcess = IntPtr.Zero then
             None
         else
-            let buffer = System.Text.StringBuilder(1024)
-            let mutable bufferSize = buffer.Capacity
-            let success = WinAPI.QueryFullProcessImageName(hProcess, 0, buffer, &bufferSize)
+            let query (size: int) =
+                let buffer = System.Text.StringBuilder(size)
+                let mutable bufferSize = buffer.Capacity
+                if WinAPI.QueryFullProcessImageName(hProcess, 0, buffer, &bufferSize) then Ok(buffer.ToString())
+                else Error(Marshal.GetLastWin32Error())
+            // ERROR_INSUFFICIENT_BUFFER (122): again for the longest path
+            let path =
+                match query 1024 with
+                | Error 122 -> query 32768
+                | res -> res
             WinAPI.CloseHandle(hProcess) |> ignore
-            if success then Some(buffer.ToString()) else None
+            Result.toOption path
 
 // The AUMID of a process (GetApplicationUserModelId): None if it is not of a packaged app (UWP, or a
 // packaged program such as the Notepad of Windows 11) or cannot be read
