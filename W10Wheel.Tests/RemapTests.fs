@@ -118,7 +118,7 @@ let ``persistence loads defaults, round-trips valid files, handles errors, and s
     Assert.Equal(None, Remap.getLoadError ())
 
     // Independence from properties load/reload/store
-    Ctx.loadProperties true
+    Ctx.loadProperties ()
     Assert.True(Ctx.ForTests.reloadProperties ())
     Ctx.storeProperties ()
     Assert.Equal<Remap.Target[]>(cfg.targets, (Remap.getConfig ()).targets)
@@ -986,7 +986,7 @@ let ``a Reload updates the open remap dialog: the trigger's conflict and the lan
         File.WriteAllLines(propertiesPath, [| "firstTrigger=" + trigger; "uiLanguage=" + lang |])
     writeProperties "MiddleTrigger" DataID.English
     Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties true
+    Ctx.loadProperties ()
     // Enabled, nothing mapped: the edit below is the dialog's only
     setRemap true []
     RemapForm.showHiddenForTests <- true

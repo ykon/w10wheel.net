@@ -24,7 +24,7 @@ let private loadEmpty () =
         File.SetAttributes(f, FileAttributes.Normal)
         File.Delete(f)
     Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties true
+    Ctx.loadProperties ()
 
 // The file opened by another program that shares nothing (e.g. an editor writing it): it can be
 // neither read nor written
@@ -76,7 +76,7 @@ let ``the properties not read at startup are not stored`` () =
     let before = File.ReadAllText(propertiesPath ())
     do
         use _f = locked (propertiesPath ())
-        Ctx.loadProperties true
+        Ctx.loadProperties ()
         Assert.Equal(Some "The properties file could not be read: changes are not saved", status ())
     Ctx.ForTests.setNumber DataID.pollTimeout 400
     Ctx.storeProperties ()
@@ -88,7 +88,7 @@ let ``the lists of programs are read and stored though the properties are not re
     Ctx.storeProperties ()
     Properties.writeExclusions (exclusionsPath ()) [| EXCLUDED_PROGRAM |]
     use _f = locked (propertiesPath ())
-    Ctx.loadProperties true
+    Ctx.loadProperties ()
     Assert.Equal<string[]>([| EXCLUDED_PROGRAM |], Ctx.getExcludedPrograms ())
     Assert.NotEmpty(Ctx.getHScrollPrograms ())
     Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM; @"C:\Games\other.exe" |]

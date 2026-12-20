@@ -1550,10 +1550,8 @@ let isAdminCheckWithProp () =
 // Do not ask again (at startup, before loadProperties): adminCheck false written in the file of the
 // selected properties at once, its other lines kept as storeProperties keeps them (which would
 // write the default values of the other settings, not loaded yet). A new file has all the settings,
-// as at a first store (no file to load: their default values, those running). Then in prop: the
-// first load does not read the file again if loadPropertiesFileOnly has read it, and it would be
-// stored as true at the next store (a setting changed). Not if it could not be written (e.g. a read-only file): it would be loaded
-// as stored (storedSettings), and never written; asked again at the next startup.
+// as at a first store (no file to load: their default values, those running). Read by the load
+// after. If it could not be written (e.g. a read-only file), it is asked again at the next startup.
 let storeNoAdminCheck () =
     try
         let path = getSelectedPropertiesPath()
@@ -1565,7 +1563,6 @@ let storeNoAdminCheck () =
             let file = currentSettings ()
             file.SetBool(DataID.adminCheck, false)
             file.Store(path)
-        prop.SetBool(DataID.adminCheck, false)
     with
         | e -> Debug.WriteLine("storeNoAdminCheck: " + e.Message)
 
@@ -1752,19 +1749,20 @@ let private applyLoaded (writtenLists: string[] list option) =
     storedSettings <- currentSettings ()
     loadLists (getSelectedProperties()) writtenLists
 
-// At startup (and before, Program.checkDoubleLaunch): the file of the selected properties read in
-// prop (update false: not again if loadPropertiesFileOnly has read it) and applied. Not loaded if
-// it could not be read (e.g. locked): the settings (the default values) are not stored until a
+// At startup: the file of the selected properties read in prop (again after loadPropertiesFileOnly:
+// it may have been edited while the question of the administrator was shown) and applied. Not loaded
+// if it could not be read (e.g. locked): the settings (the default values) are not stored until a
 // load succeeds, or they would overwrite the file; their changes are not stored (see
 // switchProperties). The lists of programs are loaded all the same, and stored: they have files of
 // their own (the programs excluded stay so). Reload and a switch load only what they could read
 // (tryLoadProperties).
-let loadProperties (update:bool): unit =
+let loadProperties (): unit =
     saveDefaults ()
     try
         propertiesFile.loaded <- false
+        prop.Clear()
         try
-            prop.Load(getSelectedPropertiesPath(), update)
+            prop.Load(getSelectedPropertiesPath(), true)
         with
             // All the settings have their default values (see setOrDefault)
             | :? FileNotFoundException -> Debug.WriteLine("Properties file not found")
@@ -1841,8 +1839,8 @@ let private changedSettings (current: Properties.Properties) =
 // changed, they are not stored, which is told (switching and restarting as administrator ask). Not
 // stored if the properties could not be loaded (the settings would be those of other properties, or
 // defaults). The lists of programs are stored too, in their files (storeList), whether the
-// settings could be loaded and written or not; not for other properties whose file is not found (their lists
-// would remain without them).
+// settings could be loaded and written or not; not for other properties whose file is not found
+// (their lists would remain without them).
 let storeProperties () =
     try
         let name = getSelectedProperties()
