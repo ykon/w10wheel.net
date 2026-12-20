@@ -2839,9 +2839,10 @@ let private createContextMenuStrip (): ContextMenuStrip =
 
     menu
 
-// TaskbarCreated, sent by Explorer when it starts (again): NotifyIcon adds its icon again then. As
-// administrator, it is blocked (UIPI: Explorer does not run as administrator) unless allowed, and the
-// icon would be lost. For all the windows of the process: that of NotifyIcon is its own.
+// TaskbarCreated, sent by Explorer when it starts (again): NotifyIcon adds its icon again then. A
+// precaution, as the Java and Rust versions: Windows may block a message from Explorer to a program
+// run as administrator (UIPI), but the icon has not been seen lost without this (2.20.3, Windows 11).
+// For all the windows of the process: that of NotifyIcon is its own.
 let private allowTaskbarCreated () =
     let msg = WinAPI.RegisterWindowMessage("TaskbarCreated")
     if msg = 0u || not (WinAPI.ChangeWindowMessageFilter(msg, 1u)) then
