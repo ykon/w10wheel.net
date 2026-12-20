@@ -100,6 +100,31 @@ let ``other properties than Default not found at startup are not loaded, nor wri
     Assert.Equal(None, status ())
 
 [<Fact>]
+let ``do not ask again is stored in the properties selected, not in a new file of other than Default`` () =
+    loadEmpty ()
+    let game = Properties.getPath "Game"
+    Ctx.setSelectedProperties "Game"
+    try
+        // Its other lines are kept
+        File.WriteAllText(game, "pollTimeout=400\r\n")
+        Ctx.storeNoAdminCheck ()
+        let text = File.ReadAllText(game)
+        Assert.Contains("pollTimeout=400", text)
+        Assert.Contains("adminCheck=False", text)
+
+        // Deleted during the question of the administrator
+        File.Delete(game)
+        Ctx.storeNoAdminCheck ()
+        Assert.Empty(Directory.GetFiles(Properties.USER_DIR))
+    finally
+        loadEmpty ()
+
+    // Default may have no file yet
+    Ctx.storeNoAdminCheck ()
+    Assert.Contains("adminCheck=False", File.ReadAllText(propertiesPath ()))
+    loadEmpty ()
+
+[<Fact>]
 let ``the lists of programs are read and stored though the properties are not read at startup``() =
     loadEmpty ()
     Ctx.storeProperties ()

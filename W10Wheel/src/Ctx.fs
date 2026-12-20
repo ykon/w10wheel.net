@@ -1552,9 +1552,10 @@ let isAdminCheckWithProp () =
 
 // Do not ask again (at startup, before loadProperties): adminCheck false written in the file of the
 // selected properties at once, its other lines kept as storeProperties keeps them (which would
-// write the default values of the other settings, not loaded yet). A new file has all the settings,
-// as at a first store (no file to load: their default values, those running). Read by the load
-// after. If it could not be written (e.g. a read-only file), it is asked again at the next startup.
+// write the default values of the other settings, not loaded yet). A new file of Default has all the
+// settings, as at a first store (no file to load: their default values, those running). That of other
+// properties, deleted during the question, is not written again (see storeProperties). Read by the
+// load after. If it could not be written (e.g. a read-only file), it is asked again at the next startup.
 let storeNoAdminCheck () =
     try
         let path = getSelectedPropertiesPath()
@@ -1562,7 +1563,7 @@ let storeNoAdminCheck () =
             let file = Properties.Properties()
             file.SetBool(DataID.adminCheck, false)
             file.Update(path, [DataID.adminCheck])
-        else
+        elif getSelectedProperties() = Properties.DEFAULT_DEF then
             let file = currentSettings ()
             file.SetBool(DataID.adminCheck, false)
             file.Store(path)
