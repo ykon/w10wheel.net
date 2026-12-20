@@ -257,8 +257,12 @@ let exists (name:string): bool =
 // system tells): name may differ in case (e.g. typed as an argument), which Windows ignores, but
 // not the list of the settings dialog, which compares the names (the selected properties would not
 // be shown). The same name if it is listed (only a folder made case-sensitive can have both cases).
+// Default always exists (its file is not written until a setting is changed), but not its name in
+// another case, even if there is a file of that name: it is not listed (isPropFile).
 let findName (name:string): string option =
-    if not (exists name) then
+    if name = DEFAULT_DEF then
+        Some name
+    elif name.Equals(DEFAULT_DEF, StringComparison.OrdinalIgnoreCase) || not (exists name) then
         None
     else
         let names = try getPropFiles() |> Array.map getUserDefName with _ -> [||]

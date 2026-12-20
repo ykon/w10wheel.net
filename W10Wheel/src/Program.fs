@@ -113,10 +113,8 @@ let private getBool (sl: string list): bool =
 // The errors of the arguments are shown in the language of the properties (Default: no other
 // is selected then)
 let private setSelectedProperties name =
-    // Default is always valid (its file is not written until a setting is changed). Other properties
-    // are selected by the name of their file (the case may differ).
-    let found = if name = Properties.DEFAULT_DEF then Some name else Properties.findName name
-    match found with
+    // Selected by the name of their file (the case may differ, but not of Default)
+    match Properties.findName name with
     | Some n -> Ctx.setSelectedProperties n
     | None ->
         Ctx.loadPropertiesFileOnly ()

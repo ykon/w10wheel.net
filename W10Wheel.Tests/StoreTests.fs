@@ -349,6 +349,19 @@ let ``a file of the name Default is not listed, whatever its case`` () =
     for name in [ "default"; "Defaults" ] do File.Delete(file name)
 
 [<Fact>]
+let ``a file of the name Default is not found by its name either, whatever its case`` () =
+    loadEmpty ()
+    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
+    for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
+    try
+        for name in [ "default"; "DEFAULT" ] do Assert.Equal(None, Properties.findName name)
+        Assert.Equal(Some "Default", Properties.findName "Default")
+        Assert.Equal(Some "Defaults", Properties.findName "defaults")
+        Assert.Equal(None, Properties.findName "Missing")
+    finally
+        for name in [ "default"; "Defaults" ] do File.Delete(file name)
+
+[<Fact>]
 let ``the keys are compared and sorted by ordinal`` () =
     let p = Properties.Properties()
     p.LoadLines [| "horizontalScroll=True"; "hWheelMove=60"; "poll\u00ADTimeout=300" |]
