@@ -117,11 +117,12 @@ type private PropertyStoreGetValue = delegate of this: nativeint * key: nativein
 // The AUMID set on a window (PKEY_AppUserModel_ID of SHGetPropertyStoreForWindow): ApplicationFrameHost
 // sets the one of its app on a frame. IPropertyStore called through its table (GetValue: 5th after
 // the 3 of IUnknown and GetCount, GetAt), as no COM object of .NET is made then: none left to its
-// finalizer (on another thread), it is released at once.
+// finalizer (on another thread), it is released at once. Any success (an HRESULT not negative) is
+// one: e.g. GetValue gives S_FALSE (1) with the AUMID on a thread without COM.
 let private appIdOfWindowProperty (hWnd: nativeint): string option =
     let mutable iid = Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99") // IID_IPropertyStore
     let mutable store = IntPtr.Zero
-    if WinAPI.SHGetPropertyStoreForWindow(hWnd, &iid, &store) <> 0 || store = IntPtr.Zero then
+    if WinAPI.SHGetPropertyStoreForWindow(hWnd, &iid, &store) < 0 || store = IntPtr.Zero then
         None
     else
         // The PROPERTYKEY (20 bytes) at 0, the PROPVARIANT (16 or 24 bytes) at 32
@@ -135,7 +136,7 @@ let private appIdOfWindowProperty (hWnd: nativeint): string option =
             let getValue = Marshal.GetDelegateForFunctionPointer<PropertyStoreGetValue>(Marshal.ReadIntPtr(table, 5 * IntPtr.Size))
             let result = getValue.Invoke(store, buffer, buffer + 32n)
             // VT_LPWSTR (31): a string after the type and 3 reserved words (8 bytes)
-            if result = 0 && Marshal.ReadInt16(buffer + 32n) = 31s then
+            if result >= 0 && Marshal.ReadInt16(buffer + 32n) = 31s then
                 let s = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer + 32n, 8))
                 if String.IsNullOrEmpty(s) then None else Some(s)
             else
