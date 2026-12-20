@@ -116,6 +116,54 @@ let ``the LR wait timed out resends its down, and the up before it has passed`` 
     notScrolling ()
 
 [<Fact>]
+let ``an up resent just after its down is sent 10 ms after it`` () =
+    // Released later than pollTimeout, before the timer ticks: the down and the up are queued together
+    reset DataID.LR DataID.None
+    let times = Collections.Concurrent.ConcurrentQueue<int64>()
+    let send = Host.sendInput
+    Host.sendInput <- (fun input -> times.Enqueue(Diagnostics.Stopwatch.GetTimestamp()); send input)
+    try
+        eq Suppress (down Left 10 10 100)
+        eq Suppress (up Left 10 10 305)
+        Assert.Equal<(Button * bool) list>([ (Left, true); (Left, false) ], sentButtons 2)
+    finally
+        Host.sendInput <- send
+    let t = times.ToArray()
+    Assert.InRange(Diagnostics.Stopwatch.GetElapsedTime(t.[0], t.[1]).TotalMilliseconds, 10.0, 1000.0)
+
+[<Fact>]
+let ``an up sent at exit is 10 ms after its down too`` () =
+    // The exit begins while the down is being sent: its up, queued behind it, is sent by closeInput
+    reset DataID.LR DataID.None
+    let downSent = new ManualResetEventSlim(false)
+    let exiting = new ManualResetEventSlim(false)
+    let times = Collections.Concurrent.ConcurrentQueue<int64>()
+    let send = Host.sendInput
+    Host.sendInput <- (fun input ->
+        times.Enqueue(Diagnostics.Stopwatch.GetTimestamp())
+        let res = send input
+        downSent.Set()
+        exiting.Wait(1000) |> ignore
+        res)
+    try
+        eq Suppress (down Left 10 10 100)
+        eq Suppress (up Left 10 10 305)
+        Assert.True(downSent.Wait(1000))
+        Windows.beginClose ()
+        // The down is sent from here (SendInput returns)
+        times.Clear()
+        times.Enqueue(Diagnostics.Stopwatch.GetTimestamp())
+        exiting.Set()
+        Windows.closeInput ()
+        Assert.Equal<(Button * bool) list>([ (Left, true); (Left, false) ], sentButtons 2)
+    finally
+        exiting.Set()
+        Host.sendInput <- send
+        Windows.ForTests.reopenInput ()
+    let t = times.ToArray()
+    Assert.InRange(Diagnostics.Stopwatch.GetElapsedTime(t.[0], t.[1]).TotalMilliseconds, 10.0, 1000.0)
+
+[<Fact>]
 let ``a waiting down resent by a move passes, and its up`` () =
     reset DataID.LR DataID.None
     down Left 10 10 100 |> ignore
@@ -368,6 +416,37 @@ let ``the drag trigger takes a scroll or a real move as dragged`` () =
 
 let private wheelsOf (inputs: WinAPI.MINPUT list): int =
     inputs |> List.filter (fun i -> int i.mi.dwFlags &&& WinAPI.Event.MOUSEEVENTF_WHEEL <> 0) |> List.length
+
+[<Fact>]
+let ``an up with a time before the start of the scroll is a short press`` () =
+    reset DataID.Middle DataID.None
+    for start, time, locked in [ (1000, 999, true); (1000, 1200, true); (1000, 1201, false); (-2, 100, true) ] do
+        eq Suppress (down Middle 10 10 start)
+        eq Suppress (up Middle 10 10 time)
+        Assert.Equal(locked, isScrolling ())
+        if locked then
+            eq Suppress (down Middle 10 10 2000)
+            eq Suppress (up Middle 10 10 2010)
+            notScrolling ()
+
+[<Fact>]
+let ``a move of RawInput before the start of the scroll is dropped, and the click is resent`` () =
+    reset DataID.RightDrag DataID.None
+    // Also with the time wrapped around (0xFFFFFFFE before 5)
+    for start, before in [ (1000, 999); (5, -2) ] do
+        eq Suppress (down Right 10 10 start)
+        Windows.ForTests.sendWheelRawAt before 0 30
+        eq Suppress (up Right 10 10 (start + 50))
+        notScrolling ()
+        let sent = sentInputs 2
+        Assert.Equal(0, wheelsOf sent)
+        Assert.True(isClick sent Right)
+
+    // One at the same time scrolls: a drag
+    eq Suppress (down Right 10 10 2000)
+    Windows.ForTests.sendWheelRawAt 2000 0 30
+    eq Suppress (up Right 10 10 2050)
+    Assert.Equal(1, wheelsOf (takeSent 3 100))
 
 [<Fact>]
 let ``the drag trigger: a move within dragThreshold is not a drag, nothing scrolled`` () =

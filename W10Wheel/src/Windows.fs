@@ -29,6 +29,18 @@ let private inputQueue = new BlockingCollection<int * WinAPI.MINPUT[]>()
 // leaving the remapped button pressed.
 let private BATCH_INPUT_INTERVAL_MS = 10
 
+// When the last down sent alone (resent or remapped) was sent (Stopwatch.GetTimestamp). Under sendLock.
+let mutable private lastDownSent = 0L
+
+// An up sent alone is also at least BATCH_INPUT_INTERVAL_MS after its down: both can be queued
+// together (e.g. the double trigger's button released just after pollTimeout, before WM_TIMER).
+// Counted from the last down sent alone, of any button: its own is not later.
+let rec private waitAfterDown () =
+    let left = float BATCH_INPUT_INTERVAL_MS - Stopwatch.GetElapsedTime(lastDownSent).TotalMilliseconds
+    if left > 0.0 then
+        Thread.Sleep(int (ceil left))
+        waitAfterDown ()
+
 // Held while a batch is being sent (by the sender thread only, see closeInput)
 let private sendLock = new Object()
 
@@ -174,10 +186,14 @@ let private sendInOrder (withRetry: bool) (inputs: WinAPI.MINPUT[]): WinAPI.MINP
             if send inputs.[i] then loop (i + 1) else inputs.[i..]
     loop 0
 
+// The ups of the downs sent alone are sent here only, at exit too (closeOnSender). One tried before
+// is not waited for: no down is sent alone while an up is unsent (sendBatch).
 let private retryUnsent (withRetry: bool) =
     match unsent.Value with
     | null -> ()
-    | rest -> Volatile.Write(unsent, sendInOrder withRetry rest)
+    | rest ->
+        waitAfterDown ()
+        Volatile.Write(unsent, sendInOrder withRetry rest)
 
 let private addUnsent (rest: WinAPI.MINPUT[]) =
     match rest with
@@ -230,8 +246,7 @@ let private sendBatch (generation: int) (msgs: WinAPI.MINPUT[]) = lock sendLock 
             match inputResendKind msgs.[0] with
             | Some(ResendKind.Release, srcButton, id) when not (sentDownIds.[srcButton].Remove(id)) ->
                 Debug.WriteLine("sendBatch: dropped an up (down not sent)")
-            | _ ->
-                sendUps msgs
+            | _ -> sendUps msgs
         | 1 when isDown msgs.[0] ->
             // A down sent alone (its up comes later). Not before unsent ups: they would be
             // sent after it, releasing it. Its up is then dropped by sendBatch / dropResent.
@@ -242,6 +257,7 @@ let private sendBatch (generation: int) (msgs: WinAPI.MINPUT[]) = lock sendLock 
             elif Ctx.isPaused() then
                 Debug.WriteLine("sendBatch: dropped a down (Pause)")
             elif sendOne msgs.[0] then
+                lastDownSent <- Stopwatch.GetTimestamp()
                 recordSentDown msgs.[0]
             else
                 Debug.WriteLine("sendBatch: SendInput failed (down)")
@@ -947,6 +963,14 @@ let private isTurnMove last d =
     | Plus -> d < 0
     | Minus -> d > 0
 
+// The notches sent for a move: no more than this, the others dropped (a move no mouse gives would
+// queue inputs without end)
+let private NOTCHES_MAX = 256
+
+// The notches of a count of moves (wheelMove each), and the count left
+let private takeNotches (count: int) (wheelMove: int): int * int =
+    if wheelMove > 0 then min (count / wheelMove) NOTCHES_MAX, count % wheelMove else 0, count
+
 // On a turn, the move left from the other direction does not count: start counting again
 // as at the scroll start (quickTurn sends a notch at once, like quickFirst).
 // A move larger than wheelMove sends a notch for each wheelMove. The notch sound (an option) plays the
@@ -959,11 +983,9 @@ let private sendRealVWheel pt d =
 
     vwCount <- vwCount + Math.Abs(d)
 
-    let mutable notches = 0
-    while vWheelMove > 0 && vwCount >= vWheelMove do
-        send()
-        vwCount <- vwCount - vWheelMove
-        notches <- notches + 1
+    let notches, rest = takeNotches vwCount vWheelMove
+    vwCount <- rest
+    for _ in 1 .. notches do send()
 
     if notches > 0 && NotchSound.isEnabled() then
         Host.playNotches notches
@@ -984,9 +1006,9 @@ let private sendRealHWheel pt d =
 
     hwCount <- hwCount + Math.Abs(d)
 
-    if hWheelMove > 0 && hwCount >= hWheelMove then
-        let notches = hwCount / hWheelMove
-        hwCount <- hwCount - notches * hWheelMove
+    let notches, rest = takeNotches hwCount hWheelMove
+    hwCount <- rest
+    if notches > 0 then
         sendHWheelInputs pt (getHWheelDelta d) notches
 
     hLastMove <- if d > 0 then Plus else Minus
@@ -1107,13 +1129,21 @@ let sendWheel (movePt: WinAPI.POINT) =
     let wspt = WinAPI.POINT(sx, sy)
     sendWheelIf wspt dx dy
 
-let private sendWheelRaw (x: int) (y: int): unit =
+// A move is cut to this: its double and its sum with a count fit in an int (Math.Abs throws for the
+// smallest int)
+let private MOVE_MAX = Int32.MaxValue / 4
+
+let private sendWheelRaw (time: uint32) (x: int) (y: int): unit =
     let sx, sy = scrollStartPoint
     // x and y are relative moves. WM_INPUT already queued is still handled after scroll mode
-    // has ended (RawInput unregistered). Dropped while the scroll of a drag trigger is held (its
-    // move within dragThreshold, see EventHandler.dragStart).
-    if Ctx.isScrollMode() && not (Ctx.isScrollHeld()) && (x <> 0 || y <> 0) then
-        let dx, dy = swapIf x y
+    // has ended (RawInput unregistered), also after another has started (the hooks come before the
+    // queued messages): a move before its start is dropped, it would be taken for a drag and the
+    // click lost. Dropped while the scroll of a drag trigger is held (its move within dragThreshold,
+    // see EventHandler.dragStart).
+    if Ctx.isScrollMode() && not (Ctx.isScrollHeld()) && not (Ctx.isBeforeScrollStart time)
+       && (x <> 0 || y <> 0) then
+        let cut (d: int) = max -MOVE_MAX (min MOVE_MAX d)
+        let dx, dy = swapIf (cut x) (cut y)
         let wspt = WinAPI.POINT(sx, sy)
         sendWheelIf wspt dx dy
 
@@ -1423,10 +1453,17 @@ let setInitScroll () =
 
 // For the tests (W10Wheel.Tests)
 module internal ForTests =
-    // A move in scroll mode, as RawInput gives it
-    let sendWheelRaw (x: int) (y: int) = sendWheelRaw x y
+    // A move at a time, as RawInput gives it
+    let sendWheelRawAt (time: int) (x: int) (y: int) = sendWheelRaw (uint32 time) x y
+    // A move in scroll mode (at its start)
+    let sendWheelRaw (x: int) (y: int) = sendWheelRaw (Ctx.getScrollStartTime()) x y
 
     // The presses of a button whose up has been queued and not come back to the hook yet
     // (releasesQueued). An up the sender drops (its down not sent) stays there.
     let releasesQueued (button: int): int list =
         presses.[button].releasesQueued |> Seq.map fst |> List.ofSeq
+
+    // After closeInput: the inputs are sent again
+    let reopenInput () =
+        closeDone.Reset()
+        Volatile.Write(closing, false)

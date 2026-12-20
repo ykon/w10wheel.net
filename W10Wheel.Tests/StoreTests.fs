@@ -341,6 +341,48 @@ let ``the thresholds and the multipliers of the custom table are written togethe
     Assert.Contains("customAccelMultiplier=1.0, 4.0\r\n", text)
 
 [<Fact>]
+let ``a file of the name Default is not listed, whatever its case`` () =
+    loadEmpty ()
+    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
+    for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
+    Assert.Equal<string[]>([| file "Defaults" |], Properties.getPropFiles ())
+    for name in [ "default"; "Defaults" ] do File.Delete(file name)
+
+[<Fact>]
+let ``a file of the name Default is not found by its name either, whatever its case`` () =
+    loadEmpty ()
+    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
+    for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
+    try
+        for name in [ "default"; "DEFAULT" ] do Assert.Equal(None, Properties.findName name)
+        Assert.Equal(Some "Default", Properties.findName "Default")
+        Assert.Equal(Some "Defaults", Properties.findName "defaults")
+        Assert.Equal(None, Properties.findName "Missing")
+    finally
+        for name in [ "default"; "Defaults" ] do File.Delete(file name)
+
+[<Fact>]
+let ``properties are found by name in any case as Windows compares the names of files`` () =
+    loadEmpty ()
+    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
+    // The micro sign, the Greek capital mu, and the full-width A: the Greek small mu is the second
+    let names = [ "\u00B5"; "\u039C"; "\uFF21" ]
+    for name in names do File.WriteAllText(file name, "")
+    try
+        for name in names do Assert.Equal(Some name, Properties.findName name)
+        Assert.Equal(Some "\u039C", Properties.findName "\u03BC")
+        Assert.Equal(Some "\uFF21", Properties.findName "\uFF41")
+    finally
+        for name in names do File.Delete(file name)
+
+[<Fact>]
+let ``the keys are compared and sorted by ordinal`` () =
+    let p = Properties.Properties()
+    p.LoadLines [| "horizontalScroll=True"; "hWheelMove=60"; "poll\u00ADTimeout=300" |]
+    Assert.Equal(None, p.GetPropertyOption "pollTimeout")
+    Assert.Equal<string list>([ "hWheelMove"; "horizontalScroll"; "poll\u00ADTimeout" ], p.Keys)
+
+[<Fact>]
 let ``Reset to defaults keeps the custom table of the file`` () =
     loadEmpty ()
     editFile [| "customAccelThreshold=1,3"; "customAccelMultiplier=1.0,2.0" |]

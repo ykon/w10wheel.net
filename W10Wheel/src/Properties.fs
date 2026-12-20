@@ -33,9 +33,10 @@ let private propLineRegex = new Regex("^\s*[^\s=]+\s*=\s*\S.*$")
 // - a folder of its name: the same error as before
 // - the replacement failed (e.g. the file open in another program that does not share its
 //   deletion, the temporary file being scanned): tried 3 times first, 10 ms apart (about 16 ms
-//   each with the timer of Windows: about 31 ms in all), not longer as this thread also runs the
-//   low-level hooks (the mouse stops meanwhile). The temporary file has been written, so the disk
-//   had room, which its deletion gives back first (the new lines may need more than the old).
+//   each with the timer of Windows: about 31 ms in all), for a file open for a moment: one that stays
+//   open would not be freed by a longer wait. Written directly, it only needs the other program to
+//   share its writing. The temporary file has been written, so the disk had room, which its deletion
+//   gives back first (the new lines may need more than the old).
 let private writeLines (path: string) (lines: string[]): unit =
     // Read once (None if not found): not an error if the file is deleted meanwhile
     let attrs =
@@ -82,7 +83,9 @@ let private writeLines (path: string) (lines: string[]): unit =
             direct ()
 
 type Properties() =
-    let sdict = SortedDictionary<string, string>()
+    // By ordinal: by default, the culture is used (its order in a new file, and the chars it ignores,
+    // e.g. a soft hyphen in a key)
+    let sdict = SortedDictionary<string, string>(StringComparer.Ordinal)
     let trims (ss:string[]) = ss |> Array.map (fun s -> s.Trim())
 
     let removeComment (l:string) =
@@ -228,7 +231,8 @@ let private userDefRegex = new Regex(sprintf "^\.%s\.(?!--)(.+)\.%s$" PROGRAM_NA
 
 let private isPropFile (path:String): bool =
     let name = Path.GetFileName(path)
-    name <> BAD_DEFAULT_NAME && userDefRegex.Match(name).Success
+    // Not the file of Default whatever its case: Default cannot be a name of properties (Ctx)
+    not (name.Equals(BAD_DEFAULT_NAME, StringComparison.OrdinalIgnoreCase)) && userDefRegex.Match(name).Success
 
 let getUserDefName (path:String): string =
     let name = Path.GetFileName(path)
@@ -253,14 +257,17 @@ let exists (name:string): bool =
 // system tells): name may differ in case (e.g. typed as an argument), which Windows ignores, but
 // not the list of the settings dialog, which compares the names (the selected properties would not
 // be shown). The same name if it is listed (only a folder made case-sensitive can have both cases).
+// Default always exists (its file is not written until a setting is changed), but not its name in
+// another case, even if there is a file of that name: it is not listed (isPropFile).
 let findName (name:string): string option =
-    if not (exists name) then
+    if name = DEFAULT_DEF then
+        Some name
+    elif name.Equals(DEFAULT_DEF, StringComparison.OrdinalIgnoreCase) || not (exists name) then
         None
     else
         let names = try getPropFiles() |> Array.map getUserDefName with _ -> [||]
-        let same (comparison: StringComparison) = names |> Array.tryFind (fun n -> String.Equals(n, name, comparison))
-        same StringComparison.Ordinal
-        |> Option.orElseWith (fun () -> same StringComparison.OrdinalIgnoreCase)
+        names |> Array.tryFind (fun n -> n = name)
+        |> Option.orElseWith (fun () -> names |> Array.tryFind (fun n -> Apps.entryComparer.Equals(n, name)))
         |> Option.defaultValue name
         |> Some
 
@@ -361,7 +368,7 @@ let getExclusionsPath (name:string): string = getListPath EXCLUSIONS_EXT name
 // The same entries as the defaults (a path without case, as the lists look them up)
 let private isDefaultList (defaults:string[]) (entries:string[]) =
     entries.Length = defaults.Length
-    && Array.forall2 (fun (e:string) d -> String.Equals(e, d, StringComparison.OrdinalIgnoreCase)) entries defaults
+    && Array.forall2 (fun (e:string) d -> Apps.entryComparer.Equals(e, d)) entries defaults
 
 // A path on each line (no comments), the spaces at the ends and the empty lines ignored. Not found:
 // the defaults of the list (an empty file: none). Another error (e.g. locked) is thrown.
