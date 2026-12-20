@@ -34,7 +34,7 @@ let private checkDoubleLaunch () =
         try
             tryLock (if waitForLock then 300 else 0)
         with e ->
-            Dialog.errorMessage e.Message (convLangP "Error")
+            Dialog.errorMessage (convLangP "The lock file could not be opened" + "\n\n" + e.Message) (convLangP "Error")
             Environment.Exit(1)
             false
     if not locked then
