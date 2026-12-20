@@ -549,6 +549,10 @@ extern uint32 RegisterWindowMessage(string lpString)
 [<DllImport("user32.dll", SetLastError = true)>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool ChangeWindowMessageFilterEx(nativeint hwnd, uint32 message, uint32 action, nativeint pChangeFilterStruct)
 
+// The same for all the windows of the process (MSGFLT_ADD, 1)
+[<DllImport("user32.dll", SetLastError = true)>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool ChangeWindowMessageFilter(uint32 message, uint32 dwFlag)
+
 // 0 if it failed or timed out
 [<DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)>]
 extern nativeint SendMessageTimeout(nativeint hWnd, uint32 Msg, nativeint wParam, nativeint lParam, uint32 fuFlags, uint32 uTimeout, nativeint& lpdwResult)
