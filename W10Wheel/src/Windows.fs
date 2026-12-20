@@ -186,10 +186,14 @@ let private sendInOrder (withRetry: bool) (inputs: WinAPI.MINPUT[]): WinAPI.MINP
             if send inputs.[i] then loop (i + 1) else inputs.[i..]
     loop 0
 
+// The ups of the downs sent alone are sent here only, at exit too (closeOnSender). One tried before
+// is not waited for: no down is sent alone while an up is unsent (sendBatch).
 let private retryUnsent (withRetry: bool) =
     match unsent.Value with
     | null -> ()
-    | rest -> Volatile.Write(unsent, sendInOrder withRetry rest)
+    | rest ->
+        waitAfterDown ()
+        Volatile.Write(unsent, sendInOrder withRetry rest)
 
 let private addUnsent (rest: WinAPI.MINPUT[]) =
     match rest with
@@ -242,9 +246,7 @@ let private sendBatch (generation: int) (msgs: WinAPI.MINPUT[]) = lock sendLock 
             match inputResendKind msgs.[0] with
             | Some(ResendKind.Release, srcButton, id) when not (sentDownIds.[srcButton].Remove(id)) ->
                 Debug.WriteLine("sendBatch: dropped an up (down not sent)")
-            | _ ->
-                waitAfterDown ()
-                sendUps msgs
+            | _ -> sendUps msgs
         | 1 when isDown msgs.[0] ->
             // A down sent alone (its up comes later). Not before unsent ups: they would be
             // sent after it, releasing it. Its up is then dropped by sendBatch / dropResent.
@@ -1460,3 +1462,8 @@ module internal ForTests =
     // (releasesQueued). An up the sender drops (its down not sent) stays there.
     let releasesQueued (button: int): int list =
         presses.[button].releasesQueued |> Seq.map fst |> List.ofSeq
+
+    // After closeInput: the inputs are sent again
+    let reopenInput () =
+        closeDone.Reset()
+        Volatile.Write(closing, false)
