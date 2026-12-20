@@ -266,9 +266,8 @@ let findName (name:string): string option =
         None
     else
         let names = try getPropFiles() |> Array.map getUserDefName with _ -> [||]
-        let same (comparison: StringComparison) = names |> Array.tryFind (fun n -> String.Equals(n, name, comparison))
-        same StringComparison.Ordinal
-        |> Option.orElseWith (fun () -> same StringComparison.OrdinalIgnoreCase)
+        names |> Array.tryFind (fun n -> n = name)
+        |> Option.orElseWith (fun () -> names |> Array.tryFind (fun n -> Apps.entryComparer.Equals(n, name)))
         |> Option.defaultValue name
         |> Some
 

@@ -362,6 +362,20 @@ let ``a file of the name Default is not found by its name either, whatever its c
         for name in [ "default"; "Defaults" ] do File.Delete(file name)
 
 [<Fact>]
+let ``properties are found by name in any case as Windows compares the names of files`` () =
+    loadEmpty ()
+    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
+    // The micro sign, the Greek capital mu, and the full-width A: the Greek small mu is the second
+    let names = [ "\u00B5"; "\u039C"; "\uFF21" ]
+    for name in names do File.WriteAllText(file name, "")
+    try
+        for name in names do Assert.Equal(Some name, Properties.findName name)
+        Assert.Equal(Some "\u039C", Properties.findName "\u03BC")
+        Assert.Equal(Some "\uFF21", Properties.findName "\uFF41")
+    finally
+        for name in names do File.Delete(file name)
+
+[<Fact>]
 let ``the keys are compared and sorted by ordinal`` () =
     let p = Properties.Properties()
     p.LoadLines [| "horizontalScroll=True"; "hWheelMove=60"; "poll\u00ADTimeout=300" |]
