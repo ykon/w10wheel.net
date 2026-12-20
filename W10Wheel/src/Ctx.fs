@@ -1877,17 +1877,16 @@ let storeProperties () =
             propertiesFile.storeError <- Some e
             Debug.WriteLine("store: " + (e.ToString()))
 
-// Reload, --sendReloadProp: the file of the selected properties read again (true if it has been).
-// If it cannot be (e.g. locked), nothing changes: the settings stay as they are (still stored, if
-// they were loaded), with a number being typed and a change waiting to be stored, and why is shown
-// in the settings dialog.
-let private tryReloadProperties () =
-    match tryLoadProperties (getSelectedProperties()) with
-    | Some e ->
-        propertiesFile.loadError <- Some e
+// Reload, --sendReloadProp: the file of the selected properties read again. If it cannot be (e.g.
+// locked), nothing changes: the settings stay as they are (still stored, if they were loaded), with
+// a number being typed and a change waiting to be stored, and why is returned. The settings dialog
+// tells it at its bottom; only Reload shows it (--sendReloadProp: nothing has changed).
+let private tryReloadProperties (): exn option =
+    let error = tryLoadProperties (getSelectedProperties())
+    if error.IsSome then
+        propertiesFile.loadError <- error
         refreshSettingsLater ()
-        false
-    | None -> true
+    error
 
 let reloadProperties () =
     tryReloadProperties () |> ignore
@@ -2006,6 +2005,16 @@ let private confirm = confirmWith TaskDialogIcon.Warning
 // The name of properties as shown: only Default is translated
 let private shownPropertiesName name =
     if name = DEFAULT_DEF then convLang name else name
+
+// At startup, once the hooks are installed (Program.main): the error of the properties that could not
+// be read (loadProperties), shown from the message loop. W10Wheel runs with the default settings
+// then, and does not store them: nothing else would tell it until the settings dialog is opened.
+let showStartupLoadError () =
+    propertiesFile.loadError |> Option.iter (fun e ->
+        InputThread.postUI (fun () ->
+            Dialog.errorMessage (sprintf "%s: %s\n\n%s" (convLang "The properties file could not be read")
+                                         (shownPropertiesName (getSelectedProperties())) e.Message)
+                                (convLang "Error")))
 
 // The files of the lists of programs, whose errors are told: those whose changes are left first
 // (not one only not read, unchanged), each in its order
@@ -2502,7 +2511,11 @@ let private createSettingsDialog () =
     // The change waiting to be stored is dropped, and waits again if nothing could be loaded: not
     // stored at once (the file may still be locked), and nothing stored if no change was waiting
     // (e.g. the file deleted outside W10Wheel is not written again)
-    dialog.AddPropertiesButton("Reload", (fun () -> if not (tryReloadProperties ()) then dialog.RestorePending ()),
+    dialog.AddPropertiesButton("Reload",
+                               (fun () ->
+                                   tryReloadProperties () |> Option.iter (fun e ->
+                                       dialog.RestorePending ()
+                                       showError dialog.Owner (convLang "The properties file could not be read") e)),
                                dropPending = true)
     dialog.AddBottomButton("Reset to defaults", (fun () -> resetSettings dialog.Owner))
     // Instead of the hint that the changes are stored (storeStatus)
@@ -3003,7 +3016,7 @@ module internal ForTests =
     // Toggles Pause without touching tray menu items or reinstalling Windows hooks
     let setPaused (b: bool) = Pause.SetModeCore b
     // The properties files (in Properties.USER_DIR)
-    let reloadProperties () = tryReloadProperties ()
+    let reloadProperties () = (tryReloadProperties ()).IsNone
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()
     // The remap dialog of the menu (made on first use, as when it is opened)

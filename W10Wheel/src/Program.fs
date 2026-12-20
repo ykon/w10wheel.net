@@ -241,6 +241,7 @@ let main argv =
         W10Message.createWindow () |> Option.iter (fun err -> Debug.WriteLine("W10Message.createWindow: " + err))
 
         // Shown when the message loop runs (after the hooks and the tray icon)
+        Ctx.showStartupLoadError ()
         if openSettings then Ctx.showSettingsDialog ()
         if openRemapSettings then Ctx.showRemapDialog ()
 
