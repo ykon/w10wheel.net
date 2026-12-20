@@ -20,6 +20,17 @@ let private lock: FileStream ref = ref null
 let isLocked (): bool =
     Volatile.Read(&lock.contents) <> null
 
+// The errors of a file opened by another instance: shared by none (ERROR_SHARING_VIOLATION, 32, and
+// ERROR_LOCK_VIOLATION, 33, of the Java version), or denied (e.g. the file was created by an instance
+// running as another user, or with other rights)
+let internal isConflict (e: exn): bool =
+    match e with
+    | :? UnauthorizedAccessException -> true
+    | :? IOException -> e.HResult = 0x80070020 || e.HResult = 0x80070021
+    | _ -> false
+
+// False if another instance has it. Another error (e.g. the temporary folder does not exist) is
+// thrown: it is not that W10Wheel is already running.
 let tryLock (): bool =
     if isLocked() then
         raise (InvalidOperationException())
@@ -29,9 +40,7 @@ let tryLock (): bool =
                                  FileAccess.ReadWrite, FileShare.None))
         true
     with
-        // Also denied (e.g. the file was created by an instance running as another user, or
-        // with other rights)
-        | :? IOException | :? UnauthorizedAccessException -> false
+        | e when isConflict e -> false
 
 let unlock () =
     // Once (isLocked is false after)

@@ -30,7 +30,14 @@ let mutable private openRemapSettings = false
 let private checkDoubleLaunch () =
     let rec tryLock (left: int) =
         PreventMultiInstance.tryLock() || (left > 0 && (Thread.Sleep(100); tryLock (left - 1)))
-    if not (tryLock (if waitForLock then 300 else 0)) then
+    let locked =
+        try
+            tryLock (if waitForLock then 300 else 0)
+        with e ->
+            Dialog.errorMessage e.Message (convLangP "Error")
+            Environment.Exit(1)
+            false
+    if not locked then
         messageDoubleLaunch()
         Environment.Exit(1)
     elif waitForLock then
