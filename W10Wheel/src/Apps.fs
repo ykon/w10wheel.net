@@ -28,7 +28,8 @@ let entryComparer: IEqualityComparer<string> =
     { new IEqualityComparer<string> with
         member _.Equals (a: string, b: string) =
             let table = upcase.Value
-            a.Length = b.Length && Seq.forall2 (fun x y -> table.[int x] = table.[int y]) a b
+            let rec sameFrom i = i = a.Length || (table.[int a.[i]] = table.[int b.[i]] && sameFrom (i + 1))
+            a.Length = b.Length && sameFrom 0
         member _.GetHashCode (s: string) =
             let table = upcase.Value
             let mutable h = 17
