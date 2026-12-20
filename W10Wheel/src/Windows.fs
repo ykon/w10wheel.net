@@ -314,23 +314,30 @@ let private retryUnsentIdle () = lock sendLock (fun () ->
         retryUnsent false
 )
 
+let private sendNext () =
+    // Read without sendLock: unsent is written on this thread only (also at exit, see
+    // closeOnSender), closing by beginClose and closeInput
+    let retry =
+        not (Volatile.Read(&closing.contents)) && not (isNull (Volatile.Read(&unsent.contents)))
+    let timeout = if retry then UNSENT_RETRY_INTERVAL_MS else Timeout.Infinite
+    let mutable item = Unchecked.defaultof<int * WinAPI.MINPUT[]>
+
+    if inputQueue.TryTake(&item, timeout) then
+        match item with
+        | _, null -> closeOnSender ()
+        | generation, msgs -> sendBatch generation msgs
+    else
+        retryUnsentIdle ()
+    //let res = WinAPI.SendInput(uint32 msgs.Length, msgs, MINPUT_SIZE)
+    //Debug.WriteLine(sprintf "sendinput: %d" res)
+
+// An exception (none is expected) would end W10Wheel: the next inputs are sent
 let private senderThread = new Thread(fun () ->
     while true do
-        // Read without sendLock: unsent is written on this thread only (also at exit, see
-        // closeOnSender), closing by beginClose and closeInput
-        let retry =
-            not (Volatile.Read(&closing.contents)) && not (isNull (Volatile.Read(&unsent.contents)))
-        let timeout = if retry then UNSENT_RETRY_INTERVAL_MS else Timeout.Infinite
-        let mutable item = Unchecked.defaultof<int * WinAPI.MINPUT[]>
-
-        if inputQueue.TryTake(&item, timeout) then
-            match item with
-            | _, null -> closeOnSender ()
-            | generation, msgs -> sendBatch generation msgs
-        else
-            retryUnsentIdle ()
-        //let res = WinAPI.SendInput(uint32 msgs.Length, msgs, MINPUT_SIZE)
-        //Debug.WriteLine(sprintf "sendinput: %d" res)
+        try
+            sendNext ()
+        with e ->
+            Debug.WriteLine("sender: " + e.ToString())
 )
 
 //let private senderThread = new Thread(sender)
