@@ -83,6 +83,19 @@ let ``the properties not read at startup are not stored`` () =
     Assert.Equal(before, File.ReadAllText(propertiesPath ()))
 
 [<Fact>]
+let ``the lists of programs are read and stored though the properties are not read at startup``() =
+    loadEmpty ()
+    Ctx.storeProperties ()
+    Properties.writeExclusions (exclusionsPath ()) [| EXCLUDED_PROGRAM |]
+    use _f = locked (propertiesPath ())
+    Ctx.loadProperties true
+    Assert.Equal<string[]>([| EXCLUDED_PROGRAM |], Ctx.getExcludedPrograms ())
+    Assert.NotEmpty(Ctx.getHScrollPrograms ())
+    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM; @"C:\Games\other.exe" |]
+    Ctx.storeProperties ()
+    Assert.Equal(2, File.ReadAllLines(exclusionsPath ()).Length)
+
+[<Fact>]
 let ``the exclusions' store error is kept through a Reload that cannot read them`` () =
     loadEmpty ()
     Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]

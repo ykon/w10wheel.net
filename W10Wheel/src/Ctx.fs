@@ -1736,6 +1736,10 @@ let private storeList (f: ProgramListFile) (name: string) =
 let private listsUnstored () =
     programListFiles |> List.exists (fun f -> f.Unstored)
 
+let private loadLists (name: string) (writtenLists: string[] list option) =
+    programListFiles |> List.iteri (fun i f ->
+        loadList f name (writtenLists |> Option.map (fun ls -> List.item i ls)))
+
 // The settings of prop applied, and loaded: stored from now on (those changed since, see
 // storeProperties), the errors cleared. The lists of programs of the properties read too
 // (writtenLists: those just written, in the order of programListFiles).
@@ -1746,15 +1750,15 @@ let private applyLoaded (writtenLists: string[] list option) =
     Debug.WriteLine("Start load")
     applyProperties ()
     storedSettings <- currentSettings ()
-    let name = getSelectedProperties()
-    programListFiles |> List.iteri (fun i f ->
-        loadList f name (writtenLists |> Option.map (fun ls -> List.item i ls)))
+    loadLists (getSelectedProperties()) writtenLists
 
 // At startup (and before, Program.checkDoubleLaunch): the file of the selected properties read in
 // prop (update false: not again if loadPropertiesFileOnly has read it) and applied. Not loaded if
 // it could not be read (e.g. locked): the settings (the default values) are not stored until a
 // load succeeds, or they would overwrite the file; their changes are not stored (see
-// switchProperties). Reload and a switch load only what they could read (tryLoadProperties).
+// switchProperties). The lists of programs are loaded all the same, and stored: they have files of
+// their own (the programs excluded stay so). Reload and a switch load only what they could read
+// (tryLoadProperties).
 let loadProperties (update:bool): unit =
     saveDefaults ()
     try
@@ -1771,6 +1775,7 @@ let loadProperties (update:bool): unit =
                 propertiesFile.loadError <- Some e
                 // The settings running: those changed from now on are not stored
                 storedSettings <- currentSettings ()
+                loadLists (getSelectedProperties()) None
             Debug.WriteLine("load: " + (e.ToString()))
 
 // The properties of path read: Error if they cannot be (e.g. locked by another program), or are
@@ -1836,19 +1841,19 @@ let private changedSettings (current: Properties.Properties) =
 // changed, they are not stored, which is told (switching and restarting as administrator ask). Not
 // stored if the properties could not be loaded (the settings would be those of other properties, or
 // defaults). The lists of programs are stored too, in their files (storeList), whether the
-// settings could be written or not; not for other properties whose file is not found (their lists
+// settings could be loaded and written or not; not for other properties whose file is not found (their lists
 // would remain without them).
 let storeProperties () =
     try
+        let name = getSelectedProperties()
+        let path = Properties.getPath name
+        let exists = File.Exists(path)
+        if exists || name = Properties.DEFAULT_DEF then
+            for f in programListFiles do storeList f name
         if not propertiesFile.loaded then
             Debug.WriteLine("Not loaded properties")
         else
-            let name = getSelectedProperties()
-            let path = Properties.getPath name
             let current = currentSettings ()
-            let exists = File.Exists(path)
-            if exists || name = Properties.DEFAULT_DEF then
-                for f in programListFiles do storeList f name
             if not exists && name <> Properties.DEFAULT_DEF then
                 let notFound () = FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path)
                 // The lists changed are not stored either (not for these properties): told as their
