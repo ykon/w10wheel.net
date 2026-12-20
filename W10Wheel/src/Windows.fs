@@ -1430,11 +1430,11 @@ let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
 
 // When scroll mode starts: the scroll bar of H-Scroll Compatibility at its start point if the
 // horizontal scroll is used and the window there is of a program in its list (looked up only then:
-// with an empty list, nothing), else None (WM_MOUSEHWHEEL)
-let private initHScroll () =
+// with an empty list, nothing; nor if the start point is not known), else None (WM_MOUSEHWHEEL)
+let private initHScroll (hasPoint: bool) =
     hScrollRest <- 0L
     hScrollTarget <-
-        if Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
+        if hasPoint && Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
             // The window found once: the one in the list is the one scrolled
             let pt = WinAPI.POINT(fst scrollStartPoint, snd scrollStartPoint)
             let hWnd = Host.windowFromPoint pt
@@ -1447,7 +1447,9 @@ let private initHScroll () =
         hScrollChars <- if hScrollPage then 1 else int (min chars HSCROLL_CHARS_MAX)
         Debug.WriteLine(sprintf "initHScroll: %A, %d chars, page: %b" hScrollTarget.Value hScrollChars hScrollPage)
 
-let initScroll () =
+// hasPoint: false if the start point is not known (the keyboard trigger's, if the cursor position
+// cannot be read)
+let initScroll (hasPoint: bool) =
     scrollStartPoint <- Ctx.getScrollStartPoint()
     initFuncs()
 
@@ -1461,7 +1463,7 @@ let initScroll () =
     else
         initStdMode()
 
-    initHScroll()
+    initHScroll hasPoint
 
 let setInitScroll () =
     Ctx.setInitScroll initScroll

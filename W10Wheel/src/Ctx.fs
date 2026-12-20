@@ -438,9 +438,10 @@ let isQuickFirst () =
 let isQuickTurn () =
     RealWheel.QuickTurn
 
-let mutable private initScroll: (unit -> unit) = (fun () -> ())
+// Windows.initScroll: whether the start point is known
+let mutable private initScroll: (bool -> unit) = (fun _ -> ())
 
-let setInitScroll (f: unit -> unit) =
+let setInitScroll (f: bool -> unit) =
     initScroll <- f
 
 type private Scroll() =
@@ -492,7 +493,7 @@ type private Scroll() =
             if RawInput.register() then
                 stime <- info.time
                 setStartPoint(info.pt.x, info.pt.y)
-                initScroll()
+                initScroll true
 
                 if cursorChange && not (isDragTrigger()) then
                     WinCursor.changeV()
@@ -507,8 +508,10 @@ type private Scroll() =
         if not closed && not paused && not mode then
             if RawInput.register() then
                 stime <- info.time
-                setStartPoint(Cursor.Position.X, Cursor.Position.Y)
-                initScroll()
+                // Scrolls without it too: the wheel goes where the cursor is, whatever its point
+                let pt = Host.getCursorPos ()
+                setStartPoint(match pt with Some p -> (p.x, p.y) | None -> (0, 0))
+                initScroll pt.IsSome
 
                 if cursorChange then
                     WinCursor.changeV()
