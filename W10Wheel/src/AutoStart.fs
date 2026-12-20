@@ -458,7 +458,8 @@ let private findShortcuts () =
             | _ -> () ]
 
 // The Run values of this user and of all users (also those of the 32-bit programs) that start
-// W10Wheel (not a command: isCommandArguments)
+// W10Wheel (not a command: isCommandArguments). Only those with its name are looked at: an unquoted
+// command is searched for its file (commandParts), long if it is on a network that does not answer.
 let private findRunValues () =
     [ for hive, view in [RegistryHive.CurrentUser, RegistryView.Default
                          RegistryHive.LocalMachine, RegistryView.Registry64
@@ -471,7 +472,8 @@ let private findRunValues () =
                 else
                     [ for name in key.GetValueNames() do
                         match key.GetValue(name) with
-                        | :? string as c when commandParts c |> Option.exists (fun (program, args) ->
+                        | :? string as c when c.Contains("w10wheel", StringComparison.OrdinalIgnoreCase)
+                                              && commandParts c |> Option.exists (fun (program, args) ->
                                                   isW10WheelProgram program && not (isCommandArguments args)) ->
                             yield RunValue(hive, view, name, c)
                         | _ -> () ]

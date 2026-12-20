@@ -49,3 +49,18 @@ let ``other values and a parameter other than 0 are refused`` () =
         Assert.Equal(None, decode value 0L)
     Assert.Equal(None, decode 0x0FC8C5BCL 1L)
     Assert.Equal(None, decode 0x0FC8C5BDL -1L)
+
+[<Fact>]
+let ``only a file locked or denied is another instance running``() =
+    let path = IO.Path.GetTempFileName()
+    let openAlone (path: string) =
+        new IO.FileStream(path, IO.FileMode.Open, IO.FileAccess.ReadWrite, IO.FileShare.None)
+    try
+        use _f = openAlone path
+        let e = Record.Exception(fun () -> (openAlone path).Dispose())
+        Assert.True(PreventMultiInstance.isConflict e)
+    finally
+        IO.File.Delete(path)
+    Assert.True(PreventMultiInstance.isConflict (UnauthorizedAccessException()))
+    let missing = Record.Exception(fun () -> (openAlone (IO.Path.Combine(path, "missing"))).Dispose())
+    Assert.False(PreventMultiInstance.isConflict missing)

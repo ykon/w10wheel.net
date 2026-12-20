@@ -41,6 +41,8 @@ let mutable private cursor = WinAPI.POINT(500, 400)
 let mutable cursorChanges = 0
 let private excludedPoints = HashSet<int * int>()
 let mutable rawInputFails = false
+// The cursor position cannot be read (GetCursorPos), until the next reset
+let mutable cursorFails = false
 let private sent = ConcurrentQueue<WinAPI.MINPUT>()
 let mutable private failSendInput: (WinAPI.MINPUT -> bool) = (fun _ -> false)
 
@@ -221,7 +223,7 @@ let private installHost () =
         if info.flags &&& 1u = 0u then appLog.Enqueue(Choice1Of2(int wParam, info.mouseData))
         PASSED)
     Host.callNextKeyboardHook <- (fun _ _ _ _ -> PASSED)
-    Host.getCursorPos <- (fun () -> Some(cursor))
+    Host.getCursorPos <- (fun () -> if cursorFails then None else Some(cursor))
     Host.windowFromPoint <- (fun pt ->
         let found =
             match pointWindows.TryGetValue((pt.x, pt.y)) with
@@ -401,6 +403,7 @@ let reset (trigger: string) (targetVK: string) =
     pathLookups <- 0
     cursor <- WinAPI.POINT(500, 400)
     rawInputFails <- false
+    cursorFails <- false
     Ctx.setExcludedPrograms [||]
     Ctx.setHScrollPrograms [||]
     posted.Clear()
@@ -489,6 +492,9 @@ let private xData = function
 let down (b: Button) (x: int) (y: int) (time: int) = mouse (downMsg b) (mouseInfo x y (xData b) 0u (uint32 time) 0UL)
 let up (b: Button) (x: int) (y: int) (time: int) = mouse (upMsg b) (mouseInfo x y (xData b) 0u (uint32 time) 0UL)
 let move (x: int) (y: int) (time: int) = mouse WM_MOUSEMOVE (mouseInfo x y 0u 0u (uint32 time) 0UL)
+// An X button of a number (mouseData), down or up
+let xButtonOf (number: int) (isDown: bool) (time: int) =
+    mouse (if isDown then WM_XBUTTONDOWN else WM_XBUTTONUP) (mouseInfo 10 10 (uint32 number <<< 16) 0u (uint32 time) 0UL)
 // A move of other software (injected)
 let moveInjected (x: int) (y: int) (time: int) = mouse WM_MOUSEMOVE (mouseInfo x y 0u 1u (uint32 time) 0UL)
 

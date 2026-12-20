@@ -24,7 +24,7 @@ let private loadEmpty () =
         File.SetAttributes(f, FileAttributes.Normal)
         File.Delete(f)
     Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties true
+    Ctx.loadProperties ()
 
 // The file opened by another program that shares nothing (e.g. an editor writing it): it can be
 // neither read nor written
@@ -76,11 +76,66 @@ let ``the properties not read at startup are not stored`` () =
     let before = File.ReadAllText(propertiesPath ())
     do
         use _f = locked (propertiesPath ())
-        Ctx.loadProperties true
+        Ctx.loadProperties ()
         Assert.Equal(Some "The properties file could not be read: changes are not saved", status ())
     Ctx.ForTests.setNumber DataID.pollTimeout 400
     Ctx.storeProperties ()
     Assert.Equal(before, File.ReadAllText(propertiesPath ()))
+
+[<Fact>]
+let ``other properties than Default not found at startup are not loaded, nor written again`` () =
+    // Deleted during the question of the administrator (they existed when they were selected)
+    loadEmpty ()
+    Ctx.setSelectedProperties "Game"
+    try
+        Ctx.loadProperties ()
+        Assert.Equal(Some "The properties file could not be read: changes are not saved", status ())
+        Ctx.ForTests.setNumber DataID.pollTimeout 400
+        Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+        Ctx.storeProperties ()
+        Assert.Empty(Directory.GetFiles(Properties.USER_DIR))
+    finally
+        loadEmpty ()
+    // Default may have no file yet
+    Assert.Equal(None, status ())
+
+[<Fact>]
+let ``do not ask again is stored in the properties selected, not in a new file of other than Default`` () =
+    loadEmpty ()
+    let game = Properties.getPath "Game"
+    Ctx.setSelectedProperties "Game"
+    try
+        // Its other lines are kept
+        File.WriteAllText(game, "pollTimeout=400\r\n")
+        Ctx.storeNoAdminCheck ()
+        let text = File.ReadAllText(game)
+        Assert.Contains("pollTimeout=400", text)
+        Assert.Contains("adminCheck=False", text)
+
+        // Deleted during the question of the administrator
+        File.Delete(game)
+        Ctx.storeNoAdminCheck ()
+        Assert.Empty(Directory.GetFiles(Properties.USER_DIR))
+    finally
+        loadEmpty ()
+
+    // Default may have no file yet
+    Ctx.storeNoAdminCheck ()
+    Assert.Contains("adminCheck=False", File.ReadAllText(propertiesPath ()))
+    loadEmpty ()
+
+[<Fact>]
+let ``the lists of programs are read and stored though the properties are not read at startup``() =
+    loadEmpty ()
+    Ctx.storeProperties ()
+    Properties.writeExclusions (exclusionsPath ()) [| EXCLUDED_PROGRAM |]
+    use _f = locked (propertiesPath ())
+    Ctx.loadProperties ()
+    Assert.Equal<string[]>([| EXCLUDED_PROGRAM |], Ctx.getExcludedPrograms ())
+    Assert.NotEmpty(Ctx.getHScrollPrograms ())
+    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM; @"C:\Games\other.exe" |]
+    Ctx.storeProperties ()
+    Assert.Equal(2, File.ReadAllLines(exclusionsPath ()).Length)
 
 [<Fact>]
 let ``the exclusions' store error is kept through a Reload that cannot read them`` () =
@@ -347,6 +402,17 @@ let ``a file of the name Default is not listed, whatever its case`` () =
     for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
     Assert.Equal<string[]>([| file "Defaults" |], Properties.getPropFiles ())
     for name in [ "default"; "Defaults" ] do File.Delete(file name)
+
+[<Fact>]
+let ``the properties are listed by name without case``() =
+    loadEmpty ()
+    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
+    let names = [ "_x"; "Delta"; "apple"; "Banana"; "a"; "a b" ]
+    for name in names do File.WriteAllText(file name, "")
+    Assert.Equal<string[]>([| "a"; "a b"; "apple"; "Banana"; "Delta"; "_x" |],
+                           Properties.getPropFiles () |> Array.map Properties.getUserDefName)
+    for name in names do File.Delete(file name)
+    Assert.True(Apps.entryOrder "A" "a" < 0)
 
 [<Fact>]
 let ``a file of the name Default is not found by its name either, whatever its case`` () =

@@ -549,19 +549,20 @@ let ``a click of the drag trigger leaves nothing to the keyboard trigger's scrol
         notScrolling ()
 
 [<Fact>]
-let ``a drag that only scrolled changes the cursor at its first move, also once released`` () =
+let ``a drag that only scrolled changes the cursor as it scrolls, once`` () =
     // dragThreshold 0, at the top edge: a move up scrolls with no move of the hook, released
-    // (draggedLock), then a move down changes the cursor (once)
+    // (draggedLock), then a move down does not change the cursor again
     reset DataID.RightDrag DataID.None
     Ctx.ForTests.setDraggedLock true
     Ctx.ForTests.setBoolean DataID.cursorChange true
     Ctx.ForTests.setBoolean DataID.vhAdjusterMode false
     eq Suppress (down Right 500 0 100)
     eq Suppress (move 500 0 110)
+    let changes = cursorChanges
     Windows.ForTests.sendWheelRaw 0 -30
+    Assert.Equal(changes + 3, cursorChanges)
     eq Suppress (up Right 500 0 200)
     scrolling ()
-    let changes = cursorChanges
     eq Suppress (move 500 5 300)
     Assert.Equal(changes + 3, cursorChanges)
     eq Suppress (move 500 9 310)
@@ -570,6 +571,16 @@ let ``a drag that only scrolled changes the cursor at its first move, also once 
     notScrolling ()
     eq Suppress (up Right 500 0 450)
     Assert.Equal<(Button * bool) list>([], takeSent Int32.MaxValue 200 |> List.choose buttonOfInput)
+
+[<Fact>]
+let ``an X button not known passes, not taken as X2`` () =
+    reset DataID.X2 DataID.None
+    for number in [ 0; 3 ] do
+        eq Pass (xButtonOf number true 100)
+        notScrolling ()
+        eq Pass (xButtonOf number false 110)
+    eq Suppress (xButtonOf 2 true 200)
+    scrolling ()
 
 [<Fact>]
 let ``the Left trigger passes the right button alone`` () =

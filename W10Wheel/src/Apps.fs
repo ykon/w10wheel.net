@@ -36,6 +36,14 @@ let entryComparer: IEqualityComparer<string> =
             for c in s do h <- h * 31 + int table.[int c]
             h }
 
+// The order of names without case (as entryComparer), those only differing in case by ordinal
+let entryOrder (a: string) (b: string): int =
+    let table = upcase.Value
+    let upper (s: string) = String.map (fun c -> char table.[int c]) s
+    match String.CompareOrdinal(upper a, upper b) with
+    | 0 -> String.CompareOrdinal(a, b)
+    | n -> n
+
 let private APP_PREFIX = "aumid:"
 
 let entryOfApp (appId: string) = APP_PREFIX + appId
@@ -213,21 +221,27 @@ let private isListedWindow (hWnd: nativeint) =
     && not (isCloaked ())
 
 // The open windows (as Alt+Tab lists them, from the front), not those of W10Wheel; only those
-// whose program is known (entryOfWindow)
+// whose program is known (entryOfWindow). The windows are looked at once all are enumerated, not in
+// the callback of Windows, which an exception must not leave.
 let openWindows (): OpenWindow list =
     let own = uint32 Environment.ProcessId
-    let found = Collections.Generic.List<OpenWindow>()
+    let windows = List<nativeint>()
     let proc = WinAPI.EnumWindowsProc(fun hWnd _ ->
+        windows.Add(hWnd)
+        true)
+    WinAPI.EnumWindows(proc, IntPtr.Zero) |> ignore
+    GC.KeepAlive(proc)
+    let describe (hWnd: nativeint) =
         if isListedWindow hWnd && Host.processIdOfWindow hWnd <> own then
-            let title = windowTitle hWnd
-            if title <> "" then
-                entryOfWindow hWnd |> Option.iter (fun entry ->
+            match windowTitle hWnd with
+            | "" -> None
+            | title ->
+                entryOfWindow hWnd |> Option.map (fun entry ->
                     let program =
                         match appIdOfEntry entry with
                         | Some(id) -> appName id |> Option.defaultValue id
                         | None -> Path.GetFileName(entry)
-                    found.Add({ title = title; entry = entry; program = program }))
-        true)
-    WinAPI.EnumWindows(proc, IntPtr.Zero) |> ignore
-    GC.KeepAlive(proc)
-    List.ofSeq found
+                    { title = title; entry = entry; program = program })
+        else
+            None
+    windows |> Seq.choose describe |> List.ofSeq

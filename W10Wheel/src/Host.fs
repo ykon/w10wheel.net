@@ -79,11 +79,18 @@ let mutable fullPathOfProcess: uint32 -> string option =
         if hProcess = IntPtr.Zero then
             None
         else
-            let buffer = System.Text.StringBuilder(1024)
-            let mutable bufferSize = buffer.Capacity
-            let success = WinAPI.QueryFullProcessImageName(hProcess, 0, buffer, &bufferSize)
+            let query (size: int) =
+                let buffer = System.Text.StringBuilder(size)
+                let mutable bufferSize = buffer.Capacity
+                if WinAPI.QueryFullProcessImageName(hProcess, 0, buffer, &bufferSize) then Ok(buffer.ToString())
+                else Error(Marshal.GetLastWin32Error())
+            // ERROR_INSUFFICIENT_BUFFER (122): again for the longest path
+            let path =
+                match query 1024 with
+                | Error 122 -> query 32768
+                | res -> res
             WinAPI.CloseHandle(hProcess) |> ignore
-            if success then Some(buffer.ToString()) else None
+            Result.toOption path
 
 // The AUMID of a process (GetApplicationUserModelId): None if it is not of a packaged app (UWP, or a
 // packaged program such as the Notepad of Windows 11) or cannot be read
@@ -110,11 +117,12 @@ type private PropertyStoreGetValue = delegate of this: nativeint * key: nativein
 // The AUMID set on a window (PKEY_AppUserModel_ID of SHGetPropertyStoreForWindow): ApplicationFrameHost
 // sets the one of its app on a frame. IPropertyStore called through its table (GetValue: 5th after
 // the 3 of IUnknown and GetCount, GetAt), as no COM object of .NET is made then: none left to its
-// finalizer (on another thread), it is released at once.
+// finalizer (on another thread), it is released at once. Any success (an HRESULT not negative) is
+// one: e.g. GetValue gives S_FALSE (1) with the AUMID on a thread without COM.
 let private appIdOfWindowProperty (hWnd: nativeint): string option =
     let mutable iid = Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99") // IID_IPropertyStore
     let mutable store = IntPtr.Zero
-    if WinAPI.SHGetPropertyStoreForWindow(hWnd, &iid, &store) <> 0 || store = IntPtr.Zero then
+    if WinAPI.SHGetPropertyStoreForWindow(hWnd, &iid, &store) < 0 || store = IntPtr.Zero then
         None
     else
         // The PROPERTYKEY (20 bytes) at 0, the PROPVARIANT (16 or 24 bytes) at 32
@@ -128,7 +136,7 @@ let private appIdOfWindowProperty (hWnd: nativeint): string option =
             let getValue = Marshal.GetDelegateForFunctionPointer<PropertyStoreGetValue>(Marshal.ReadIntPtr(table, 5 * IntPtr.Size))
             let result = getValue.Invoke(store, buffer, buffer + 32n)
             // VT_LPWSTR (31): a string after the type and 3 reserved words (8 bytes)
-            if result = 0 && Marshal.ReadInt16(buffer + 32n) = 31s then
+            if result >= 0 && Marshal.ReadInt16(buffer + 32n) = 31s then
                 let s = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer + 32n, 8))
                 if String.IsNullOrEmpty(s) then None else Some(s)
             else

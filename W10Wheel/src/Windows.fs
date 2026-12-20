@@ -314,23 +314,30 @@ let private retryUnsentIdle () = lock sendLock (fun () ->
         retryUnsent false
 )
 
+let private sendNext () =
+    // Read without sendLock: unsent is written on this thread only (also at exit, see
+    // closeOnSender), closing by beginClose and closeInput
+    let retry =
+        not (Volatile.Read(&closing.contents)) && not (isNull (Volatile.Read(&unsent.contents)))
+    let timeout = if retry then UNSENT_RETRY_INTERVAL_MS else Timeout.Infinite
+    let mutable item = Unchecked.defaultof<int * WinAPI.MINPUT[]>
+
+    if inputQueue.TryTake(&item, timeout) then
+        match item with
+        | _, null -> closeOnSender ()
+        | generation, msgs -> sendBatch generation msgs
+    else
+        retryUnsentIdle ()
+    //let res = WinAPI.SendInput(uint32 msgs.Length, msgs, MINPUT_SIZE)
+    //Debug.WriteLine(sprintf "sendinput: %d" res)
+
+// An exception (none is expected) would end W10Wheel: the next inputs are sent
 let private senderThread = new Thread(fun () ->
     while true do
-        // Read without sendLock: unsent is written on this thread only (also at exit, see
-        // closeOnSender), closing by beginClose and closeInput
-        let retry =
-            not (Volatile.Read(&closing.contents)) && not (isNull (Volatile.Read(&unsent.contents)))
-        let timeout = if retry then UNSENT_RETRY_INTERVAL_MS else Timeout.Infinite
-        let mutable item = Unchecked.defaultof<int * WinAPI.MINPUT[]>
-
-        if inputQueue.TryTake(&item, timeout) then
-            match item with
-            | _, null -> closeOnSender ()
-            | generation, msgs -> sendBatch generation msgs
-        else
-            retryUnsentIdle ()
-        //let res = WinAPI.SendInput(uint32 msgs.Length, msgs, MINPUT_SIZE)
-        //Debug.WriteLine(sprintf "sendinput: %d" res)
+        try
+            sendNext ()
+        with e ->
+            Debug.WriteLine("sender: " + e.ToString())
 )
 
 //let private senderThread = new Thread(sender)
@@ -791,11 +798,19 @@ let applyDirectRemap (button: int) (isDown: bool) (info: HookInfo) (passOriginal
                 sendRemapDown button id targetBtn info.pt
                 IntPtr(1)
 
+// It has scrolled: the press of the drag trigger is a drag (see EventHandler.dragStart). Its cursor is
+// changed now if the cursor has not moved (e.g. a drag toward the edge of the screen it is at).
+let private setScrolled () =
+    if not (Ctx.isScrolled()) then
+        Ctx.setScrolled()
+        if Ctx.isDragTrigger() && not (Ctx.isKeyboardScrollMode())
+           && Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
+            WinCursor.changeVOnce()
+
 // The wheel events of scroll mode
 let sendInput (pt:WinAPI.POINT) (data:int) (flags:int) (time:uint32) (extra:uint32) =
     let input = createInput pt data flags time (uint64 extra)
-    // It has scrolled: the press of the drag trigger is a drag (see EventHandler.dragStart)
-    Ctx.setScrolled()
+    setScrolled ()
     //WinAPI.SendInput(1u, [|input|], MINPUT_SIZE)
     enqueue (Ctx.getPauseGeneration()) [|input|]
 
@@ -836,7 +851,7 @@ let private sendHWheels (pt: WinAPI.POINT) (delta: int) (count: int) =
 // the deltas (each an input) none of whose lines was posted. Not a delta some of whose were: the
 // window would scroll twice (if it takes WM_MOUSEHWHEEL too), its lines not posted are dropped.
 let private sendHScroll (pt: WinAPI.POINT) (target: HScrollTarget) (delta: int) (count: int) =
-    Ctx.setScrolled()
+    setScrolled ()
     if (hScrollRest > 0L && delta < 0) || (hScrollRest < 0L && delta > 0) then
         hScrollRest <- 0L
     let restBefore = abs hScrollRest
@@ -1415,11 +1430,11 @@ let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
 
 // When scroll mode starts: the scroll bar of H-Scroll Compatibility at its start point if the
 // horizontal scroll is used and the window there is of a program in its list (looked up only then:
-// with an empty list, nothing), else None (WM_MOUSEHWHEEL)
-let private initHScroll () =
+// with an empty list, nothing; nor if the start point is not known), else None (WM_MOUSEHWHEEL)
+let private initHScroll (hasPoint: bool) =
     hScrollRest <- 0L
     hScrollTarget <-
-        if Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
+        if hasPoint && Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
             // The window found once: the one in the list is the one scrolled
             let pt = WinAPI.POINT(fst scrollStartPoint, snd scrollStartPoint)
             let hWnd = Host.windowFromPoint pt
@@ -1432,7 +1447,9 @@ let private initHScroll () =
         hScrollChars <- if hScrollPage then 1 else int (min chars HSCROLL_CHARS_MAX)
         Debug.WriteLine(sprintf "initHScroll: %A, %d chars, page: %b" hScrollTarget.Value hScrollChars hScrollPage)
 
-let initScroll () =
+// hasPoint: false if the start point is not known (the keyboard trigger's, if the cursor position
+// cannot be read)
+let initScroll (hasPoint: bool) =
     scrollStartPoint <- Ctx.getScrollStartPoint()
     initFuncs()
 
@@ -1446,7 +1463,7 @@ let initScroll () =
     else
         initStdMode()
 
-    initHScroll()
+    initHScroll hasPoint
 
 let setInitScroll () =
     Ctx.setInitScroll initScroll

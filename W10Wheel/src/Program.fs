@@ -30,7 +30,14 @@ let mutable private openRemapSettings = false
 let private checkDoubleLaunch () =
     let rec tryLock (left: int) =
         PreventMultiInstance.tryLock() || (left > 0 && (Thread.Sleep(100); tryLock (left - 1)))
-    if not (tryLock (if waitForLock then 300 else 0)) then
+    let locked =
+        try
+            tryLock (if waitForLock then 300 else 0)
+        with e ->
+            Dialog.errorMessage (convLangP "The lock file could not be opened" + "\n\n" + e.Message) (convLangP "Error")
+            Environment.Exit(1)
+            false
+    if not locked then
         messageDoubleLaunch()
         Environment.Exit(1)
     elif waitForLock then
@@ -212,11 +219,14 @@ let main argv =
     // with the window of RawInput (InputThread)
     InputThread.start (fun () -> RawInput.createWindow ())
 
-    Ctx.loadProperties false
+    Ctx.loadProperties ()
     Remap.load ()
     Ctx.setSystemTray ()
     match InputThread.invoke WinHook.setMouseHook with
     | Some(err) ->
+        // The keyboard hook (the load installed it) is removed before the error is shown: the trigger
+        // key would be suppressed until it is closed
+        InputThread.invoke WinHook.unhook
         Ctx.hideSystemTray ()
         Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed mouse hook install") err) (convLang "Error")
         Environment.Exit(1)
@@ -231,6 +241,7 @@ let main argv =
         W10Message.createWindow () |> Option.iter (fun err -> Debug.WriteLine("W10Message.createWindow: " + err))
 
         // Shown when the message loop runs (after the hooks and the tray icon)
+        Ctx.showStartupLoadError ()
         if openSettings then Ctx.showSettingsDialog ()
         if openRemapSettings then Ctx.showRemapDialog ()
 

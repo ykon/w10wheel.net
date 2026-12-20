@@ -7,6 +7,7 @@ let AdminMessage =
 let private JapaneseMessage =
     [
         "W10Wheel is already running. This instance will exit.", "二重起動を検出したため終了します。";
+        "The lock file could not be opened", "ロックファイルを開けませんでした";
         "W10Wheel is not running as administrator", "W10Wheel は管理者として実行されていません";
         AdminMessage, "そのため、一部のプログラム (管理者として実行されているもの) のウィンドウでは機能しません。管理者として実行することを推奨します。";
         "Restart as administrator", "管理者として再起動";
@@ -290,6 +291,8 @@ let private JapaneseMessage =
         "Refresh", "更新";
         "Select programs to exclude", "除外するプログラムの選択";
         "Programs", "プログラム";
+        "These files are not programs (.exe): they were not added", "次のファイルはプログラム (.exe) ではないため、追加しませんでした";
+        "... and {0} more", "... ほか {0} 件";
         "The exclusions file could not be read: changes are not saved", "除外リストのファイルを読み込めませんでした (変更は保存されません)";
         "The changes could not be saved to the exclusions file", "除外リストのファイルに保存できませんでした";
 

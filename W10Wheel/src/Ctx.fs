@@ -438,9 +438,10 @@ let isQuickFirst () =
 let isQuickTurn () =
     RealWheel.QuickTurn
 
-let mutable private initScroll: (unit -> unit) = (fun () -> ())
+// Windows.initScroll: whether the start point is known
+let mutable private initScroll: (bool -> unit) = (fun _ -> ())
 
-let setInitScroll (f: unit -> unit) =
+let setInitScroll (f: bool -> unit) =
     initScroll <- f
 
 type private Scroll() =
@@ -492,7 +493,7 @@ type private Scroll() =
             if RawInput.register() then
                 stime <- info.time
                 setStartPoint(info.pt.x, info.pt.y)
-                initScroll()
+                initScroll true
 
                 if cursorChange && not (isDragTrigger()) then
                     WinCursor.changeV()
@@ -507,8 +508,10 @@ type private Scroll() =
         if not closed && not paused && not mode then
             if RawInput.register() then
                 stime <- info.time
-                setStartPoint(Cursor.Position.X, Cursor.Position.Y)
-                initScroll()
+                // Scrolls without it too: the wheel goes where the cursor is, whatever its point
+                let pt = Host.getCursorPos ()
+                setStartPoint(match pt with Some p -> (p.x, p.y) | None -> (0, 0))
+                initScroll pt.IsSome
 
                 if cursorChange then
                     WinCursor.changeV()
@@ -1549,11 +1552,10 @@ let isAdminCheckWithProp () =
 
 // Do not ask again (at startup, before loadProperties): adminCheck false written in the file of the
 // selected properties at once, its other lines kept as storeProperties keeps them (which would
-// write the default values of the other settings, not loaded yet). A new file has all the settings,
-// as at a first store (no file to load: their default values, those running). Then in prop: the
-// first load does not read the file again if loadPropertiesFileOnly has read it, and it would be
-// stored as true at the next store (a setting changed). Not if it could not be written (e.g. a read-only file): it would be loaded
-// as stored (storedSettings), and never written; asked again at the next startup.
+// write the default values of the other settings, not loaded yet). A new file of Default has all the
+// settings, as at a first store (no file to load: their default values, those running). That of other
+// properties, deleted during the question, is not written again (see storeProperties). Read by the
+// load after. If it could not be written (e.g. a read-only file), it is asked again at the next startup.
 let storeNoAdminCheck () =
     try
         let path = getSelectedPropertiesPath()
@@ -1561,11 +1563,10 @@ let storeNoAdminCheck () =
             let file = Properties.Properties()
             file.SetBool(DataID.adminCheck, false)
             file.Update(path, [DataID.adminCheck])
-        else
+        elif getSelectedProperties() = Properties.DEFAULT_DEF then
             let file = currentSettings ()
             file.SetBool(DataID.adminCheck, false)
             file.Store(path)
-        prop.SetBool(DataID.adminCheck, false)
     with
         | e -> Debug.WriteLine("storeNoAdminCheck: " + e.Message)
 
@@ -1736,6 +1737,10 @@ let private storeList (f: ProgramListFile) (name: string) =
 let private listsUnstored () =
     programListFiles |> List.exists (fun f -> f.Unstored)
 
+let private loadLists (name: string) (writtenLists: string[] list option) =
+    programListFiles |> List.iteri (fun i f ->
+        loadList f name (writtenLists |> Option.map (fun ls -> List.item i ls)))
+
 // The settings of prop applied, and loaded: stored from now on (those changed since, see
 // storeProperties), the errors cleared. The lists of programs of the properties read too
 // (writtenLists: those just written, in the order of programListFiles).
@@ -1746,43 +1751,48 @@ let private applyLoaded (writtenLists: string[] list option) =
     Debug.WriteLine("Start load")
     applyProperties ()
     storedSettings <- currentSettings ()
-    let name = getSelectedProperties()
-    programListFiles |> List.iteri (fun i f ->
-        loadList f name (writtenLists |> Option.map (fun ls -> List.item i ls)))
+    loadLists (getSelectedProperties()) writtenLists
 
-// At startup (and before, Program.checkDoubleLaunch): the file of the selected properties read in
-// prop (update false: not again if loadPropertiesFileOnly has read it) and applied. Not loaded if
-// it could not be read (e.g. locked): the settings (the default values) are not stored until a
-// load succeeds, or they would overwrite the file; their changes are not stored (see
-// switchProperties). Reload and a switch load only what they could read (tryLoadProperties).
-let loadProperties (update:bool): unit =
-    saveDefaults ()
-    try
-        propertiesFile.loaded <- false
-        try
-            prop.Load(getSelectedPropertiesPath(), update)
-        with
-            // All the settings have their default values (see setOrDefault)
-            | :? FileNotFoundException -> Debug.WriteLine("Properties file not found")
-        applyLoaded None
-    with
-        | e ->
-            if not propertiesFile.loaded then
-                propertiesFile.loadError <- Some e
-                // The settings running: those changed from now on are not stored
-                storedSettings <- currentSettings ()
-            Debug.WriteLine("load: " + (e.ToString()))
-
-// The properties of path read: Error if they cannot be (e.g. locked by another program), or are
-// not found and missingIsDefault is false (else empty: the default values, for Default)
-let private readProperties (path: string) (missingIsDefault: bool): Result<Properties.Properties, exn> =
+// The properties of name read: Error if they cannot be (e.g. locked by another program). Default may
+// have no file yet: empty (all the settings have their default values, see setOrDefault). The others
+// must exist (e.g. deleted outside W10Wheel, still in the list of the settings dialog, also while
+// they are read): they would be loaded with the default values, and written again with them.
+let private readProperties (name: string): Result<Properties.Properties, exn> =
     let p = Properties.Properties()
+    let path = Properties.getPath name
     try
         p.Load(path, true)
         Ok p
     with
-        | :? FileNotFoundException when missingIsDefault -> Ok p
+        | :? FileNotFoundException when name = Properties.DEFAULT_DEF -> Ok p
+        | :? FileNotFoundException ->
+            Error(FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path))
         | e -> Error e
+
+// At startup: the file of the selected properties read in prop (again after loadPropertiesFileOnly:
+// it may have been edited while the question of the administrator was shown) and applied. Not loaded
+// if it could not be read (e.g. locked, or deleted then, see readProperties): the settings (the default values) are not stored until a
+// load succeeds, or they would overwrite the file; their changes are not stored (see
+// switchProperties). The lists of programs are loaded all the same, and stored: they have files of
+// their own (the programs excluded stay so). Reload and a switch load only what they could read
+// (tryLoadProperties).
+let loadProperties (): unit =
+    saveDefaults ()
+    propertiesFile.loaded <- false
+    prop.Clear()
+    match readProperties (getSelectedProperties()) with
+    | Ok p ->
+        prop.CopyFrom(p)
+        try
+            applyLoaded None
+        with
+            | e -> Debug.WriteLine("load: " + (e.ToString()))
+    | Error e ->
+        propertiesFile.loadError <- Some e
+        // The settings running: those changed from now on are not stored
+        storedSettings <- currentSettings ()
+        loadLists (getSelectedProperties()) None
+        Debug.WriteLine("load: " + (e.ToString()))
 
 // The properties of name selected and loaded from what has been read of them (p): in prop (the
 // keys of the previous file not kept, they would be stored in this file), applied
@@ -1805,14 +1815,8 @@ let private loadRead (name: string) (p: Properties.Properties) =
 // The properties of name selected and loaded if they can be read. Else nothing changes (the
 // selected properties, their settings, their changes not stored) and why is returned.
 let private tryLoadProperties (name: string): exn option =
-    let path = Properties.getPath name
-    // Other properties than Default must exist (e.g. deleted outside W10Wheel, still in the list of
-    // the settings dialog, also while they are read): they would be loaded with the default values,
-    // and written again with them
-    match readProperties path (name = Properties.DEFAULT_DEF) with
+    match readProperties name with
     | Ok p -> loadRead name p; None
-    | Error (:? FileNotFoundException) ->
-        Some(FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path))
     | Error e -> Some e
 
 // The settings changed since they were loaded or stored (current: as running). The thresholds and
@@ -1836,19 +1840,19 @@ let private changedSettings (current: Properties.Properties) =
 // changed, they are not stored, which is told (switching and restarting as administrator ask). Not
 // stored if the properties could not be loaded (the settings would be those of other properties, or
 // defaults). The lists of programs are stored too, in their files (storeList), whether the
-// settings could be written or not; not for other properties whose file is not found (their lists
-// would remain without them).
+// settings could be loaded and written or not; not for other properties whose file is not found
+// (their lists would remain without them).
 let storeProperties () =
     try
+        let name = getSelectedProperties()
+        let path = Properties.getPath name
+        let exists = File.Exists(path)
+        if exists || name = Properties.DEFAULT_DEF then
+            for f in programListFiles do storeList f name
         if not propertiesFile.loaded then
             Debug.WriteLine("Not loaded properties")
         else
-            let name = getSelectedProperties()
-            let path = Properties.getPath name
             let current = currentSettings ()
-            let exists = File.Exists(path)
-            if exists || name = Properties.DEFAULT_DEF then
-                for f in programListFiles do storeList f name
             if not exists && name <> Properties.DEFAULT_DEF then
                 let notFound () = FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path)
                 // The lists changed are not stored either (not for these properties): told as their
@@ -1874,17 +1878,16 @@ let storeProperties () =
             propertiesFile.storeError <- Some e
             Debug.WriteLine("store: " + (e.ToString()))
 
-// Reload, --sendReloadProp: the file of the selected properties read again (true if it has been).
-// If it cannot be (e.g. locked), nothing changes: the settings stay as they are (still stored, if
-// they were loaded), with a number being typed and a change waiting to be stored, and why is shown
-// in the settings dialog.
-let private tryReloadProperties () =
-    match tryLoadProperties (getSelectedProperties()) with
-    | Some e ->
-        propertiesFile.loadError <- Some e
+// Reload, --sendReloadProp: the file of the selected properties read again. If it cannot be (e.g.
+// locked), nothing changes: the settings stay as they are (still stored, if they were loaded), with
+// a number being typed and a change waiting to be stored, and why is returned. The settings dialog
+// tells it at its bottom; only Reload shows it (--sendReloadProp: nothing has changed).
+let private tryReloadProperties (): exn option =
+    let error = tryLoadProperties (getSelectedProperties())
+    if error.IsSome then
+        propertiesFile.loadError <- error
         refreshSettingsLater ()
-        false
-    | None -> true
+    error
 
 let reloadProperties () =
     tryReloadProperties () |> ignore
@@ -1919,12 +1922,14 @@ let private whyInvalidPropertiesName (name: string) =
     | None when Properties.exists name -> Some "Properties of this name already exist"
     | None -> None
 
-// An error of an action of the settings dialog, modal to and centered on it (owner)
-let private showError (owner: IWin32Window) (heading: string) (e: exn) =
-    let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Error,
-                              Heading = heading, Text = e.Message)
+// A message of an action of the settings dialog, modal to and centered on it (owner)
+let private showMessage (icon: TaskDialogIcon) (owner: IWin32Window) (heading: string) (text: string) =
+    let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = icon, Heading = heading, Text = text)
     page.Buttons.Add(TaskDialogButton.OK)
     TaskDialog.ShowDialog(owner, page, TaskDialogStartupLocation.CenterOwner) |> ignore
+
+let private showError (owner: IWin32Window) (heading: string) (e: exn) =
+    showMessage TaskDialogIcon.Error owner heading e.Message
 
 // The new properties are a copy of the selected ones (see below), and selected
 let private addProperties (owner: IWin32Window) =
@@ -2001,6 +2006,18 @@ let private confirm = confirmWith TaskDialogIcon.Warning
 // The name of properties as shown: only Default is translated
 let private shownPropertiesName name =
     if name = DEFAULT_DEF then convLang name else name
+
+// At startup, once the hooks are installed (Program.main): the error of the properties that could not
+// be read (loadProperties), shown from the message loop. W10Wheel runs with the default settings
+// then, and does not store them: nothing else would tell it until the settings dialog is opened. Not
+// if Exit has been asked meanwhile (e.g. by the Restart Manager): the exit would wait for its answer.
+let showStartupLoadError () =
+    propertiesFile.loadError |> Option.iter (fun e ->
+        InputThread.postUI (fun () ->
+            if not (isExitRequested ()) then
+                Dialog.errorMessage (sprintf "%s: %s\n\n%s" (convLang "The properties file could not be read")
+                                             (shownPropertiesName (getSelectedProperties())) e.Message)
+                                    (convLang "Error")))
 
 // The files of the lists of programs, whose errors are told: those whose changes are left first
 // (not one only not read, unchanged), each in its order
@@ -2271,7 +2288,7 @@ let private deleteProperties (owner: IWin32Window) =
                    (sprintf "%s: %s" (convLang "Properties") name) (convLang "Delete") then
             // Default read first: if it cannot be (e.g. locked), these properties are not deleted
             // (their settings would run as Default, and be written again as these properties)
-            match readProperties (Properties.getPath DEFAULT_DEF) true with
+            match readProperties DEFAULT_DEF with
             | Error e -> showError owner (convLang "The properties file could not be read") e
             | Ok p ->
                 Properties.delete name
@@ -2322,13 +2339,28 @@ let private resetSettings (owner: IWin32Window) =
     if confirm owner (convLang "Reset all the settings to their defaults?") text (convLang "Reset to defaults") then
         resetToDefaults ()
 
+// The files chosen that are programs (.exe), and the others
+let private splitPrograms (files: string[]): string[] * string[] =
+    files |> Array.partition (fun f -> Path.GetExtension(f).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+
 // The programs to add to a list chosen in a file dialog titled title, modal to owner (the settings
-// dialog): their paths, none if canceled. A shortcut is taken for its target (DereferenceLinks).
+// dialog): their paths, none if canceled. A shortcut is taken for its target (DereferenceLinks). A
+// file chosen that is not a program all the same (its name typed, or a shortcut to a document: the
+// dialog shows the shortcuts whatever the filter) is told and not added: it would never match.
 let private askPrograms (title: string) (owner: IWin32Window) (): string[] =
     use d = new OpenFileDialog(Title = convLang title,
                                Filter = sprintf "%s (*.exe)|*.exe" (convLang "Programs"),
                                Multiselect = true, DereferenceLinks = true, CheckFileExists = true)
-    if d.ShowDialog(owner) = DialogResult.OK then d.FileNames else [||]
+    let programs, others = splitPrograms (if d.ShowDialog(owner) = DialogResult.OK then d.FileNames else [||])
+    if others.Length > 0 then
+        // The first ones only: the dialog would be taller than the screen
+        let shown = 10
+        let more = others.Length - shown
+        let lines = Array.append (Array.truncate shown others)
+                                 (if more > 0 then [| String.Format(convLang "... and {0} more", more) |] else [||])
+        showMessage TaskDialogIcon.Warning owner (convLang "These files are not programs (.exe): they were not added")
+                    (String.Join("\n", lines))
+    programs
 
 // The programs to add to a list chosen among the open windows (Apps.openWindows), in a dialog
 // titled title, modal to owner (the settings dialog): their entries, an app (UWP, or a packaged
@@ -2482,7 +2514,11 @@ let private createSettingsDialog () =
     // The change waiting to be stored is dropped, and waits again if nothing could be loaded: not
     // stored at once (the file may still be locked), and nothing stored if no change was waiting
     // (e.g. the file deleted outside W10Wheel is not written again)
-    dialog.AddPropertiesButton("Reload", (fun () -> if not (tryReloadProperties ()) then dialog.RestorePending ()),
+    dialog.AddPropertiesButton("Reload",
+                               (fun () ->
+                                   tryReloadProperties () |> Option.iter (fun e ->
+                                       dialog.RestorePending ()
+                                       showError dialog.Owner (convLang "The properties file could not be read") e)),
                                dropPending = true)
     dialog.AddBottomButton("Reset to defaults", (fun () -> resetSettings dialog.Owner))
     // Instead of the hint that the changes are stored (storeStatus)
@@ -2803,7 +2839,16 @@ let private createContextMenuStrip (): ContextMenuStrip =
 
     menu
 
+// TaskbarCreated, sent by Explorer when it starts (again): NotifyIcon adds its icon again then. As
+// administrator, it is blocked (UIPI: Explorer does not run as administrator) unless allowed, and the
+// icon would be lost. For all the windows of the process: that of NotifyIcon is its own.
+let private allowTaskbarCreated () =
+    let msg = WinAPI.RegisterWindowMessage("TaskbarCreated")
+    if msg = 0u || not (WinAPI.ChangeWindowMessageFilter(msg, 1u)) then
+        Debug.WriteLine("allowTaskbarCreated: " + Runtime.InteropServices.Marshal.GetLastPInvokeErrorMessage())
+
 let setSystemTray (): unit =
+    allowTaskbarCreated ()
     let ni = notifyIcon
     ni.Icon <- getTrayIcon false
     ni.Text <- getTrayText false
@@ -2974,12 +3019,13 @@ module internal ForTests =
     // Toggles Pause without touching tray menu items or reinstalling Windows hooks
     let setPaused (b: bool) = Pause.SetModeCore b
     // The properties files (in Properties.USER_DIR)
-    let reloadProperties () = tryReloadProperties ()
+    let reloadProperties () = (tryReloadProperties ()).IsNone
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()
     // The remap dialog of the menu (made on first use, as when it is opened)
     let remapDialog () = remapDialog.Value
     let storeStatus () = storeStatus ()
+    let splitPrograms (files: string[]) = splitPrograms files
     let unstoredReason (settingsUnstored: bool) = unstoredReason settingsUnstored
     // The default values kept as at startup, before any setting is changed (the first load would keep
     // the settings as they are then)

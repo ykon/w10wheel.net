@@ -129,7 +129,7 @@ let private loadEmpty () =
         IO.File.SetAttributes(f, IO.FileAttributes.Normal)
         IO.File.Delete(f)
     Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties true
+    Ctx.loadProperties ()
 
 // Their file written with these lines, then reloaded (the settings before are not reset)
 let private reloadLines (lines: string list) =

@@ -58,6 +58,22 @@ let ``the horizontal scroll in a program of the list is posted to the ScrollBar 
     Assert.Equal<(nativeint * nativeint * nativeint) list>(expected, takePosted ())
 
 [<Fact>]
+let ``the keyboard trigger takes the window under the cursor, none if its position cannot be read`` () =
+    for fails in [ false; true ] do
+        reset DataID.None DataID.VK_LMENU
+        addHScrollPoint 0 0 LIST_VIEW
+        Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+        setCursor 0 0
+        cursorFails <- fails
+        keyDown VK_LMENU 100 |> ignore
+        Assert.True(isScrolling ())
+        Windows.ForTests.sendWheelRaw 100 0
+        keyUp VK_LMENU 1000 |> ignore
+        Assert.False(isScrolling ())
+        Assert.Equal(fails, not (List.isEmpty (hWheels (if fails then takeSent 1 500 else takeSent Int32.MaxValue 100))))
+        Assert.Equal(not fails, not (List.isEmpty (takePosted ())))
+
+[<Fact>]
 let ``a window with its own horizontal scroll bar gets the messages itself`` () =
     reset DataID.Middle DataID.None
     addHScrollPoint 100 100 TREE_VIEW
