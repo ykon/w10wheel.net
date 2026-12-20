@@ -11,6 +11,8 @@
 // PlaySound (winmm) on a thread of its own: the hook thread only counts the notches (play), it never
 // waits for the sound. PlaySound plays one sound at a time, a new one stops the one playing: the
 // notches of a move are one sound, a click each, CLICK_INTERVAL_MS apart (no more than MAX_CLICKS).
+// Sounds started faster than it can play them are queued by Windows instead, and go on after the
+// scroll (for seconds): the player starts them SOUND_INTERVAL_MS apart at least.
 // So a fast scroll plays fewer clicks than its notches (those over MAX_CLICKS, and those of a sound
 // stopped by the next): not heard as wrong, the clicks need not match the notches exactly.
 
@@ -41,6 +43,8 @@ let getKindOfName (name: string) =
 let SAMPLE_RATE = 48000
 let MAX_CLICKS = 4
 let CLICK_INTERVAL_MS = 15.0
+// Measured: sounds started every 20 ms are not queued, every 8 ms they are
+let SOUND_INTERVAL_MS = 30
 
 let private samples (ms: float) = int (float SAMPLE_RATE * ms / 1000.0)
 
@@ -219,6 +223,8 @@ let private playerLoop () =
                         next.Value
                 let flags = WinAPI.SND_MEMORY ||| WinAPI.SND_ASYNC ||| WinAPI.SND_NODEFAULT
                 WinAPI.PlaySound(sounds.images.[min n MAX_CLICKS - 1], IntPtr.Zero, flags) |> ignore
+                // The notches meanwhile are played as one sound, next
+                Thread.Sleep(SOUND_INTERVAL_MS)
         with
             // Not to end the thread (which would end W10Wheel): the next notches are played
             | e -> Debug.WriteLine("NotchSound: " + e.ToString())
