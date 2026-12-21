@@ -410,7 +410,6 @@ let private warmUp (log: string -> unit) =
     log (sprintf "wheels of 100 got: hook %d, window %d" (count Hook) (count Window))
     inRow >= 20
 
-// The scenarios run for each W10Wheel (its name, as net, java or rust, and its exe), one at a time
 // done.txt, whole: written as done.tmp, then renamed (the runner stops the sandbox once it is there)
 let private writeDone (outDir: string) (text: string) =
     Directory.CreateDirectory(outDir) |> ignore
@@ -420,6 +419,7 @@ let private writeDone (outDir: string) (text: string) =
     if File.Exists(path) then File.Delete(path)
     File.Move(tmp, path)
 
+// The scenarios run for each W10Wheel (its name, as net, java or rust, and its exe), one at a time
 let private run (targets: (string * string) list) (outDir: string) (cursor: Drawing.Point) =
     // Over the window: the wheels go to the window under the cursor
     SetCursorPos(cursor.X, cursor.Y) |> ignore
