@@ -31,12 +31,12 @@ Turn on the Windows option that scrolls inactive windows:
 
 ## Download
 
-Download one of these from [Releases](https://github.com/ykon/w10wheel.net/releases/latest). What changed in each version is also written there.
+Download one of these from the [latest release](https://github.com/ykon/w10wheel.net/releases/latest). What changed in each version is in the [list of releases](https://github.com/ykon/w10wheel.net/releases).
 
 | File | |
 |---|---|
-| `W10Wheel.NET-<version>-setup.exe` | The installer |
-| `W10Wheel.NET-<version>.zip` | The zip |
+| `W10Wheel.NET-<version>-setup.exe` | The installer (recommended) |
+| `W10Wheel.NET-<version>.zip` | The zip: runs from any folder without installing |
 | `W10Wheel.NET-<version>-no-runtime.zip` | The zip without the .NET runtime |
 
 ### Installer
@@ -51,7 +51,7 @@ Run `setup.exe`. W10Wheel.NET is installed in Program Files and added to the Sta
 
 Extract it to any folder and run `W10Wheel.exe`.
 
-- **Update**: exit W10Wheel, then replace the files with the new ones.
+- **Update**: exit W10Wheel, then replace the files with the new ones. If you extract the new version to another folder instead, turn on **Auto start** again there if you use it.
 - **Uninstall**: turn off **Auto start** if you use it, exit W10Wheel, then delete the folder.
 
 ### Zip without the runtime
@@ -60,7 +60,7 @@ It requires the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/
 
 ### SmartScreen
 
-`W10Wheel.exe` and `setup.exe` are not code-signed, so Windows may show "Windows protected your PC" the first time you run them. If you downloaded the file from the Releases page above, click "More info" and then "Run anyway".
+`W10Wheel.exe` and `setup.exe` are not code-signed, so Windows may show "Windows protected your PC" the first time you run them. If you downloaded the file from the release page above, click "More info" and then "Run anyway".
 
 Microsoft Edge may block the download of `setup.exe` as "not commonly downloaded". In the list of downloads, choose "Keep" in the "..." menu of the file, then click the arrow to the right of "Delete" and choose "Keep anyway". The zip is not blocked this way.
 
@@ -110,7 +110,7 @@ Choose **Settings...** in the tray menu. A change is applied and saved at once.
 - To find a setting, type its name, a word of its explanation or its name in the settings file in the box at the top left (Ctrl+F goes to the box, Esc ends the search).
 - A setting that has no use with your current choices is hidden. For example, Dragged Lock appears when a Drag trigger is chosen.
 - **Reset to defaults** resets the settings of the selected settings file, and its lists of Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start and button remapping are kept.
-- The dialog is dark or light as Windows was when W10Wheel started. Restart W10Wheel after changing the mode.
+- On Windows 11, the dialog is dark or light as Windows was when W10Wheel started. Restart W10Wheel after changing the mode. On Windows 10, it is always light.
 
 All the settings are in the [list of settings](#list-of-settings).
 
@@ -130,7 +130,7 @@ A trigger is the button or the key that starts scrolling. Choose it in the Trigg
 | Middle, X1, X2 | Press the button | |
 | LeftDrag, RightDrag, MiddleDrag, X1Drag, X2Drag | Hold the button and move | Released without moving, the button sends its click |
 
-The two-button triggers delay a click because they wait for the other button.
+X1 and X2 are the side buttons (Back and Forward). The two-button triggers delay a click because they wait for the other button.
 
 **Drag triggers** scroll only while the button is held.
 
@@ -173,7 +173,7 @@ The faster you move, the more it scrolls. Choose a table in the Accel Table page
 
 These tables are those of Kensington MouseWorks.
 
-To use a table of your own, click **Edit...** and enter the thresholds and their multipliers. **Copy from** starts from another table. **OK** saves the table and chooses it. The thresholds must be whole numbers of 0 or more in ascending order, without duplicates, and the multipliers numbers of 0 or more.
+To use a table of your own, click **Edit...** and enter the thresholds and their multipliers. **Copy from** starts from another table. **OK** saves the table and chooses it. The thresholds must be whole numbers of 0 or more in ascending order, without duplicates, and the multipliers must be numbers of 0 or more.
 
 ### Real Wheel Mode
 
@@ -192,7 +192,7 @@ Scrolls in one direction at a time, vertical or horizontal. It is used when Hori
 
 Replaces a mouse button with another one, for example to swap Right and Middle, or to use X1 as Right. It works only while W10Wheel runs as administrator.
 
-Choose **Remap Settings...** in the tray menu, check **Enable button remapping**, choose what each button becomes, and click **Apply**. Unlike the other settings, nothing changes until you click it.
+Choose **Remap Settings...** in the tray menu, check **Enable button remapping**, choose what each button becomes, and click **Apply**. Unlike the other settings, nothing changes until you click **Apply**.
 
 - A button can become Left, Right, Middle, X1 (Back), X2 (Forward) or Disable (does nothing). A blank item keeps the button as it is.
 - Left and Right must each be assigned to some button. A button used as the Middle, X1 or X2 trigger does not count, as it scrolls. If you later change the trigger so that Left or Right is lost, remapping is paused until you change it back.
@@ -259,7 +259,9 @@ With the MiddleDrag trigger, a click of the middle button without moving may sta
 
 ### It does not scroll in some windows
 
-The program may be running as administrator. See [Running as administrator](#running-as-administrator).
+The program may be running as administrator. See [Running as administrator](#running-as-administrator). Also check that it is not in the list of [excluded programs](#excluded-programs).
+
+If the triggers do not work in any window, another program may be taking the input first. Turn **Pause** on and off, and see [Using with other software](#using-with-other-software).
 
 ### Scroll mode does not end
 
@@ -287,15 +289,15 @@ Run `W10Wheel.exe` with one of these to control the W10Wheel already running:
 | `--sendInitState` | Resets the state, as Esc + click does |
 | `--sendExit` | Exits W10Wheel |
 
-The exit code is 1 if no running W10Wheel received the command.
+The exit code is 1 if no running W10Wheel received the command. Administrator rights are not needed, even if W10Wheel is running as administrator.
 
-`--sendExit` waits up to 5 seconds until W10Wheel has exited, so you can usually start it again right after. If it takes longer, the exit code is still 0, but W10Wheel started then may only tell that it is already running.
+`--sendExit` waits up to 5 seconds until W10Wheel has exited, so you can usually start it again right after. If it takes longer, the exit code is still 0, but starting W10Wheel right away may show an error that it is already running.
 
 Run `W10Wheel.exe <name>` to start with the settings of that name (see below). Without a name, it always starts with Default.
 
 ## Settings files
 
-The settings files are in your user folder (`%USERPROFILE%`). They are not removed when you uninstall W10Wheel: delete the `.W10Wheel.*` files there if you do not need them any more.
+The settings files are in your user folder (`%USERPROFILE%`): click **Open Dir** in the settings dialog to open it. They are not removed when you uninstall W10Wheel: delete the `.W10Wheel.*` files there if you do not need them any more.
 
 You can keep several sets of settings and switch between them with **Properties** in the settings dialog. **Add** makes a new set from the current one.
 
@@ -312,9 +314,9 @@ A name cannot start with `--`, have spaces at either end or characters not allow
 
 The files are text files in UTF-8. After editing one while W10Wheel is running, click **Reload** in the settings dialog or run `W10Wheel.exe --sendReloadProp`. Only `.W10Wheel.remap` is not read again until W10Wheel is restarted.
 
-- **`.properties`**: `name=value` on each line, with the names in the [list of settings](#list-of-settings). In an existing file, W10Wheel writes only the settings you change in it, so your other lines and comments (after `#`) are kept.
+- **`.properties`**: `name=value` on each line, with the names in the [list of settings](#list-of-settings). In an existing file, W10Wheel writes only the settings you change in the dialogs, so your other lines and comments (after `#`) are kept.
 - **`.exclusions`** and **`.hscroll`**: one program on each line, the full path of an `.exe` or `aumid:` followed by the ID of an app (AUMID). Comments cannot be used. Without a `.hscroll` file, only Explorer is in the list. An empty one means no program.
-- **`.remap`**: `enabled` (`true` / `false`), and `left`, `right`, `middle`, `x1` and `x2` with what the button becomes: `NoChange`, `Left`, `Right`, `Middle`, `X1`, `X2` or `Disabled`. If a value is not valid, remapping is off.
+- **`.remap`**: `name=value` on each line too, with `enabled` (`true` / `false`), and `left`, `right`, `middle`, `x1` and `x2` with what the button becomes: `NoChange`, `Left`, `Right`, `Middle`, `X1`, `X2` or `Disabled`. If a value is not valid, remapping is off. **Apply** in the remap dialog writes the whole file again, so comments are not kept.
 
 ## List of settings
 
@@ -345,7 +347,7 @@ The settings by page of the settings dialog, with their names in the `.propertie
 
 The values of `firstTrigger` are the names of the triggers followed by `Trigger`: `LRTrigger`, `LeftTrigger`, `RightTrigger`, `MiddleTrigger`, `X1Trigger`, `X2Trigger`, `LeftDragTrigger`, `RightDragTrigger`, `MiddleDragTrigger`, `X1DragTrigger`, `X2DragTrigger`, `LX1Trigger`, `LX2Trigger`, `RX1Trigger`, `RX2Trigger`, and `NoneTrigger` (no mouse trigger).
 
-The values of `targetVKCode`: `VK_TAB`, `VK_PAUSE`, `VK_CAPITAL` (Caps Lock), `VK_CONVERT` (Henkan), `VK_NONCONVERT` (Muhenkan), `VK_PRIOR` (Page Up), `VK_NEXT` (Page Down), `VK_END`, `VK_HOME`, `VK_SNAPSHOT` (Print Screen), `VK_INSERT`, `VK_DELETE`, `VK_LWIN`, `VK_RWIN`, `VK_APPS` (Application), `VK_NUMLOCK`, `VK_SCROLL` (Scroll Lock), `VK_LSHIFT`, `VK_RSHIFT`, `VK_LCONTROL`, `VK_RCONTROL`, `VK_LMENU` (Left Alt), `VK_RMENU` (Right Alt).
+The values of `targetVKCode`: `VK_TAB`, `VK_PAUSE`, `VK_CAPITAL` (Caps Lock), `VK_CONVERT` (Henkan), `VK_NONCONVERT` (Muhenkan), `VK_PRIOR` (Page Up), `VK_NEXT` (Page Down), `VK_END`, `VK_HOME`, `VK_SNAPSHOT` (Print Screen), `VK_INSERT`, `VK_DELETE`, `VK_LWIN`, `VK_RWIN`, `VK_APPS` (Application), `VK_NUMLOCK` (Num Lock), `VK_SCROLL` (Scroll Lock), `VK_LSHIFT`, `VK_RSHIFT`, `VK_LCONTROL`, `VK_RCONTROL`, `VK_LMENU` (Left Alt), `VK_RMENU` (Right Alt).
 
 ### Scroll
 

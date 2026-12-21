@@ -80,5 +80,6 @@ Without Inno Setup 6, only the zips are made.
 
 1. Update the version in `W10Wheel/src/AppDef.fs` and `W10Wheel/src/AssemblyInfo.fs`.
 2. Write the release notes in `dist/release-notes/vX.Y.Z.md`, and update `README.md` and `README.ja.md` if needed.
-3. Commit, then push a tag that matches the version (`X.Y.Z` is `PROGRAM_VERSION`): `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
-4. GitHub Actions runs the tests, builds the two zips and the installer, and creates a draft release with them and the release notes. Review the draft on GitHub and publish it.
+3. Commit to `master` and push it: `git push origin master`.
+4. Push a tag that matches the version (`X.Y.Z` is `PROGRAM_VERSION`): `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
+5. GitHub Actions runs the tests, builds the two zips and the installer, and creates a draft release with them and the release notes. Review the draft on GitHub and publish it.
