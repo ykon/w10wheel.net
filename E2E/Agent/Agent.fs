@@ -1,0 +1,385 @@
+﻿module Agent
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// The test agent of the E2E tests (E2E/Run-E2E.ps1). Run in Windows Sandbox only: it moves the
+// cursor and clicks. For each scenario it starts W10Wheel (an E2E build, which takes the inputs sent
+// with MARKER as physical) with the settings of the scenario, sends its inputs, and checks what its
+// own window gets. Its hook, installed before W10Wheel starts, is called after W10Wheel's (the newest
+// hook is called first): it sees what W10Wheel passes on.
+
+open System
+open System.Collections.Concurrent
+open System.Diagnostics
+open System.IO
+open System.Runtime.InteropServices
+open System.Threading
+open System.Windows.Forms
+
+// As Windows.isE2EInput of W10Wheel
+let MARKER = 0x80E2E000un
+
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type MSLLHOOKSTRUCT =
+    val x: int
+    val y: int
+    val mouseData: uint32
+    val flags: uint32
+    val time: uint32
+    val dwExtraInfo: unativeint
+
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type MOUSEINPUT =
+    val dx: int
+    val dy: int
+    val mouseData: uint32
+    val dwFlags: uint32
+    val time: uint32
+    val dwExtraInfo: unativeint
+    new(dx, dy, data, flags) = { dx = dx; dy = dy; mouseData = data; dwFlags = flags; time = 0u; dwExtraInfo = MARKER }
+
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type INPUT =
+    val inputType: uint32
+    val mi: MOUSEINPUT
+    new(mi) = { inputType = 0u; mi = mi }
+
+type HookProc = delegate of int * nativeint * nativeint -> nativeint
+
+[<DllImport("user32.dll", SetLastError = true)>]
+extern nativeint SetWindowsHookEx(int idHook, HookProc lpfn, nativeint hMod, uint32 dwThreadId)
+[<DllImport("user32.dll")>]
+extern nativeint CallNextHookEx(nativeint hhk, int nCode, nativeint wParam, nativeint lParam)
+[<DllImport("user32.dll", SetLastError = true)>]
+extern uint32 SendInput(uint32 nInputs, INPUT[] pInputs, int cbSize)
+[<DllImport("user32.dll")>]
+extern bool SetCursorPos(int x, int y)
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern nativeint FindWindowEx(nativeint parent, nativeint after, string cls, string name)
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern uint32 RegisterWindowMessage(string name)
+[<DllImport("user32.dll")>]
+extern nativeint SendMessageTimeout(nativeint hWnd, uint32 msg, nativeint wParam, nativeint lParam, uint32 flags, uint32 timeout, nativeint& result)
+[<DllImport("kernel32.dll", CharSet = CharSet.Unicode)>]
+extern nativeint GetModuleHandle(string name)
+
+// What the hook (passed on by W10Wheel, or sent by it) or the window got
+type Source =
+    | Hook
+    | Window
+
+type Record = { Source: Source; Msg: int; Data: int64; Marked: bool; Injected: bool }
+
+let private records = ConcurrentQueue<Record>()
+
+// The records since the last call added to acc
+let private drainTo (acc: ResizeArray<Record>) =
+    let mutable r = Unchecked.defaultof<Record>
+    while records.TryDequeue(&r) do
+        acc.Add(r)
+
+let private hookProc = HookProc(fun nCode wParam lParam ->
+    if nCode >= 0 then
+        let info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam)
+        let marked = info.dwExtraInfo = MARKER
+        // Not the moves of the system (the cursor set)
+        if int wParam <> 0x200 || marked then
+            records.Enqueue({ Source = Hook; Msg = int wParam; Data = int64 info.mouseData; Marked = marked
+                              Injected = (info.flags &&& 3u) <> 0u })
+    CallNextHookEx(0n, nCode, wParam, lParam))
+
+// The buttons, the wheels and the context menu (asked by a right button up that passed)
+let private isWindowRecorded (msg: int) =
+    (msg >= 0x201 && msg <= 0x20E) || msg = 0x7B
+
+type TargetForm() as self =
+    inherit Form()
+    do
+        self.Text <- "W10Wheel E2E"
+        self.TopMost <- true
+        self.StartPosition <- FormStartPosition.Manual
+        self.Location <- Drawing.Point(100, 100)
+        self.Size <- Drawing.Size(600, 450)
+    override _.WndProc(m: Message byref) =
+        if isWindowRecorded m.Msg then
+            records.Enqueue({ Source = Window; Msg = m.Msg; Data = int64 m.WParam; Marked = false; Injected = false })
+        base.WndProc(&m)
+
+// What the window got, as events
+type Event =
+    | Down of string
+    | Up of string
+    | Wheel of int
+    | HWheel of int
+    | ContextMenu
+
+let private highWord (data: int64) = int (int16 (data >>> 16))
+let private xName (data: int64) = if highWord data = 1 then "X1" else "X2"
+
+// The double clicks (the window class has CS_DBLCLKS) are downs
+let private eventOf (r: Record): Event option =
+    let d = r.Data
+    match r.Msg with
+    | 0x201 | 0x203 -> Some(Down "L")
+    | 0x202 -> Some(Up "L")
+    | 0x204 | 0x206 -> Some(Down "R")
+    | 0x205 -> Some(Up "R")
+    | 0x207 | 0x209 -> Some(Down "M")
+    | 0x208 -> Some(Up "M")
+    | 0x20B | 0x20D -> Some(Down(xName d))
+    | 0x20C -> Some(Up(xName d))
+    | 0x20A -> Some(Wheel(highWord d))
+    | 0x20E -> Some(HWheel(highWord d))
+    | 0x7B -> Some ContextMenu
+    | _ -> None
+
+let private showEvent = function
+    | Down b -> b + " down"
+    | Up b -> b + " up"
+    | Wheel d -> sprintf "wheel %d" d
+    | HWheel d -> sprintf "hwheel %d" d
+    | ContextMenu -> "context menu"
+
+let private showEvents (evs: Event list) =
+    if evs.IsEmpty then "nothing" else evs |> List.map showEvent |> String.concat ", "
+
+let private showRecord (r: Record) =
+    let src = match r.Source with Hook -> "hook  " | Window -> "window"
+    let ev = (match eventOf r with Some e -> showEvent e | None -> sprintf "msg 0x%X" r.Msg)
+    sprintf "%s %-14s data=0x%X%s%s" src ev r.Data (if r.Marked then " marked" else "") (if r.Injected then " injected" else "")
+
+// The inputs of a scenario
+type Button =
+    | L
+    | R
+    | M
+
+type Step =
+    | Press of Button
+    | Release of Button
+    | Move of int * int
+    // A longer pause after the step before
+    | Pause of int
+
+let private send (flags: uint32) (dx: int) (dy: int) (data: uint32) =
+    let inputs = [| INPUT(MOUSEINPUT(dx, dy, data, flags)) |]
+    if SendInput(1u, inputs, Marshal.SizeOf<INPUT>()) <> 1u then
+        failwithf "SendInput failed: %d" (Marshal.GetLastWin32Error())
+
+let private downFlag = function L -> 0x2u | R -> 0x8u | M -> 0x20u
+let private upFlag = function L -> 0x4u | R -> 0x10u | M -> 0x40u
+
+// Each step 30 ms after the one before: a hand is not faster
+let private STEP_MS = 30
+
+let private runStep = function
+    | Press b -> send (downFlag b) 0 0 0u
+    | Release b -> send (upFlag b) 0 0 0u
+    | Move(dx, dy) -> send 0x1u dx dy 0u
+    | Pause ms -> Thread.Sleep(ms)
+
+let private waitUntil (timeoutMs: int) (f: unit -> bool) =
+    let sw = Stopwatch.StartNew()
+    let mutable ok = f ()
+    while not ok && sw.ElapsedMilliseconds < int64 timeoutMs do
+        Thread.Sleep(10)
+        ok <- f ()
+    ok
+
+// Until nothing new has come for quietMs (W10Wheel sends from its own thread, and a double trigger
+// waits for its pair): the records then
+let private waitQuiet (acc: ResizeArray<Record>) (quietMs: int) (timeoutMs: int) =
+    let sw = Stopwatch.StartNew()
+    let mutable last = -1
+    let mutable lastChange = Stopwatch.StartNew()
+    while lastChange.ElapsedMilliseconds < int64 quietMs && sw.ElapsedMilliseconds < int64 timeoutMs do
+        Thread.Sleep(10)
+        drainTo acc
+        if acc.Count <> last then
+            last <- acc.Count
+            lastChange <- Stopwatch.StartNew()
+
+type Scenario =
+    { Name: string
+      // The settings of W10Wheel (its properties file), with adminCheck=false
+      Settings: (string * string) list
+      Steps: Step list
+      // None if what the window got is right, else why not
+      Check: Event list -> string option }
+
+let private moveDown = List.replicate 10 (Move(0, 10))
+
+// Only wheels, at least one, all down (negative, as a wheel turned toward the user): a move down
+// scrolls down (reverseScroll is off by default)
+let private scrollsDown (evs: Event list) =
+    let others = evs |> List.filter (function Wheel _ -> false | _ -> true)
+    let wheels = evs |> List.choose (function Wheel d -> Some d | _ -> None)
+    if not others.IsEmpty then Some("not only wheels: " + showEvents evs)
+    elif wheels.IsEmpty then Some "no wheel"
+    elif wheels |> List.exists (fun d -> d >= 0) then Some("a wheel in the other direction: " + showEvents evs)
+    else None
+
+let private exactly (expected: Event list) (evs: Event list) =
+    if evs = expected then None else Some(sprintf "expected %s, got %s" (showEvents expected) (showEvents evs))
+
+let scenarios: Scenario list = [
+    { Name = "RightDrag: a drag scrolls, the right button does not reach the window"
+      Settings = [ "firstTrigger", "RightDrag" ]
+      Steps = [ Press R ] @ moveDown @ [ Release R ]
+      Check = scrollsDown }
+    { Name = "LR: both buttons and a move scroll, no button reaches the window"
+      Settings = [ "firstTrigger", "LR" ]
+      Steps = [ Press L; Press R ] @ moveDown @ [ Release L; Release R ]
+      Check = scrollsDown }
+    { Name = "LR: a left click alone passes as a click"
+      Settings = [ "firstTrigger", "LR" ]
+      Steps = [ Press L; Release L ]
+      Check = exactly [ Down "L"; Up "L" ] } ]
+
+// The commands of W10Wheel (W10Message): the window, the message and EXIT
+let private HWND_MESSAGE = -3n
+let private COMMAND_CLASS = "W10Wheel.Command"
+let private W10_MESSAGE_EXIT = 0x0FC8C5BCn
+
+let private commandWindow () = FindWindowEx(HWND_MESSAGE, 0n, COMMAND_CLASS, null)
+
+let private propertiesPath =
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".W10Wheel.properties")
+
+// Started with the settings: ready once its command window is made (after its hooks)
+let private startW10Wheel (exe: string) (settings: (string * string) list) =
+    let lines = ("adminCheck", "false") :: settings |> List.map (fun (k, v) -> k + "=" + v)
+    File.WriteAllLines(propertiesPath, lines)
+    let p = Process.Start(exe)
+    if not (waitUntil 20000 (fun () -> commandWindow () <> 0n)) then
+        failwith "W10Wheel did not get ready (no command window)"
+    p
+
+let private exitW10Wheel (p: Process) =
+    let hwnd = commandWindow ()
+    if hwnd <> 0n then
+        let mutable result = 0n
+        // SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT
+        SendMessageTimeout(hwnd, RegisterWindowMessage(COMMAND_CLASS), W10_MESSAGE_EXIT, 0n, 0x22u, 5000u, &result) |> ignore
+    if not (p.WaitForExit(5000)) then
+        p.Kill()
+        p.WaitForExit()
+
+// One attempt: None if passed, else why not. The records to the log.
+let private runScenario (log: string -> unit) (exe: string) (cursor: Drawing.Point) (s: Scenario) =
+    let p = startW10Wheel exe s.Settings
+    try
+        SetCursorPos(cursor.X, cursor.Y) |> ignore
+        let acc = ResizeArray<Record>()
+        waitQuiet acc 200 2000
+        acc.Clear()
+        for step in s.Steps do
+            runStep step
+            Thread.Sleep(STEP_MS)
+        waitQuiet acc 500 5000
+        for r in acc do log ("    " + showRecord r)
+        let evs = acc |> Seq.filter (fun r -> r.Source = Window) |> Seq.choose eventOf |> List.ofSeq
+        s.Check evs
+    finally
+        exitW10Wheel p
+
+// Right after the logon, the hook misses inputs for a while (seen in the sandbox): until 20 wheels in
+// a row reach it, then how many of 100 reach it (W10Wheel not running yet)
+let private warmUp (log: string -> unit) =
+    let acc = ResizeArray<Record>()
+    let hookWheels () =
+        drainTo acc
+        acc |> Seq.filter (fun r -> r.Source = Hook && r.Marked && r.Msg = 0x20A) |> Seq.length
+    let sw = Stopwatch.StartNew()
+    let mutable inRow = 0
+    let mutable sent = 0
+    while inRow < 20 && sw.ElapsedMilliseconds < 60000L do
+        let before = hookWheels ()
+        send 0x800u 0 0 (if sent % 2 = 0 then 120u else uint32 -120)
+        sent <- sent + 1
+        if waitUntil 300 (fun () -> hookWheels () > before) then inRow <- inRow + 1 else inRow <- 0
+    log (sprintf "warm-up: %s after %d wheels, %d ms" (if inRow >= 20 then "ready" else "NOT READY") sent sw.ElapsedMilliseconds)
+    waitQuiet acc 200 2000
+    acc.Clear()
+    for i in 1 .. 100 do
+        send 0x800u 0 0 (if i % 2 = 0 then 120u else uint32 -120)
+        Thread.Sleep(15)
+    waitQuiet acc 300 5000
+    let count src = acc |> Seq.filter (fun r -> r.Source = src && r.Msg = 0x20A) |> Seq.length
+    log (sprintf "wheels of 100 got: hook %d, window %d" (count Hook) (count Window))
+    inRow >= 20
+
+let private run (exe: string) (outDir: string) (cursor: Drawing.Point) =
+    // Over the window: the wheels go to the window under the cursor
+    SetCursorPos(cursor.X, cursor.Y) |> ignore
+    Directory.CreateDirectory(outDir) |> ignore
+    use logFile = new StreamWriter(Path.Combine(outDir, "log.txt"))
+    let log (s: string) =
+        logFile.WriteLine(s)
+        logFile.Flush()
+    let results = ResizeArray<string>()
+    let result (s: string) =
+        results.Add(s)
+        log s
+    log (sprintf "user=%s os=%O screen=%O exe=%s" Environment.UserName Environment.OSVersion.Version SystemInformation.VirtualScreen exe)
+    let ready = warmUp log
+    result (sprintf "warm-up: %s" (if ready then "ready" else "not ready (the scenarios may fail for the sandbox)"))
+    let mutable failed = 0
+    let mutable flaky = 0
+    for s in scenarios do
+        log ("== " + s.Name)
+        // A second attempt for a failure: the hook may miss an input (see warmUp)
+        let rec attempt n =
+            log (sprintf "  attempt %d" n)
+            match (try runScenario log exe cursor s with e -> Some("error: " + e.Message)) with
+            | None -> None, n
+            | Some why ->
+                log ("  failed: " + why)
+                if n < 2 then attempt (n + 1) else Some why, n
+        match attempt 1 with
+        | None, 1 -> result ("PASS  " + s.Name)
+        | None, _ ->
+            flaky <- flaky + 1
+            result ("PASS  " + s.Name + " (on the second attempt)")
+        | Some why, _ ->
+            failed <- failed + 1
+            result (sprintf "FAIL  %s: %s" s.Name why)
+    File.WriteAllLines(Path.Combine(outDir, "results.txt"), results)
+    // Last: the runner waits for it
+    File.WriteAllText(Path.Combine(outDir, "done.txt"),
+                      sprintf "scenarios=%d failed=%d flaky=%d\r\n" scenarios.Length failed flaky)
+    if failed = 0 then 0 else 1
+
+[<STAThread>]
+[<EntryPoint>]
+let main argv =
+    if argv.Length < 2 then
+        MessageBox.Show("W10Wheel.E2E.Agent <W10Wheel.exe> <results folder>") |> ignore
+        2
+    // Not on a desktop of a user: it would move their cursor and click
+    elif Environment.UserName <> "WDAGUtilityAccount" then
+        MessageBox.Show("The E2E agent runs in Windows Sandbox only (E2E/Run-E2E.ps1).") |> ignore
+        2
+    else
+        let exe, outDir = argv.[0], argv.[1]
+        let form = new TargetForm()
+        form.Show()
+        let cursor = Drawing.Point(form.Left + form.Width / 2, form.Top + form.Height / 2)
+        if SetWindowsHookEx(14, hookProc, GetModuleHandle(null), 0u) = 0n then
+            failwithf "SetWindowsHookEx failed: %d" (Marshal.GetLastWin32Error())
+        let mutable code = 1
+        let worker = Thread(fun () ->
+            try
+                try
+                    code <- run exe outDir cursor
+                with e ->
+                    Directory.CreateDirectory(outDir) |> ignore
+                    File.WriteAllText(Path.Combine(outDir, "done.txt"), "error: " + e.ToString() + "\r\n")
+            finally
+                form.BeginInvoke(Action(fun () -> form.Close())) |> ignore)
+        worker.Start()
+        Application.Run(form)
+        code
