@@ -14,6 +14,7 @@ For building it from the source, see [DEVELOPMENT.md](DEVELOPMENT.md).
 - [Settings](#settings)
 - [Triggers](#triggers)
 - [Features](#features)
+- [How it works](#how-it-works)
 - [Using with other software](#using-with-other-software)
 - [Troubleshooting](#troubleshooting)
 - [Commands](#commands)
@@ -219,6 +220,21 @@ Some programs do not scroll with a horizontal wheel, such as the file list of Ex
 - The amount follows the Windows setting for the horizontal wheel (the number of characters to scroll) and the settings of W10Wheel such as the acceleration.
 - For a program running as administrator, W10Wheel must run as administrator too.
 - The "Open" dialog of another program belongs to that program, not to Explorer.
+
+## How it works
+
+W10Wheel registers a mouse [hook](https://learn.microsoft.com/en-us/windows/win32/winmsg/about-hooks#wh_mouse_ll), a feature of Windows that lets a program receive the mouse input before other programs do.
+
+1. When you press the trigger, W10Wheel keeps the press from the program under the cursor and starts scroll mode.
+2. In scroll mode, the cursor stays where it is. W10Wheel reads the movement of the mouse or the ball instead.
+3. It turns the movement into wheel input and sends it to Windows, as if you had turned a real wheel.
+
+From this, you can see why:
+
+- W10Wheel cannot scroll the windows of programs running as administrator unless it runs as administrator too: Windows does not allow it.
+- It can conflict with other software that uses a mouse hook: the one that gets the input first decides what the others see.
+
+W10Wheel does not install a driver. A keyboard hook is used only when the keyboard trigger is on. Both hooks are removed while W10Wheel is paused. Your input is neither recorded nor sent over the network.
 
 ## Using with other software
 
