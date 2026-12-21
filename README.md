@@ -269,7 +269,7 @@ Grab and Move (Alt + left drag moves a window, Alt + right drag resizes it) conf
 With the MiddleDrag trigger, a click of the middle button without moving may start the autoscroll of the browser. To turn it off:
 
 - **Firefox**: turn off "Use autoscrolling" in Settings > General > Browsing.
-- **Chrome** and similar browsers: use an extension such as [Disable AutoScroll](https://chromewebstore.google.com/detail/disable-autoscroll/ggakmjgkpoeoiicikoohgojkoehmnhdc) ([source](https://github.com/Slackwise/disable-autoscroll-webextension)).
+- **Chrome** and similar browsers: use an extension such as [Disable AutoScroll](https://chromewebstore.google.com/detail/disable-autoscroll/ggakmjgkpoeoiicikoohgojkoehmnhdc) ([GitHub](https://github.com/Slackwise/disable-autoscroll-webextension)).
 
 ## Troubleshooting
 

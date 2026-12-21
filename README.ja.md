@@ -269,7 +269,7 @@ Logitech (ロジクール) の SetPoint は、ボタンの切り替えも含め�
 MiddleDrag のトリガーでは、動かさずに中ボタンをクリックすると、ブラウザーの自動スクロールが始まることがあります。次の方法で無効にできます。
 
 - **Firefox**: 「設定 > 一般 > ブラウジング」の「自動スクロール機能を使用する」をオフにします。
-- **Chrome** と同系のブラウザー: [Disable AutoScroll](https://chromewebstore.google.com/detail/disable-autoscroll/ggakmjgkpoeoiicikoohgojkoehmnhdc) ([ソース](https://github.com/Slackwise/disable-autoscroll-webextension)) などの拡張機能を使います。
+- **Chrome** と同系のブラウザー: [Disable AutoScroll](https://chromewebstore.google.com/detail/disable-autoscroll/ggakmjgkpoeoiicikoohgojkoehmnhdc) ([GitHub](https://github.com/Slackwise/disable-autoscroll-webextension)) などの拡張機能を使います。
 
 ## 困ったとき
 
