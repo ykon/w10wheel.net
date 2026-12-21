@@ -227,7 +227,7 @@ W10Wheel registers a mouse [hook](https://learn.microsoft.com/en-us/windows/win3
 
 1. When you press the trigger, W10Wheel keeps the press from the program under the cursor and starts scroll mode.
 2. In scroll mode, the cursor stays where it is. W10Wheel reads the movement of the mouse or the ball instead.
-3. It turns the movement into wheel input and sends it to Windows, as if you had turned a real wheel.
+3. It usually turns the movement into wheel input and sends it to Windows, as if you had turned a real wheel.
 
 From this, you can see why:
 
