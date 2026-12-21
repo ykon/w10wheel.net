@@ -119,7 +119,12 @@ let setMouseDispatcher () =
 // LLKHF_INJECTED (0x10), LLKHF_LOWER_IL_INJECTED (0x02, set with LLKHF_INJECTED): the bits are
 // tested, as for the mouse (Windows.isInjectedEvent). Not LLKHF_EXTENDED (0x01).
 let private isInjectedKey (info: KHookInfo) =
+#if E2E
+    // The keys of the test agent (see Windows.isE2EInput) taken as physical
+    (info.flags &&& 0x12u) <> 0u && not (Windows.isE2EInput info.dwExtraInfo)
+#else
     (info.flags &&& 0x12u) <> 0u
+#endif
 
 let private procKeyboardEvent nCode (wParam: nativeint) (info:KHookInfo) (callNextHook: unit -> nativeint): nativeint =
     if nCode < 0 then

@@ -357,12 +357,26 @@ let private resendExtra (kind: ResendKind) (srcButton: int) (pressId: int): uint
 let private remapExtra (kind: ResendKind) (srcButton: int) (pressId: int): uint64 =
     taggedExtra remapTag kind srcButton pressId
 
+#if E2E
+// The E2E test build only (E2E/Run-E2E.ps1), never a release: the inputs of the test agent, injected
+// with this marker in dwExtraInfo, are taken as physical (injected input is ignored). A release
+// must not have it: running as administrator, W10Wheel
+// would then resend the input of any program of a lower integrity, which Windows keeps from the
+// windows of administrator. Its top bit is set: no tag of a resend has it (createRandomNumber).
+let private E2E_MARKER = 0x80E2E000UL
+let isE2EInput (extra: unativeint) = extra.ToUInt64() = E2E_MARKER
+#endif
+
 // LLMHF_INJECTED, LLMHF_LOWER_IL_INJECTED
 // https://msdn.microsoft.com/en-ca/library/windows/desktop/ms644970(v=vs.85).aspx
 // Events injected from a lower integrity level process have both bits set (flags = 3),
 // so test the bits instead of comparing the whole value.
 let private isInjected (info: HookInfo) =
+#if E2E
+    (info.flags &&& 0x3u) <> 0u && not (isE2EInput info.dwExtraInfo)
+#else
     (info.flags &&& 0x3u) <> 0u
+#endif
 
 let isInjectedEvent (me: MouseEvent) =
     isInjected me.Info

@@ -52,7 +52,10 @@ function New-Package([string]$publishProfile, [string]$name) {
     $uiLanguage = $env:DOTNET_CLI_UI_LANGUAGE
     $env:DOTNET_CLI_UI_LANGUAGE = 'en'
     try {
-        dotnet publish (Join-Path $root 'W10Wheel/W10Wheel.fsproj') "-p:PublishProfile=$publishProfile" | Out-Host
+        # Never the E2E test build (W10Wheel.fsproj), even with a variable W10WheelE2E set: a
+        # property given here overrides an environment variable
+        dotnet publish (Join-Path $root 'W10Wheel/W10Wheel.fsproj') "-p:PublishProfile=$publishProfile" `
+            '-p:W10WheelE2E=false' | Out-Host
     } finally {
         $env:DOTNET_CLI_UI_LANGUAGE = $uiLanguage
     }
