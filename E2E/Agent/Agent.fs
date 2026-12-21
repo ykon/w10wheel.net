@@ -166,7 +166,41 @@ let private showRecord (r: Record) =
     let ev = (match eventOf r with Some e -> showEvent e | None -> sprintf "msg 0x%X" r.Msg)
     sprintf "%s %-14s data=0x%X%s%s" src ev r.Data (if r.Marked then " marked" else "") (if r.Injected then " injected" else "")
 
-// The inputs of a scenario
+// The commands of W10Wheel (W10Message, the same protocol in the three versions)
+let private HWND_MESSAGE = -3n
+let private COMMAND_CLASS = "W10Wheel.Command"
+let private W10_MESSAGE_EXIT = 0x0FC8C5BCn
+let private W10_MESSAGE_RESUME = 0x0FC8C5BDn
+let private W10_MESSAGE_PAUSE = 0x1FC8C5BDn
+let private W10_MESSAGE_RELOAD_PROP = 0x0FC8C5BEn
+
+let private commandWindow () = FindWindowEx(HWND_MESSAGE, 0n, COMMAND_CLASS, null)
+
+// Whether W10Wheel has taken it
+let private sendCommand (command: nativeint) =
+    let hwnd = commandWindow ()
+    let mutable result = 0n
+    // SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT
+    hwnd <> 0n
+    && SendMessageTimeout(hwnd, RegisterWindowMessage(COMMAND_CLASS), command, 0n, 0x22u, 5000u, &result) <> 0n
+    && result = 1n
+
+// W10Wheel runs a command after it has answered, and nothing tells when it is done
+let private COMMAND_MS = 500
+
+let private runCommand (command: nativeint) =
+    if not (sendCommand command) then failwithf "W10Wheel did not take the command 0x%X" (int64 command)
+    Thread.Sleep(COMMAND_MS)
+
+// The settings of W10Wheel: the same file for the three versions
+let private propertiesPath =
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".W10Wheel.properties")
+
+let private writeSettings (settings: (string * string) list) =
+    let lines = ("adminCheck", "false") :: settings |> List.map (fun (k, v) -> k + "=" + v)
+    File.WriteAllLines(propertiesPath, lines)
+
+// The steps of a scenario: the inputs, and the commands to W10Wheel
 type Button =
     | L
     | R
@@ -178,6 +212,10 @@ type Step =
     | Move of int * int
     // A longer pause after the step before
     | Pause of int
+    // W10Wheel paused (true) or resumed
+    | SetPaused of bool
+    // The settings file written with these, then loaded again
+    | Reload of (string * string) list
 
 let private send (flags: uint32) (dx: int) (dy: int) (data: uint32) =
     let inputs = [| INPUT(MOUSEINPUT(dx, dy, data, flags)) |]
@@ -195,6 +233,10 @@ let private runStep = function
     | Release b -> send (upFlag b) 0 0 0u
     | Move(dx, dy) -> send 0x1u dx dy 0u
     | Pause ms -> Thread.Sleep(ms)
+    | SetPaused paused -> runCommand (if paused then W10_MESSAGE_PAUSE else W10_MESSAGE_RESUME)
+    | Reload settings ->
+        writeSettings settings
+        runCommand W10_MESSAGE_RELOAD_PROP
 
 let private waitUntil (timeoutMs: int) (f: unit -> bool) =
     let sw = Stopwatch.StartNew()
@@ -282,6 +324,15 @@ let private clickResent (button: string) (thenGot: Event list) (seen: Seen) =
         Some("not the click resent by W10Wheel: " + showHook (hookButtons seen))
     else None
 
+// Paused, then resumed: first the right click, passed on as it came, then a scroll down
+let private passesThenScrolls (seen: Seen) =
+    let click = [ Down "R"; Up "R"; ContextMenu ]
+    let first, rest = List.splitAt (min click.Length seen.Window.Length) seen.Window
+    if first <> click then Some(sprintf "paused, the window got %s" (showEvents seen.Window))
+    elif hookButtons seen <> [ Down "R", Agent; Up "R", Agent ] then
+        Some("not only the click passed on while paused: " + showHook (hookButtons seen))
+    else scrollsDown { Window = rest; Hook = [] } |> Option.map (fun why -> "resumed: " + why)
+
 let scenarios: Scenario list = [
     { Name = "RightDrag: a drag scrolls, the right button does not reach the window"
       Settings = [ "firstTrigger", "RightDrag" ]
@@ -311,17 +362,15 @@ let scenarios: Scenario list = [
     { Name = "RightDrag, reverseScroll: a drag down scrolls up"
       Settings = [ "firstTrigger", "RightDrag"; "reverseScroll", "true" ]
       Steps = [ Press R ] @ moveDown @ [ Release R ]
+      Check = scrollsUp }
+    { Name = "RightDrag, paused then resumed: a drag passes as it came, then scrolls"
+      Settings = [ "firstTrigger", "RightDrag" ]
+      Steps = [ SetPaused true; Press R ] @ moveDown @ [ Release R; SetPaused false; Press R ] @ moveDown @ [ Release R ]
+      Check = passesThenScrolls }
+    { Name = "RightDrag, reloaded with reverseScroll: a drag down scrolls up"
+      Settings = [ "firstTrigger", "RightDrag" ]
+      Steps = [ Reload [ "firstTrigger", "RightDrag"; "reverseScroll", "true" ]; Press R ] @ moveDown @ [ Release R ]
       Check = scrollsUp } ]
-
-// The commands of W10Wheel (W10Message): the window, the message and EXIT
-let private HWND_MESSAGE = -3n
-let private COMMAND_CLASS = "W10Wheel.Command"
-let private W10_MESSAGE_EXIT = 0x0FC8C5BCn
-
-let private commandWindow () = FindWindowEx(HWND_MESSAGE, 0n, COMMAND_CLASS, null)
-
-let private propertiesPath =
-    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".W10Wheel.properties")
 
 // The top-level windows of a process (class, title, whether visible): what a W10Wheel that did not
 // get ready shows
@@ -355,11 +404,10 @@ let private captureScreen () =
     bmp.Save(path, Drawing.Imaging.ImageFormat.Png)
     Path.GetFileName(path)
 
-// Started with the settings (the same file for the three versions): ready once its command window
+// Started with the settings: ready once its command window
 // is made (after its hooks). 30 s: the Java version starts a JVM.
 let private startW10Wheel (exe: string) (settings: (string * string) list) =
-    let lines = ("adminCheck", "false") :: settings |> List.map (fun (k, v) -> k + "=" + v)
-    File.WriteAllLines(propertiesPath, lines)
+    writeSettings settings
     let p = Process.Start(exe)
     // Not 30 s if it ends at once
     waitUntil 30000 (fun () -> p.HasExited || commandWindow () <> 0n) |> ignore
@@ -378,11 +426,7 @@ let private startW10Wheel (exe: string) (settings: (string * string) list) =
     p
 
 let private exitW10Wheel (p: Process) =
-    let hwnd = commandWindow ()
-    if hwnd <> 0n then
-        let mutable result = 0n
-        // SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT
-        SendMessageTimeout(hwnd, RegisterWindowMessage(COMMAND_CLASS), W10_MESSAGE_EXIT, 0n, 0x22u, 5000u, &result) |> ignore
+    sendCommand W10_MESSAGE_EXIT |> ignore
     if not (p.WaitForExit(5000)) then
         p.Kill()
         p.WaitForExit()
