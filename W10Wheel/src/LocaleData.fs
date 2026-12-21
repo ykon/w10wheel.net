@@ -13,7 +13,7 @@ let private JapaneseMessage =
         "Restart as administrator", "管理者として再起動";
         "Windows asks for permission (User Account Control)", "UAC の確認が表示されます";
         "Continue anyway", "このまま実行";
-        "More info (Wiki)", "詳細 (Wiki)";
+        "More info", "詳細";
         "Do not ask again", "次回から表示しない";
         "Ask to restart as administrator at startup", "起動時に管理者として再起動するか確認する";
         "Asked when W10Wheel is not running as administrator",

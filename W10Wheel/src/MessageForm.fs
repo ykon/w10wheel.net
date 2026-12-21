@@ -214,9 +214,9 @@ let private shieldSetter (b: Button) =
 // At startup when W10Wheel is not running as administrator (before the hooks): whether to restart as
 // administrator, and whether not to ask again (only with Continue: the choice to run without the
 // rights, asked again by checking the setting in the settings dialog). Closed (Esc, the close box):
-// continue, and asked again at the next startup. The link opens the wiki (startup as administrator,
-// etc.) and leaves the dialog open. conv: the language (before the properties are loaded).
-let askRestartAsAdmin (conv: string -> string) (openLink: string -> unit): bool * bool =
+// continue, and asked again at the next startup. The link opens the README (openReadme) and leaves the
+// dialog open. conv: the language (before the properties are loaded).
+let askRestartAsAdmin (conv: string -> string) (openReadme: unit -> unit): bool * bool =
     let text = new Label(AutoSize = true, Margin = Padding(0, 0, 0, 8))
     let link = new LinkLabel(AutoSize = true, Margin = Padding(0, 0, 0, 8))
     let dontAsk = new CheckBox(AutoSize = true, Margin = Padding(0, 0, 0, 8))
@@ -229,7 +229,7 @@ let askRestartAsAdmin (conv: string -> string) (openLink: string -> unit): bool 
     // Kept as it is checked: the check box is disposed with the dialog when show returns
     let dontAskChecked = ref false
     dontAsk.CheckedChanged.Add(fun _ -> dontAskChecked.Value <- dontAsk.Checked)
-    link.LinkClicked.Add(fun e -> if isLinkOpen e then openLink AppDef.WIKI_URL)
+    link.LinkClicked.Add(fun e -> if isLinkOpen e then openReadme ())
     let setShield = shieldSetter restart
 
     let res =
@@ -247,7 +247,7 @@ let askRestartAsAdmin (conv: string -> string) (openLink: string -> unit): bool 
                buttons = [restart :> Button; continueAnyway]
                texts = (fun () ->
                    text.Text <- conv LocaleData.AdminMessage
-                   link.Text <- conv "More info (Wiki)"
+                   link.Text <- conv "More info"
                    setLinkColors link
                    dontAsk.Text <- conv "Do not ask again"
                    restart.Text <- conv "Restart as administrator"

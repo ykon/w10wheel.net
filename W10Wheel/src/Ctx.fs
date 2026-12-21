@@ -1535,10 +1535,16 @@ let loadPropertiesFileOnly (): unit =
     with
         | _ -> ()
 
+let private languageWithProp () =
+    prop.GetPropertyOption(DataID.uiLanguage) |> Option.defaultValue (getUILanguage())
+
 let convLangWithProp (msg: string) =
-    let lang = prop.GetPropertyOption(DataID.uiLanguage) |> Option.defaultValue (getUILanguage())
+    let lang = languageWithProp ()
     Debug.WriteLine((sprintf "convLangWithProp: lang:[%s], msg:[%s]" lang msg))
     Locale.convLang lang msg
+
+let openReadmeWithProp () =
+    Dialog.shellOpen (Locale.readmeUrl (languageWithProp ()))
 
 // Before loadProperties (from loadPropertiesFileOnly): whether to ask at startup to restart as
 // administrator. True if missing or invalid (the default).
@@ -2767,7 +2773,7 @@ let private createSettingsDialog () =
                     ".NET", (fun () -> sprintf "%s (%s)" (string Environment.Version) arch)
                     "License", (fun () -> "MIT") ],
                   links = [ "GitHub", (fun () -> Dialog.shellOpen AppDef.PROJECT_URL)
-                            "Wiki", (fun () -> Dialog.shellOpen AppDef.WIKI_URL) ])
+                            "README", (fun () -> Dialog.shellOpen (Locale.readmeUrl (getUILanguage()))) ])
     about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
 
     refreshSettingsDialog <- dialog.RefreshAllLater
