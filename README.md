@@ -62,7 +62,7 @@ It requires the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/
 
 `W10Wheel.exe` and `setup.exe` are not code-signed, so Windows may show "Windows protected your PC" the first time you run them. If you downloaded the file from the Releases page above, click "More info" and then "Run anyway".
 
-Microsoft Edge may block the download of `setup.exe` as "not commonly downloaded". Click it in the list of downloads, then the arrow next to "Delete", and choose "Keep anyway". The zip is not blocked this way.
+Microsoft Edge may block the download of `setup.exe` as "not commonly downloaded". In the list of downloads, choose "Keep" in the "..." menu of the file, then click the arrow to the right of "Delete" and choose "Keep anyway". The zip is not blocked this way.
 
 ## Getting started
 
@@ -250,7 +250,10 @@ Grab and Move (Alt + left drag moves a window, Alt + right drag resizes it) conf
 
 ### Autoscroll of web browsers
 
-With a middle button trigger, a browser may start its own autoscroll when you press the button without moving. In Firefox, turn off "Use autoscrolling" in Settings > General > Browsing. (From [a comment by @vertigo220](https://github.com/ykon/w10wheel.net/issues/4#issuecomment-766172628), which also covers Chrome.)
+With a middle button trigger, a browser may start its own autoscroll when you press the button without moving. To turn it off:
+
+- **Firefox**: turn off "Use autoscrolling" in Settings > General > Browsing.
+- **Chrome** and similar browsers: use an extension such as [Disable AutoScroll](https://chromewebstore.google.com/detail/disable-autoscroll/ggakmjgkpoeoiicikoohgojkoehmnhdc) ([source](https://github.com/Slackwise/disable-autoscroll-webextension)).
 
 ## Troubleshooting
 

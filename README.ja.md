@@ -62,7 +62,7 @@ Windows 10 / Windows 11 (x64) で、[.NET 11 が対応するバージョン](htt
 
 `W10Wheel.exe` と `setup.exe` にはコード署名がないため、初めて実行したときに「Windows によって PC が保護されました」と表示されることがあります。上記の Releases からダウンロードしたものであれば、「詳細情報」をクリックしてから「実行」を選んでください。
 
-Microsoft Edge では、`setup.exe` のダウンロードが「一般的にダウンロードされていません」としてブロックされることがあります。ダウンロードの一覧でそのファイルをクリックし、「削除」の横の矢印から、ファイルを保持するほうを選んでください。zip 版はこの理由ではブロックされません。
+Microsoft Edge では、`setup.exe` のダウンロードが「一般的にダウンロードされていません」としてブロックされることがあります。ダウンロードの一覧で、そのファイルの「...」から「保存」を選び、「削除」の右側の矢印から「保持する」を選んでください。zip 版はこの理由ではブロックされません。
 
 ## はじめに
 
@@ -250,7 +250,10 @@ Logitech (ロジクール) の SetPoint は、ボタンの切り替えも含め�
 
 ### ブラウザーの自動スクロール
 
-中ボタンのトリガーでは、ボタンを動かさずに押したときに、ブラウザーの自動スクロールが始まることがあります。Firefox では、「設定 > 一般 > ブラウジング」の「自動スクロール機能を使用する」をオフにしてください。([@vertigo220 さんのコメント](https://github.com/ykon/w10wheel.net/issues/4#issuecomment-766172628) (英語) より。Chrome についても書かれています)
+中ボタンのトリガーでは、ボタンを動かさずに押したときに、ブラウザーの自動スクロールが始まることがあります。次の方法で無効にできます。
+
+- **Firefox**: 「設定 > 一般 > ブラウジング」の「自動スクロール機能を使用する」をオフにします。
+- **Chrome** と同系のブラウザー: [Disable AutoScroll](https://chromewebstore.google.com/detail/disable-autoscroll/ggakmjgkpoeoiicikoohgojkoehmnhdc) ([ソース](https://github.com/Slackwise/disable-autoscroll-webextension)) などの拡張機能を使います。
 
 ## 困ったとき
 
