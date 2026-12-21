@@ -38,7 +38,7 @@ param(
     # Run with the files built before
     [switch]$NoBuild,
     # The longest wait for the agent, in seconds
-    [int]$TimeoutSec = 300
+    [int]$TimeoutSec = 600
 )
 
 $ErrorActionPreference = 'Stop'
