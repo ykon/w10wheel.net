@@ -196,7 +196,7 @@ Replaces a mouse button with another one, for example to swap Right and Middle, 
 Choose **Remap Settings...** in the tray menu, check **Enable button remapping**, choose what each button becomes, and click **Apply**. Unlike the other settings, nothing changes until you click **Apply**.
 
 - A button can become Left, Right, Middle, X1 (Back), X2 (Forward) or Disable (does nothing). A blank item keeps the button as it is.
-- Left and Right must each be assigned to some button. A button used as the Middle, X1 or X2 trigger does not count, as it scrolls. If you later change the trigger so that Left or Right is lost, remapping is paused until you change it back.
+- Keep at least one button that works as Left and one that works as Right. A button used as the Middle, X1 or X2 trigger scrolls, so it cannot work as either. If you later change the trigger so that Left or Right is lost, remapping is paused until you change it back.
 - The triggers follow the physical buttons. With the RightDrag trigger and Right and Middle swapped, dragging with Right scrolls, and a click with Right sends a middle click.
 - Buttons are also replaced over the excluded programs, but not while paused.
 - Clicks sent by other software and by Send MiddleClick are not replaced.
