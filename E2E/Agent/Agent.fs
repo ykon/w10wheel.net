@@ -48,6 +48,31 @@ type INPUT =
     val mi: MOUSEINPUT
     new(mi) = { inputType = 0u; mi = mi }
 
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type KBDLLHOOKSTRUCT =
+    val vkCode: uint32
+    val scanCode: uint32
+    val flags: uint32
+    val time: uint32
+    val dwExtraInfo: unativeint
+
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type KEYBDINPUT =
+    val wVk: uint16
+    val wScan: uint16
+    val dwFlags: uint32
+    val time: uint32
+    val dwExtraInfo: unativeint
+    new(vk, flags) = { wVk = vk; wScan = 0us; dwFlags = flags; time = 0u; dwExtraInfo = MARKER }
+
+// INPUT with a KEYBDINPUT, of the size of the one with a MOUSEINPUT (the union is as the larger)
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type KEYINPUT =
+    val inputType: uint32
+    val ki: KEYBDINPUT
+    val padding: uint64
+    new(ki) = { inputType = 1u; ki = ki; padding = 0UL }
+
 type HookProc = delegate of int * nativeint * nativeint -> nativeint
 
 [<DllImport("user32.dll", SetLastError = true)>]
@@ -56,6 +81,8 @@ extern nativeint SetWindowsHookEx(int idHook, HookProc lpfn, nativeint hMod, uin
 extern nativeint CallNextHookEx(nativeint hhk, int nCode, nativeint wParam, nativeint lParam)
 [<DllImport("user32.dll", SetLastError = true)>]
 extern uint32 SendInput(uint32 nInputs, INPUT[] pInputs, int cbSize)
+[<DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)>]
+extern uint32 SendKeyInput(uint32 nInputs, KEYINPUT[] pInputs, int cbSize)
 [<DllImport("user32.dll")>]
 extern bool SetCursorPos(int x, int y)
 [<DllImport("user32.dll")>]
@@ -121,6 +148,14 @@ let private hookProc = HookProc(fun nCode wParam lParam ->
                      Injected = (info.flags &&& 3u) <> 0u }
     CallNextHookEx(0n, nCode, wParam, lParam))
 
+// Data: the virtual-key code
+let private keyHookProc = HookProc(fun nCode wParam lParam ->
+    if nCode >= 0 then
+        let info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam)
+        record { Source = Hook; Msg = int wParam; Data = int64 info.vkCode; Marked = (info.dwExtraInfo = MARKER)
+                 Injected = (info.flags &&& 0x12u) <> 0u }
+    CallNextHookEx(0n, nCode, wParam, lParam))
+
 // The buttons, the wheels and the context menu (asked by a right button up that passed)
 let private isWindowRecorded (msg: int) =
     (msg >= 0x201 && msg <= 0x20E) || msg = 0x7B
@@ -159,13 +194,24 @@ type TargetForm() as self =
             record { Source = Window; Msg = m.Msg; Data = int64 m.WParam; Marked = false; Injected = false }
         base.WndProc(&m)
 
-// What the window got, as events
+// What the window and the hooks got, as events. The keys: the hook's only (the window gets those of
+// the focus)
 type Event =
     | Down of string
     | Up of string
     | Wheel of int
     | HWheel of int
     | ContextMenu
+    | KeyDown of string
+    | KeyUp of string
+
+let private VK_NONCONVERT = 0x1Dus
+let private VK_LCONTROL = 0xA2us
+
+let private keyName (data: int64) =
+    if data = int64 VK_NONCONVERT then "NonConvert"
+    elif data = int64 VK_LCONTROL then "Ctrl"
+    else sprintf "VK_0x%X" data
 
 let private highWord (data: int64) = int (int16 (data >>> 16))
 let private xName (data: int64) = if highWord data = 1 then "X1" else "X2"
@@ -185,6 +231,9 @@ let private eventOf (r: Record): Event option =
     | 0x20A -> Some(Wheel(highWord d))
     | 0x20E -> Some(HWheel(highWord d))
     | 0x7B -> Some ContextMenu
+    // Those with Alt too (WM_SYSKEYDOWN, WM_SYSKEYUP)
+    | 0x100 | 0x104 -> Some(KeyDown(keyName d))
+    | 0x101 | 0x105 -> Some(KeyUp(keyName d))
     | _ -> None
 
 let private showEvent = function
@@ -193,6 +242,8 @@ let private showEvent = function
     | Wheel d -> sprintf "wheel %d" d
     | HWheel d -> sprintf "hwheel %d" d
     | ContextMenu -> "context menu"
+    | KeyDown k -> k + " down"
+    | KeyUp k -> k + " up"
 
 let private showEvents (evs: Event list) =
     if evs.IsEmpty then "nothing" else evs |> List.map showEvent |> String.concat ", "
@@ -263,9 +314,15 @@ type Button =
     | X1
     | X2
 
+type Key =
+    | NonConvert
+    | Ctrl
+
 type Step =
     | Press of Button
     | Release of Button
+    | PressKey of Key
+    | ReleaseKey of Key
     | Move of int * int
     // A longer pause after the step before
     | Pause of int
@@ -279,6 +336,12 @@ let private send (flags: uint32) (dx: int) (dy: int) (data: uint32) =
     if SendInput(1u, inputs, Marshal.SizeOf<INPUT>()) <> 1u then
         failwithf "SendInput failed: %d" (Marshal.GetLastWin32Error())
 
+let private sendKey (key: Key) (flags: uint32) =
+    let vk = match key with NonConvert -> VK_NONCONVERT | Ctrl -> VK_LCONTROL
+    let inputs = [| KEYINPUT(KEYBDINPUT(vk, flags)) |]
+    if SendKeyInput(1u, inputs, Marshal.SizeOf<KEYINPUT>()) <> 1u then
+        failwithf "SendInput (key) failed: %d" (Marshal.GetLastWin32Error())
+
 let private downFlag = function L -> 0x2u | R -> 0x8u | M -> 0x20u | X1 | X2 -> 0x80u
 let private upFlag = function L -> 0x4u | R -> 0x10u | M -> 0x40u | X1 | X2 -> 0x100u
 let private buttonData = function L | R | M -> 0u | X1 -> 1u | X2 -> 2u
@@ -289,6 +352,8 @@ let private STEP_MS = 30
 let private runStep = function
     | Press b -> send (downFlag b) 0 0 (buttonData b)
     | Release b -> send (upFlag b) 0 0 (buttonData b)
+    | PressKey k -> sendKey k 0u
+    | ReleaseKey k -> sendKey k 0x2u
     | Move(dx, dy) -> send 0x1u dx dy 0u
     | Pause ms -> Thread.Sleep(ms)
     | SetPaused paused -> runCommand (if paused then W10_MESSAGE_PAUSE else W10_MESSAGE_RESUME)
@@ -347,6 +412,10 @@ let private seenOf (acc: Record seq) =
 let private hookButtons (seen: Seen) =
     seen.Hook |> List.filter (fun (e, _) -> match e with Down _ | Up _ -> true | _ -> false)
 
+// The keys that passed W10Wheel
+let private hookKeys (seen: Seen) =
+    seen.Hook |> List.filter (fun (e, _) -> match e with KeyDown _ | KeyUp _ -> true | _ -> false)
+
 type Scenario =
     { Name: string
       // The settings of W10Wheel (its properties file), with adminCheck=false
@@ -360,12 +429,13 @@ type Scenario =
 let private moveDown = List.replicate 10 (Move(0, 10))
 let private moveRight = List.replicate 10 (Move(10, 0))
 
-// Only wheels of the direction, at least one. No button passed W10Wheel.
+// Only wheels of the direction, at least one. No button and no key passed W10Wheel.
 let private scrolls (direction: string) (ofDirection: Event -> bool) (seen: Seen) =
     let evs = seen.Window
     if evs.IsEmpty then Some "no wheel"
     elif not (List.forall ofDirection evs) then Some(sprintf "not only wheels %s: %s" direction (showEvents evs))
     elif not (hookButtons seen).IsEmpty then Some("buttons passed W10Wheel: " + showHook (hookButtons seen))
+    elif not (hookKeys seen).IsEmpty then Some("keys passed W10Wheel: " + showHook (hookKeys seen))
     else None
 
 // Down is negative (as a wheel turned toward the user), right is positive. By default a move down
@@ -384,23 +454,23 @@ let private clickResent (button: string) (thenGot: Event list) (seen: Seen) =
         Some("not the click resent by W10Wheel: " + showHook (hookButtons seen))
     else None
 
-// Paused, then resumed: first the right click, passed on as it came, then a scroll down
+// First the right button passed on as it came (paused, or with a modifier key), then a scroll down
 let private passesThenScrolls (seen: Seen) =
     let click = [ Down "R"; Up "R"; ContextMenu ]
     let first, rest = List.splitAt (min click.Length seen.Window.Length) seen.Window
-    if first <> click then Some(sprintf "paused, the window got %s" (showEvents seen.Window))
+    if first <> click then Some(sprintf "not a right click first: %s" (showEvents seen.Window))
     elif hookButtons seen <> [ Down "R", Agent; Up "R", Agent ] then
-        Some("not only the click passed on while paused: " + showHook (hookButtons seen))
-    else scrollsDown { Window = rest; Hook = [] } |> Option.map (fun why -> "resumed: " + why)
+        Some("not only the first click passed on: " + showHook (hookButtons seen))
+    else scrollsDown { Window = rest; Hook = [] } |> Option.map (fun why -> "then: " + why)
 
-// The right button remapped to the middle one: first a scroll down, then the click without a move
-let private scrollsThenMiddle (seen: Seen) =
-    let click = [ Down "M"; Up "M" ]
+// First a scroll down, then a click of the button, by the sender. No key passed W10Wheel.
+let private scrollsThenClick (button: string) (sender: Sender) (seen: Seen) =
+    let click = [ Down button; Up button ]
     let first, last = List.splitAt (max 0 (seen.Window.Length - click.Length)) seen.Window
-    if last <> click then Some(sprintf "no middle click last: %s" (showEvents seen.Window))
-    elif hookButtons seen <> (click |> List.map (fun e -> e, W10Wheel)) then
-        Some("not only the middle click of W10Wheel: " + showHook (hookButtons seen))
-    else scrollsDown { Window = first; Hook = [] }
+    if last <> click then Some(sprintf "no click of %s last: %s" button (showEvents seen.Window))
+    elif hookButtons seen <> (click |> List.map (fun e -> e, sender)) then
+        Some("not only the click: " + showHook (hookButtons seen))
+    else scrollsDown { Window = first; Hook = hookKeys seen }
 
 let scenarios: Scenario list = [
     { Name = "RightDrag: a drag scrolls, the right button does not reach the window"
@@ -469,7 +539,24 @@ let scenarios: Scenario list = [
       Settings = [ "firstTrigger", "RightDrag" ]
       Remap = [ "right", "Middle"; "x1", "Right" ]
       Steps = [ Press R ] @ moveDown @ [ Release R; Pause 300; Press R; Release R ]
-      Check = scrollsThenMiddle } ]
+      Check = scrollsThenClick "M" W10Wheel }
+    { Name = "Keyboard: a move with the key down scrolls, the key does not pass"
+      Settings = [ "firstTrigger", "RightDrag"; "keyboardHook", "true"; "targetVKCode", "VK_NONCONVERT" ]
+      Remap = []
+      Steps = [ PressKey NonConvert ] @ moveDown @ [ ReleaseKey NonConvert ]
+      Check = scrollsDown }
+    // Released within scrollLocktime (200 ms). In scroll mode, the left button would end it and not pass.
+    { Name = "Keyboard: a short press scrolls until the next one, a click passes then"
+      Settings = [ "firstTrigger", "RightDrag"; "keyboardHook", "true"; "targetVKCode", "VK_NONCONVERT" ]
+      Remap = []
+      Steps = [ PressKey NonConvert; ReleaseKey NonConvert ] @ moveDown
+              @ [ PressKey NonConvert; ReleaseKey NonConvert; Press L; Release L ]
+      Check = scrollsThenClick "L" Agent }
+    { Name = "RightDrag, ignoreDragWithCtrl: a drag with Ctrl passes as it came, one without scrolls"
+      Settings = [ "firstTrigger", "RightDrag"; "ignoreDragWithCtrl", "true" ]
+      Remap = []
+      Steps = [ PressKey Ctrl; Press R ] @ moveDown @ [ Release R; ReleaseKey Ctrl; Press R ] @ moveDown @ [ Release R ]
+      Check = passesThenScrolls } ]
 
 // The top-level windows of a process (class, title, whether visible): what a W10Wheel that did not
 // get ready shows
@@ -662,7 +749,8 @@ let main argv =
         let timer = new Timer(Interval = 100)
         timer.Tick.Add(fun _ -> showNew form.ShownBox)
         timer.Start()
-        if SetWindowsHookEx(14, hookProc, GetModuleHandle(null), 0u) = 0n then
+        if SetWindowsHookEx(14, hookProc, GetModuleHandle(null), 0u) = 0n
+           || SetWindowsHookEx(13, keyHookProc, GetModuleHandle(null), 0u) = 0n then
             // Told to the runner, which would wait for done.txt until its timeout
             writeDone outDir (sprintf "error: SetWindowsHookEx failed: %d" (Marshal.GetLastWin32Error()))
             2
