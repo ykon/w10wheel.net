@@ -44,9 +44,9 @@ Download one of these from the [latest release](https://github.com/ykon/w10wheel
 
 Run `setup.exe`. W10Wheel.NET is installed in Program Files and added to the Start menu (administrator rights are required).
 
-- **Update**: run the new `setup.exe`. A running W10Wheel is closed, the zip version too.
+- **Update**: run the new `setup.exe`. The running W10Wheel is closed automatically.
 - **Uninstall**: use Settings > Apps in Windows. The auto start registered by W10Wheel is removed too.
-- If you turned on the auto start in the zip version, run the installed W10Wheel as administrator and turn on **Auto start** in the General page. The old registration is replaced.
+- **Switching from the zip**: exit the W10Wheel of the zip first. If you used **Auto start** there, run the installed W10Wheel as administrator and turn on **Auto start** in the General page. The old registration is replaced.
 
 ### Zip
 
