@@ -23,7 +23,7 @@ W10Wheel の .NET (F#) 版です。[Java 版](https://github.com/ykon/w10wheel)�
 
 ## 対応環境
 
-Windows 10 / Windows 11 (x64) で、[.NET 11 が対応するバージョン](https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md)。.NET のインストールは不要です。
+Windows 10 / Windows 11 (x64) で、[.NET 11 が対応するバージョン](https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md)。
 
 非アクティブなウィンドウをスクロールする Windows の設定を有効にしてください。
 
@@ -38,7 +38,7 @@ Windows 10 / Windows 11 (x64) で、[.NET 11 が対応するバージョン](htt
 |---|---|
 | `W10Wheel.NET-<バージョン>-setup.exe` | インストーラー版 (推奨) |
 | `W10Wheel.NET-<バージョン>.zip` | zip 版。インストールせずに、任意のフォルダーで使える |
-| `W10Wheel.NET-<バージョン>-no-runtime.zip` | .NET のランタイムを含まない zip 版 |
+| `W10Wheel.NET-<バージョン>-no-runtime.zip` | .NET のランタイムを含まない zip 版。.NET 11 を別にインストールする必要がある |
 
 ### インストーラー版
 

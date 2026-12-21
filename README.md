@@ -23,7 +23,7 @@ For building it from the source, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Requirements
 
-Windows 10 / Windows 11 (x64), in the [versions supported by .NET 11](https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md). .NET does not have to be installed.
+Windows 10 / Windows 11 (x64), in the [versions supported by .NET 11](https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md).
 
 Turn on the Windows option that scrolls inactive windows:
 
@@ -38,7 +38,7 @@ Download one of these from the [latest release](https://github.com/ykon/w10wheel
 |---|---|
 | `W10Wheel.NET-<version>-setup.exe` | The installer (recommended) |
 | `W10Wheel.NET-<version>.zip` | The zip: runs from any folder without installing |
-| `W10Wheel.NET-<version>-no-runtime.zip` | The zip without the .NET runtime |
+| `W10Wheel.NET-<version>-no-runtime.zip` | The zip without the .NET runtime: .NET 11 must be installed separately |
 
 ### Installer
 
