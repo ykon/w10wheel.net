@@ -216,24 +216,28 @@ let private waitQuiet (acc: ResizeArray<Record>) (quietMs: int) (timeoutMs: int)
             lastChange <- Stopwatch.StartNew()
 
 // Who sent an input that passed W10Wheel (seen by the hook of the agent, called after W10Wheel's): the
-// agent (passed on as it came) or W10Wheel (a resend, a wheel: injected, not marked)
+// agent (marked: passed on as it came), W10Wheel (a resend, a wheel: injected, not marked), or no
+// program (not injected: a device, e.g. a click into the window of the sandbox)
 type Sender =
     | Agent
     | W10Wheel
+    | Physical
 
 // What a scenario got: the events of the window, and those that passed W10Wheel with their sender
 type Seen = { Window: Event list; Hook: (Event * Sender) list }
 
 let private showHook (evs: (Event * Sender) list) =
     if evs.IsEmpty then "nothing"
-    else evs |> List.map (fun (e, by) -> sprintf "%s (%s)" (showEvent e) (match by with Agent -> "agent" | W10Wheel -> "W10Wheel"))
+    else evs |> List.map (fun (e, by) -> sprintf "%s (%s)" (showEvent e) (match by with Agent -> "agent" | W10Wheel -> "W10Wheel" | Physical -> "physical"))
          |> String.concat ", "
 
 let private seenOf (acc: Record seq) =
     let window = acc |> Seq.filter (fun r -> r.Source = Window) |> Seq.choose eventOf |> List.ofSeq
     let hook =
         acc |> Seq.filter (fun r -> r.Source = Hook)
-        |> Seq.choose (fun r -> eventOf r |> Option.map (fun e -> e, (if r.Marked then Agent else W10Wheel)))
+        |> Seq.choose (fun r ->
+            let by = if r.Marked then Agent elif r.Injected then W10Wheel else Physical
+            eventOf r |> Option.map (fun e -> e, by))
         |> List.ofSeq
     { Window = window; Hook = hook }
 
