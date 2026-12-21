@@ -9,7 +9,7 @@
 
     The E2E test builds:
       net   this repository, dotnet publish -p:W10WheelE2E=true (artifacts/e2e/build)
-      java  -JavaRepo, its dist/build-e2e.ps1 (sbt -De2e=true; needs sbt and JDK 25)
+      java  -JavaRepo, its dist/build-e2e.ps1 (sbt -DW10WheelE2E=true; needs sbt and JDK 25)
       rust  -RustRepo, cargo build --release --features e2e (its target/e2e)
 
     The window of the sandbox is opened, as the agent needs a logon (wsb start alone gives none),
@@ -42,6 +42,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Full paths: cargo runs in the Rust repository, where a relative path would be another folder
+$JavaRepo = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($JavaRepo)
+$RustRepo = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RustRepo)
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $work = Join-Path $root 'artifacts\e2e'
@@ -100,6 +104,7 @@ if (-not $NoBuild) {
         Copy-Item (Join-Path $target 'release\W10Wheel.exe') (Join-Path $share 'rust')
     }
 }
+if (-not (Test-Path (Join-Path $share 'agent\W10Wheel.E2E.Agent.exe'))) { throw "The agent is not in $share (run without -NoBuild)" }
 foreach ($v in $Versions) {
     if (-not (Test-Path (Join-Path $share "$v\W10Wheel.exe"))) { throw "The E2E build of $v is not in $share (run without -NoBuild)" }
 }
@@ -114,7 +119,7 @@ $config = @"
   <ClipboardRedirection>Disable</ClipboardRedirection>
   <MappedFolders>
     <MappedFolder>
-      <HostFolder>$share</HostFolder>
+      <HostFolder>$([Security.SecurityElement]::Escape($share))</HostFolder>
       <SandboxFolder>C:\e2e</SandboxFolder>
       <ReadOnly>false</ReadOnly>
     </MappedFolder>
@@ -130,6 +135,7 @@ Add-Type -Namespace E2E -Name User32 -MemberDefinition @'
 '@
 $SW_SHOWMINNOACTIVE = 7
 
+# Written last by the agent, whole (renamed from done.tmp)
 $done = Join-Path $results 'done.txt'
 $before = (Get-Process).Id
 $id = (wsb start --raw -c $config | ConvertFrom-Json).Id
