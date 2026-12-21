@@ -12,9 +12,11 @@
     <WarningLevel>3</WarningLevel>
   </PropertyGroup>
 
-  <!-- The E2E test build (E2E/Run-E2E.ps1: -p:E2E=true), never a release: the inputs of the test
-       agent are taken as physical (Windows.isE2EInput) -->
-  <PropertyGroup Condition="'$(E2E)' == 'true'">
+  <!-- The E2E test build (E2E/Run-E2E.ps1: -p:W10WheelE2E=true), never a release: the inputs of the
+       test agent are taken as physical (Windows.isE2EInput). A name of its own: MSBuild takes the
+       environment variables as properties (a variable E2E of other tools would turn it on), and
+       build/package.ps1 sets it false. -->
+  <PropertyGroup Condition="'$(W10WheelE2E)' == 'true'">
     <DefineConstants>$(DefineConstants);E2E</DefineConstants>
   </PropertyGroup>
 

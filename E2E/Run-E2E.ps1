@@ -8,7 +8,7 @@
     the cursor and clicks there, not on this desktop. The same scenarios run for each version.
 
     The E2E test builds:
-      net   this repository, dotnet publish -p:E2E=true (artifacts/e2e/build)
+      net   this repository, dotnet publish -p:W10WheelE2E=true (artifacts/e2e/build)
       java  -JavaRepo, its dist/build-e2e.ps1 (sbt -De2e=true; needs sbt and JDK 25)
       rust  -RustRepo, cargo build --release --features e2e (its target/e2e)
 
@@ -75,7 +75,7 @@ if (-not $NoBuild) {
         '--artifacts-path', $build, '-o', (Join-Path $share 'agent'))
     if ($Versions -contains 'net') {
         Invoke-Dotnet @('publish', (Join-Path $root 'W10Wheel\W10Wheel.fsproj'), '-c', 'Release', '-r', 'win-x64',
-            '--self-contained', '-p:PublishSingleFile=true', '-p:E2E=true', '--artifacts-path', $build,
+            '--self-contained', '-p:PublishSingleFile=true', '-p:W10WheelE2E=true', '--artifacts-path', $build,
             '-o', (Join-Path $share 'net'))
     }
     if ($Versions -contains 'java') {
