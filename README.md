@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-W10Wheel.NET is a mouse wheel simulator for Windows 10 / 11. Hold a mouse button and move the mouse, or the ball of a trackball, to scroll.
+W10Wheel.NET is a mouse wheel simulator for Windows 10 / 11. It turns the movement of the mouse, or of the ball of a trackball, into scrolling. You can choose how to scroll: move while you hold a button, press and release a button and then move, or use a key instead of a button.
 
 It is the .NET (F#) version of W10Wheel. There are also a [Java version](https://github.com/ykon/w10wheel) and a [Rust version](https://github.com/ykon/w10wheel.rs). They work in almost the same way and share the settings files.
 
