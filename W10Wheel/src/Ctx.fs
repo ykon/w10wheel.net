@@ -1483,7 +1483,7 @@ let private reinstallMouseHook () =
             mouseHookLost ())
 
 let private reinstallKeyboardHook () =
-    if Volatile.Read(&keyboardHook.contents) then
+    if isKeyboardTrigger() then
         setKeyboardHookOf true
         // Not installed where there was none (at the end of a pause): turned off as at a load,
         // not stored (setKeyboardHookOf), and shown by the settings dialog (nothing loaded: a
