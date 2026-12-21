@@ -2,6 +2,14 @@
 
 How to build, test and release W10Wheel.NET. For using it, see the [README](README.md).
 
+## Requirements
+
+- Windows 10 / 11 (x64)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
+- PowerShell 7 (`pwsh`), for the scripts
+- [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`), for the installer only
+- Windows Sandbox, for the E2E tests only
+
 ## Source
 
 W10Wheel.NET is written in F# with Windows Forms, for .NET 11.
@@ -18,8 +26,6 @@ W10Wheel.NET is written in F# with Windows Forms, for .NET 11.
 W10Wheel also has a [Java version](https://github.com/ykon/w10wheel) and a [Rust version](https://github.com/ykon/w10wheel.rs). They share the settings files and the commands (`--sendPause` and so on), so a change to these must be made in all three.
 
 ## Build
-
-Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0).
 
 ```powershell
 dotnet publish W10Wheel/W10Wheel.fsproj -p:PublishProfile=win-x64
@@ -57,7 +63,7 @@ This writes the distribution files to `artifacts/`:
 - `W10Wheel.NET-<version>-no-runtime.zip`
 - `W10Wheel.NET-<version>-setup.exe`
 
-The installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`). Without it, only the zips are made.
+Without Inno Setup 6, only the zips are made.
 
 ## Icons
 

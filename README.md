@@ -66,8 +66,8 @@ Microsoft Edge may block the download of `setup.exe` as "not commonly downloaded
 
 ## Getting started
 
-1. Run `W10Wheel.exe`. An icon appears in the notification area of the taskbar (the tray).
-2. If W10Wheel asks whether to restart as administrator, choose **Restart as administrator** (see [Running as administrator](#running-as-administrator)).
+1. Run `W10Wheel.exe`. If it asks whether to restart as administrator, choose **Restart as administrator** (see [Running as administrator](#running-as-administrator)).
+2. An icon appears in the notification area of the taskbar (the tray): W10Wheel is running.
 3. Hold the right button and move the mouse or the ball: the window under the cursor scrolls. Release the button without moving for a normal right click.
 
 This is the default trigger, RightDrag. Choose another one in the [Trigger page](#triggers) of the settings.
@@ -92,11 +92,11 @@ A program without administrator rights cannot act on the windows of programs run
 
 W10Wheel asks at startup when it is not running as administrator. Check **Do not ask again** and choose **Continue anyway** if you do not need it. You can also use **Restart as administrator** in the General page at any time.
 
-If you enter the password of another account to run it as administrator, the settings files of that account are used.
+If you enter the password of another account to run it as administrator, the settings files of that account are used, and the auto start is registered for that account.
 
 ### Auto start
 
-To start W10Wheel when you sign in, run it as administrator and turn on **Auto start** in the General page. It then starts as administrator without the confirmation of Windows (UAC).
+To start W10Wheel when you sign in, run it as administrator and turn on **Auto start** in the General page. It then starts as administrator, about 10 seconds after you sign in, without the confirmation of Windows (UAC). It always starts with the Default [settings file](#settings-files).
 
 - It is registered as a task of Task Scheduler. Turning it off deletes the task.
 - W10Wheel cannot run twice, so if other auto starts of W10Wheel are found (a shortcut in the Startup folder, for example), it offers to delete them.
@@ -107,9 +107,9 @@ To start W10Wheel when you sign in, run it as administrator and turn on **Auto s
 Choose **Settings...** in the tray menu. A change is applied and saved at once.
 
 - Each setting has a short explanation. Hold the mouse over a control to see the name of the setting in the settings file.
-- To find a setting, type in the box at the top left (Ctrl+F goes to the box, Esc ends the search).
+- To find a setting, type its name, a word of its explanation or its name in the settings file in the box at the top left (Ctrl+F goes to the box, Esc ends the search).
 - A setting that has no use with your current choices is hidden. For example, Dragged Lock appears when a Drag trigger is chosen.
-- **Reset to defaults** resets the settings except the language and the numbers of the custom table.
+- **Reset to defaults** resets the settings of the selected settings file, and its lists of Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start and button remapping are kept.
 - The dialog is dark or light as Windows was when W10Wheel started. Restart W10Wheel after changing the mode.
 
 All the settings are in the [list of settings](#list-of-settings).
@@ -125,8 +125,8 @@ A trigger is the button or the key that starts scrolling. Choose it in the Trigg
 | LR | Press Left and Right together | Left and right clicks are slightly delayed |
 | Left | Press Left, then Right | Only left clicks are delayed |
 | Right | Press Right, then Left | Only right clicks are delayed |
-| LX1, LX2 | Press Left and X1 (X2) together | Left clicks are delayed, right clicks are not |
-| RX1, RX2 | Press Right and X1 (X2) together | Right clicks are delayed, left clicks are not |
+| LX1, LX2 | Press Left and X1 (X2) together | Left and X1 (X2) clicks are delayed, right clicks are not |
+| RX1, RX2 | Press Right and X1 (X2) together | Right and X1 (X2) clicks are delayed, left clicks are not |
 | Middle, X1, X2 | Press the button | |
 | LeftDrag, RightDrag, MiddleDrag, X1Drag, X2Drag | Hold the button and move | Released without moving, the button sends its click |
 
@@ -136,7 +136,7 @@ The two-button triggers delay a click because they wait for the other button.
 
 **The other triggers** start scroll mode:
 
-- Press the trigger and release it soon: scroll mode is locked. Move to scroll, and press any button to end it.
+- Press the trigger and release it soon: scroll mode is locked. Move to scroll, and press any button to end it. With the [keyboard trigger](#keyboard-trigger) on, any key ends it too, and that key press is not sent to the program.
 - Or hold the trigger while you scroll, and release it to end. With two buttons, it is easier to release one of them first than to hold both.
 
 Some trackballs switch to a slow mode when Right and X2 are held together for a while. In that case, release them soon to lock scroll mode, or choose another trigger than RX2.
@@ -173,7 +173,7 @@ The faster you move, the more it scrolls. Choose a table in the Accel Table page
 
 These tables are those of Kensington MouseWorks.
 
-To use a table of your own, click **Edit...** and enter the thresholds and their multipliers. **Copy from** starts from another table. **OK** saves the table and chooses it. The thresholds must be whole numbers of 0 or more in ascending order, and the multipliers numbers of 0 or more.
+To use a table of your own, click **Edit...** and enter the thresholds and their multipliers. **Copy from** starts from another table. **OK** saves the table and chooses it. The thresholds must be whole numbers of 0 or more in ascending order, without duplicates, and the multipliers numbers of 0 or more.
 
 ### Real Wheel Mode
 
@@ -185,18 +185,18 @@ Scrolls a notch at a time, as a real wheel does. The acceleration is not used in
 
 Scrolls in one direction at a time, vertical or horizontal. It is used when Horizontal Scroll is on.
 
-- **Fixed**: keeps the direction of the larger first move.
+- **Fixed**: keeps the direction of the first move.
 - **Switching**: also changes the direction after a large enough move.
 
 ### Button remapping
 
-Replaces a mouse button with another one, for example Right with Middle, or X1 with Right. It works only while W10Wheel runs as administrator.
+Replaces a mouse button with another one, for example to swap Right and Middle, or to use X1 as Right. It works only while W10Wheel runs as administrator.
 
 Choose **Remap Settings...** in the tray menu, check **Enable button remapping**, choose what each button becomes, and click **Apply**. Unlike the other settings, nothing changes until you click it.
 
 - A button can become Left, Right, Middle, X1 (Back), X2 (Forward) or Disable (does nothing). A blank item keeps the button as it is.
 - Left and Right must each be assigned to some button. A button used as the Middle, X1 or X2 trigger does not count, as it scrolls. If you later change the trigger so that Left or Right is lost, remapping is paused until you change it back.
-- The triggers follow the physical buttons. With the RightDrag trigger and Right remapped to Middle, dragging with Right scrolls, and a click with Right sends a middle click.
+- The triggers follow the physical buttons. With the RightDrag trigger and Right and Middle swapped, dragging with Right scrolls, and a click with Right sends a middle click.
 - Buttons are also replaced over the excluded programs, but not while paused.
 - Clicks sent by other software and by Send MiddleClick are not replaced.
 
@@ -250,7 +250,7 @@ Grab and Move (Alt + left drag moves a window, Alt + right drag resizes it) conf
 
 ### Autoscroll of web browsers
 
-With a middle button trigger, a browser may start its own autoscroll when you press the button without moving. To turn it off:
+With the MiddleDrag trigger, a click of the middle button without moving may start the autoscroll of the browser. To turn it off:
 
 - **Firefox**: turn off "Use autoscrolling" in Settings > General > Browsing.
 - **Chrome** and similar browsers: use an extension such as [Disable AutoScroll](https://chromewebstore.google.com/detail/disable-autoscroll/ggakmjgkpoeoiicikoohgojkoehmnhdc) ([source](https://github.com/Slackwise/disable-autoscroll-webextension)).
@@ -289,7 +289,7 @@ Run `W10Wheel.exe` with one of these to control the W10Wheel already running:
 
 The exit code is 1 if no running W10Wheel received the command.
 
-`--sendExit` waits up to 5 seconds until W10Wheel has exited, so you can start it again right after. The exit code is 0 even if it takes longer.
+`--sendExit` waits up to 5 seconds until W10Wheel has exited, so you can usually start it again right after. If it takes longer, the exit code is still 0, but W10Wheel started then may only tell that it is already running.
 
 Run `W10Wheel.exe <name>` to start with the settings of that name (see below). Without a name, it always starts with Default.
 
@@ -306,13 +306,13 @@ You can keep several sets of settings and switch between them with **Properties*
 | H-Scroll Compatibility | `.W10Wheel.hscroll` | `.W10Wheel.Test.hscroll` |
 | Button remapping | `.W10Wheel.remap` | (the same file for all the sets) |
 
-A name cannot start with `--`, have spaces at either end or characters not allowed in file names, or be `Default`.
+A name cannot start with `--`, have spaces at either end or characters not allowed in file names, or be `Default` (in upper or lower case).
 
 ### Editing the files
 
 The files are text files in UTF-8. After editing one while W10Wheel is running, click **Reload** in the settings dialog or run `W10Wheel.exe --sendReloadProp`. Only `.W10Wheel.remap` is not read again until W10Wheel is restarted.
 
-- **`.properties`**: `name=value` on each line, with the names in the [list of settings](#list-of-settings). W10Wheel writes only the settings you change in it, so your other lines and comments (after `#`) are kept.
+- **`.properties`**: `name=value` on each line, with the names in the [list of settings](#list-of-settings). In an existing file, W10Wheel writes only the settings you change in it, so your other lines and comments (after `#`) are kept.
 - **`.exclusions`** and **`.hscroll`**: one program on each line, the full path of an `.exe` or `aumid:` followed by the ID of an app (AUMID). Comments cannot be used. Without a `.hscroll` file, only Explorer is in the list. An empty one means no program.
 - **`.remap`**: `enabled` (`true` / `false`), and `left`, `right`, `middle`, `x1` and `x2` with what the button becomes: `NoChange`, `Left`, `Right`, `Middle`, `X1`, `X2` or `Disabled`. If a value is not valid, remapping is off.
 
@@ -341,7 +341,7 @@ The settings by page of the settings dialog, with their names in the `.propertie
 | Trigger key | `targetVKCode` | See below | `VK_NONCONVERT` | The key of the keyboard trigger |
 | Simultaneous press time | `pollTimeout` | 50-500 (ms) | `200` | How long a two-button trigger waits for the other button |
 | Scroll mode lock time | `scrollLocktime` | 150-500 (ms) | `200` | A trigger released within this time locks scroll mode |
-| Drag threshold | `dragThreshold` | 0-500 (pixels) | `0` | A move up to this is not a drag (Drag triggers). The horizontal and the vertical moves are added up |
+| Drag threshold | `dragThreshold` | 0-500 (pixels) | `0` | A move up to this is not a drag (Drag triggers). The horizontal and the vertical moves are counted separately |
 
 The values of `firstTrigger` are the names of the triggers followed by `Trigger`: `LRTrigger`, `LeftTrigger`, `RightTrigger`, `MiddleTrigger`, `X1Trigger`, `X2Trigger`, `LeftDragTrigger`, `RightDragTrigger`, `MiddleDragTrigger`, `X1DragTrigger`, `X2DragTrigger`, `LX1Trigger`, `LX2Trigger`, `RX1Trigger`, `RX2Trigger`, and `NoneTrigger` (no mouse trigger).
 
@@ -389,7 +389,7 @@ The thresholds are not used while VH Adjuster is on.
 |---|---|---|---|---|
 | Enabled | `vhAdjusterMode` | | `false` | Uses the [VH Adjuster](#vh-adjuster) |
 | Fixed / Switching | `vhAdjusterMethod` | `Fixed`, `Switching` | `Switching` | How the direction is decided |
-| Prefer vertical first | `firstPreferVertical` | | `true` | Prefers vertical for the first direction |
+| Prefer vertical first | `firstPreferVertical` | | `true` | Prefers vertical for the first direction: horizontal only if the horizontal move is more than twice the vertical one |
 | First direction threshold | `firstMinThreshold` | 1-10 | `5` | The first direction is decided by a move above this |
 | Switching threshold | `switchingThreshold` | 10-500 | `50` | A move above this changes the direction (Switching) |
 
