@@ -50,7 +50,7 @@ jobs:
         shell: pwsh
         run: ./build/package.ps1
 
-      - name: Check that the tag matches PROGRAM_VERSION
+      - name: Check that the tag matches PROGRAM_VERSION and has its release notes
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
@@ -59,6 +59,9 @@ jobs:
         run: |
           if ($env:TAG -ne "v$env:VERSION") {
             throw "Tag $env:TAG does not match PROGRAM_VERSION $env:VERSION in W10Wheel/src/AppDef.fs"
+          }
+          if (-not (Test-Path "dist/release-notes/$env:TAG.md")) {
+            throw "dist/release-notes/$env:TAG.md not found"
           }
 
       # archive: false uploads a file as is (otherwise it is wrapped in a zip). Each artifact is
@@ -128,17 +131,8 @@ jobs:
           zip=$(find_file "W10Wheel.NET-${VERSION}.zip") || exit 1
           zip_no_runtime=$(find_file "W10Wheel.NET-${VERSION}-no-runtime.zip") || exit 1
           setup=$(find_file "W10Wheel.NET-${VERSION}-setup.exe") || exit 1
-          # The release notes written for this version (dist/release-notes/<tag>.md, as in the
-          # Java version), else the history line for this version in dist/Readme.ja.txt
-          notes_file="dist/release-notes/${TAG}.md"
-          if [ -f "$notes_file" ]; then
-            notes_args=(--notes-file "$notes_file")
-          else
-            notes=$(grep -m1 -F ": v${VERSION}:" dist/Readme.ja.txt | tr -d '\r' | sed 's/^[[:space:]]*//' || true)
-            notes_args=(--notes "${notes:-W10Wheel.NET v${VERSION}}")
-          fi
           gh release create "$TAG" "$zip" "$zip_no_runtime" "$setup" \
             --draft \
             --verify-tag \
             --title "${VERSION}" \
-            "${notes_args[@]}"
+            --notes-file "dist/release-notes/${TAG}.md"
