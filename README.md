@@ -92,7 +92,7 @@ A program without administrator rights cannot act on the windows of programs run
 
 W10Wheel asks at startup when it is not running as administrator. Check **Do not ask again** and choose **Continue anyway** if you do not need it. You can also use **Restart as administrator** in the General page at any time.
 
-If you enter the password of another account to run it as administrator, the settings files of that account are used, and the auto start is registered for that account.
+If you enter the password of another account to run it as administrator, the settings files of that account are used. If you turn on the auto start then, it is registered for that account too.
 
 ### Auto start
 
