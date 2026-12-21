@@ -57,6 +57,8 @@ extern nativeint CallNextHookEx(nativeint hhk, int nCode, nativeint wParam, nati
 extern uint32 SendInput(uint32 nInputs, INPUT[] pInputs, int cbSize)
 [<DllImport("user32.dll")>]
 extern bool SetCursorPos(int x, int y)
+[<DllImport("user32.dll")>]
+extern bool SetProcessDPIAware()
 [<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
 extern nativeint FindWindowEx(nativeint parent, nativeint after, string cls, string name)
 [<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
@@ -338,7 +340,9 @@ let private startW10Wheel (exe: string) (settings: (string * string) list) =
     let lines = ("adminCheck", "false") :: settings |> List.map (fun (k, v) -> k + "=" + v)
     File.WriteAllLines(propertiesPath, lines)
     let p = Process.Start(exe)
-    if not (waitUntil 30000 (fun () -> commandWindow () <> 0n)) then
+    // Not 30 s if it ends at once
+    waitUntil 30000 (fun () -> p.HasExited || commandWindow () <> 0n) |> ignore
+    if commandWindow () = 0n then
         // Ended: it would hold its lock, and the next start would end at once
         let state =
             if p.HasExited then sprintf "it exited with %d" p.ExitCode
@@ -348,6 +352,7 @@ let private startW10Wheel (exe: string) (settings: (string * string) list) =
                 p.Kill()
                 p.WaitForExit()
                 sprintf "it was running, its windows: %s (screen: %s)" windows screen
+        p.Dispose()
         failwithf "W10Wheel did not get ready (no command window): %s" state
     p
 
@@ -360,6 +365,7 @@ let private exitW10Wheel (p: Process) =
     if not (p.WaitForExit(5000)) then
         p.Kill()
         p.WaitForExit()
+    p.Dispose()
 
 // One attempt: None if passed, else why not. The records to the log.
 let private runScenario (log: string -> unit) (exe: string) (cursor: Drawing.Point) (s: Scenario) =
@@ -405,6 +411,15 @@ let private warmUp (log: string -> unit) =
     inRow >= 20
 
 // The scenarios run for each W10Wheel (its name, as net, java or rust, and its exe), one at a time
+// done.txt, whole: written as done.tmp, then renamed (the runner stops the sandbox once it is there)
+let private writeDone (outDir: string) (text: string) =
+    Directory.CreateDirectory(outDir) |> ignore
+    let tmp = Path.Combine(outDir, "done.tmp")
+    let path = Path.Combine(outDir, "done.txt")
+    File.WriteAllText(tmp, text + "\r\n")
+    if File.Exists(path) then File.Delete(path)
+    File.Move(tmp, path)
+
 let private run (targets: (string * string) list) (outDir: string) (cursor: Drawing.Point) =
     // Over the window: the wheels go to the window under the cursor
     SetCursorPos(cursor.X, cursor.Y) |> ignore
@@ -444,8 +459,7 @@ let private run (targets: (string * string) list) (outDir: string) (cursor: Draw
             result (sprintf "FAIL  %s: %s" title why)
     File.WriteAllLines(Path.Combine(outDir, "results.txt"), results)
     // Last: the runner waits for it
-    File.WriteAllText(Path.Combine(outDir, "done.txt"),
-                      sprintf "scenarios=%d failed=%d flaky=%d\r\n" (targets.Length * scenarios.Length) failed flaky)
+    writeDone outDir (sprintf "scenarios=%d failed=%d flaky=%d" (targets.Length * scenarios.Length) failed flaky)
     if failed = 0 then 0 else 1
 
 [<STAThread>]
@@ -466,21 +480,25 @@ let main argv =
         2
     else
         let outDir = argv.[0]
+        // Pixels, not the logical units of a scaled screen: the capture of the whole screen
+        SetProcessDPIAware() |> ignore
         let form = new TargetForm()
         form.Show()
         let cursor = Drawing.Point(form.Left + form.Width / 2, form.Top + form.Height / 2)
         if SetWindowsHookEx(14, hookProc, GetModuleHandle(null), 0u) = 0n then
-            failwithf "SetWindowsHookEx failed: %d" (Marshal.GetLastWin32Error())
-        let mutable code = 1
-        let worker = Thread(fun () ->
-            try
+            // Told to the runner, which would wait for done.txt until its timeout
+            writeDone outDir (sprintf "error: SetWindowsHookEx failed: %d" (Marshal.GetLastWin32Error()))
+            2
+        else
+            let mutable code = 1
+            let worker = Thread(fun () ->
                 try
-                    code <- run targets outDir cursor
-                with e ->
-                    Directory.CreateDirectory(outDir) |> ignore
-                    File.WriteAllText(Path.Combine(outDir, "done.txt"), "error: " + e.ToString() + "\r\n")
-            finally
-                form.BeginInvoke(Action(fun () -> form.Close())) |> ignore)
-        worker.Start()
-        Application.Run(form)
-        code
+                    try
+                        code <- run targets outDir cursor
+                    with e ->
+                        writeDone outDir ("error: " + e.ToString())
+                finally
+                    form.BeginInvoke(Action(fun () -> form.Close())) |> ignore)
+            worker.Start()
+            Application.Run(form)
+            code
