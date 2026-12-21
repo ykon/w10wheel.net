@@ -63,6 +63,11 @@ let isTriggerKey (ke: KeyboardEvent) =
 let isNoneTriggerKey () =
     getTargetVKCode() = 0
 
+// A key that starts scroll mode: the setting on and a key (not None, from the properties of 2.8.x
+// and before: Keyboard is shown unchecked then, and checking it sets the default key)
+let isKeyboardTrigger () =
+    isKeyboardHook() && not (isNoneTriggerKey())
+
 let isSendMiddleClick () =
     Volatile.Read(&sendMiddleClick.contents)
 
@@ -1111,17 +1116,22 @@ let private setTargetVKCode name =
 // (storeProperties)
 let mutable private storedSettings = Properties.Properties()
 
-// The keyboard hook installed (again) if the keyboard trigger is on (b), else removed. Also removed
-// while paused (Pause): nothing of the keyboard is seen then (the up of a key held when the pause
-// starts passes alone; the trigger key held when it ends passes until its up, keyboardHookInstalled,
-// the other keys pass anyway). Installed again when the pause ends
+// Whether the keyboard hook is to be installed for its setting (b): not without a trigger key (None:
+// the keyboard is not used then, see isKeyboardTrigger), nor while paused
+let private needsKeyboardHook (b: bool) =
+    b && not (isNoneTriggerKey()) && not Pause.Mode
+
+// The keyboard hook installed (again) if the keyboard trigger is on (b, needsKeyboardHook), else
+// removed. Also removed while paused (Pause): nothing of the keyboard is seen then (the up of a key
+// held when the pause starts passes alone; the trigger key held when it ends passes until its up,
+// keyboardHookInstalled, the other keys pass anyway). Installed again when the pause ends
 // (reinstallKeyboardHook). The mouse hook is removed too (see Pause.Mode).
 // From the UI thread: the hook installed and the handler of the keys told on the input thread (the
 // hook is called on the thread that installs it), the failure shown here.
 let private setKeyboardHookOf (b: bool) =
     let failed =
         InputThread.invoke (fun () ->
-            let b = b && not Pause.Mode
+            let b = needsKeyboardHook b
             match WinHook.setOrUnsetKeyboardHook b with
             | WinHook.Failed err ->
                 Volatile.Write(keyboardHook, false)
@@ -2401,8 +2411,8 @@ let private getShownMouseTrigger () =
     let t = getFirstTrigger()
     if t.IsNone then lastMouseTrigger else t
 
-// Not None: Keyboard unchecked turns the keyboard trigger off. (None, the hook without a trigger
-// key, is still read from the properties: the dialog then shows no key.)
+// Not None: Keyboard unchecked turns the keyboard trigger off. (None, no trigger key, is still
+// read from the properties: the dialog then shows no key, and the keyboard hook is not installed.)
 let private keyboardItems =
     [DataID.VK_TAB, " (Tab)"; DataID.VK_PAUSE, " (Pause)"; DataID.VK_CAPITAL, " (Caps Lock)";
      DataID.VK_CONVERT, " (Henkan)"; DataID.VK_NONCONVERT, " (Muhenkan)";
@@ -2560,9 +2570,6 @@ let private createSettingsDialog () =
     general.AddStatus(autoStartNote)
 
     let trigger = dialog.AddPage "Trigger"
-    // A key that starts scroll mode: the hook on and a key (not None, from the properties of 2.8.x
-    // and before: Keyboard is shown unchecked then, and checking it sets the default key)
-    let isKeyboardTrigger () = getBooleanOfName DataID.keyboardHook && not (isNoneTriggerKey())
     // Mouse unchecked is the trigger None, as Keyboard unchecked is the keyboard hook off
     trigger.AddCheckComboBox("Mouse", (fun () -> not (isNoneTrigger())),
                              (fun b -> setTrigger (if b then lastMouseTrigger.Name else DataID.None)),
@@ -3006,6 +3013,7 @@ module internal ForTests =
     let setBoolean (name: string) (b: bool) = setBooleanOfName name b
     let setSendMiddleClick (b: bool) = Volatile.Write(sendMiddleClick, b)
     let setDraggedLock (b: bool) = Scroll.DraggedLock <- b
+    let needsKeyboardHook (b: bool) = needsKeyboardHook b
     // The keyboard hook removed (setKeyboardHookOf), replaced after Windows removed the old one, or
     // installed where there was none
     let keyboardHookRemoved () = changeKeyboardTrigger (getTargetVKCode()) false
