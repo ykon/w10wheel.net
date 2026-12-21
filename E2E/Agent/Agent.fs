@@ -429,6 +429,10 @@ type Scenario =
       // None if what the window and the hook got is right, else why not
       Check: Seen -> string option }
 
+// What a scenario does not give
+let private plain =
+    { Name = ""; Settings = []; Remap = []; Steps = []; Check = fun _ -> Some "the scenario has no check" }
+
 let private moveDown = List.replicate 10 (Move(0, 10))
 let private moveRight = List.replicate 10 (Move(10, 0))
 
@@ -486,90 +490,92 @@ let private scrollsThenClick (button: string) (sender: Sender) (seen: Seen) =
     else scrollsDown { Window = first; Hook = hookKeys seen }
 
 let scenarios: Scenario list = [
-    { Name = "RightDrag: a drag scrolls, the right button does not reach the window"
-      Settings = [ "firstTrigger", "RightDrag" ]
-      Remap = []
-      Steps = [ Press R ] @ moveDown @ [ Release R ]
-      Check = scrollsDown }
-    { Name = "LR: both buttons and a move scroll, no button reaches the window"
-      Settings = [ "firstTrigger", "LR" ]
-      Remap = []
-      Steps = [ Press L; Press R ] @ moveDown @ [ Release L; Release R ]
-      Check = scrollsDown }
-    { Name = "LR: a left click alone is held, then sent again as a click"
-      Settings = [ "firstTrigger", "LR" ]
-      Remap = []
-      Steps = [ Press L; Release L ]
-      Check = clickResent "L" [] }
-    { Name = "RightDrag: a right click without a move is held, then sent again as a click"
-      Settings = [ "firstTrigger", "RightDrag" ]
-      Remap = []
-      Steps = [ Press R; Release R ]
-      Check = clickResent "R" [ ContextMenu ] }
-    { Name = "Middle: a move with the button down scrolls, the middle button does not reach the window"
-      Settings = [ "firstTrigger", "Middle" ]
-      Remap = []
-      Steps = [ Press M ] @ moveDown @ [ Release M ]
-      Check = scrollsDown }
+    { plain with
+        Name = "RightDrag: a drag scrolls, the right button does not reach the window"
+        Settings = [ "firstTrigger", "RightDrag" ]
+        Steps = [ Press R ] @ moveDown @ [ Release R ]
+        Check = scrollsDown }
+    { plain with
+        Name = "LR: both buttons and a move scroll, no button reaches the window"
+        Settings = [ "firstTrigger", "LR" ]
+        Steps = [ Press L; Press R ] @ moveDown @ [ Release L; Release R ]
+        Check = scrollsDown }
+    { plain with
+        Name = "LR: a left click alone is held, then sent again as a click"
+        Settings = [ "firstTrigger", "LR" ]
+        Steps = [ Press L; Release L ]
+        Check = clickResent "L" [] }
+    { plain with
+        Name = "RightDrag: a right click without a move is held, then sent again as a click"
+        Settings = [ "firstTrigger", "RightDrag" ]
+        Steps = [ Press R; Release R ]
+        Check = clickResent "R" [ ContextMenu ] }
+    { plain with
+        Name = "Middle: a move with the button down scrolls, the middle button does not reach the window"
+        Settings = [ "firstTrigger", "Middle" ]
+        Steps = [ Press M ] @ moveDown @ [ Release M ]
+        Check = scrollsDown }
     // The threshold is of each move (75 pixels by default): the moves here are of 10
-    { Name = "RightDrag, horizontalThreshold 0: a drag to the right scrolls right"
-      Settings = [ "firstTrigger", "RightDrag"; "horizontalThreshold", "0" ]
-      Remap = []
-      Steps = [ Press R ] @ moveRight @ [ Release R ]
-      Check = scrollsRight }
-    { Name = "RightDrag, reverseScroll: a drag down scrolls up"
-      Settings = [ "firstTrigger", "RightDrag"; "reverseScroll", "true" ]
-      Remap = []
-      Steps = [ Press R ] @ moveDown @ [ Release R ]
-      Check = scrollsUp }
-    { Name = "RightDrag, paused then resumed: a drag passes as it came, then scrolls"
-      Settings = [ "firstTrigger", "RightDrag" ]
-      Remap = []
-      Steps = [ SetPaused true; Press R ] @ moveDown @ [ Release R; SetPaused false; Press R ] @ moveDown @ [ Release R ]
-      Check = passesThenScrolls [] }
-    { Name = "RightDrag, reloaded with reverseScroll: a drag down scrolls up"
-      Settings = [ "firstTrigger", "RightDrag" ]
-      Remap = []
-      Steps = [ Reload [ "firstTrigger", "RightDrag"; "reverseScroll", "true" ]; Press R ] @ moveDown @ [ Release R ]
-      Check = scrollsUp }
-    { Name = "X1: a move with the button down scrolls, the X1 button does not reach the window"
-      Settings = [ "firstTrigger", "X1" ]
-      Remap = []
-      Steps = [ Press X1 ] @ moveDown @ [ Release X1 ]
-      Check = scrollsDown }
-    { Name = "X2Drag: an X2 click without a move is held, then sent again as a click"
-      Settings = [ "firstTrigger", "X2Drag" ]
-      Remap = []
-      Steps = [ Press X2; Release X2 ]
-      Check = clickResent "X2" [] }
-    { Name = "RightDrag, X1 remapped to Right: an X1 click is a right click"
-      Settings = [ "firstTrigger", "RightDrag" ]
-      Remap = [ "right", "Middle"; "x1", "Right" ]
-      Steps = [ Press X1; Release X1 ]
-      Check = clickResent "R" [ ContextMenu ] }
+    { plain with
+        Name = "RightDrag, horizontalThreshold 0: a drag to the right scrolls right"
+        Settings = [ "firstTrigger", "RightDrag"; "horizontalThreshold", "0" ]
+        Steps = [ Press R ] @ moveRight @ [ Release R ]
+        Check = scrollsRight }
+    { plain with
+        Name = "RightDrag, reverseScroll: a drag down scrolls up"
+        Settings = [ "firstTrigger", "RightDrag"; "reverseScroll", "true" ]
+        Steps = [ Press R ] @ moveDown @ [ Release R ]
+        Check = scrollsUp }
+    { plain with
+        Name = "RightDrag, paused then resumed: a drag passes as it came, then scrolls"
+        Settings = [ "firstTrigger", "RightDrag" ]
+        Steps = [ SetPaused true; Press R ] @ moveDown @ [ Release R; SetPaused false; Press R ] @ moveDown @ [ Release R ]
+        Check = passesThenScrolls [] }
+    { plain with
+        Name = "RightDrag, reloaded with reverseScroll: a drag down scrolls up"
+        Settings = [ "firstTrigger", "RightDrag" ]
+        Steps = [ Reload [ "firstTrigger", "RightDrag"; "reverseScroll", "true" ]; Press R ] @ moveDown @ [ Release R ]
+        Check = scrollsUp }
+    { plain with
+        Name = "X1: a move with the button down scrolls, the X1 button does not reach the window"
+        Settings = [ "firstTrigger", "X1" ]
+        Steps = [ Press X1 ] @ moveDown @ [ Release X1 ]
+        Check = scrollsDown }
+    { plain with
+        Name = "X2Drag: an X2 click without a move is held, then sent again as a click"
+        Settings = [ "firstTrigger", "X2Drag" ]
+        Steps = [ Press X2; Release X2 ]
+        Check = clickResent "X2" [] }
+    { plain with
+        Name = "RightDrag, X1 remapped to Right: an X1 click is a right click"
+        Settings = [ "firstTrigger", "RightDrag" ]
+        Remap = [ "right", "Middle"; "x1", "Right" ]
+        Steps = [ Press X1; Release X1 ]
+        Check = clickResent "R" [ ContextMenu ] }
     // The trigger is the physical button, the click of it is the one it is remapped to
-    { Name = "RightDrag, Right remapped to Middle: a right drag scrolls, a right click is a middle click"
-      Settings = [ "firstTrigger", "RightDrag" ]
-      Remap = [ "right", "Middle"; "x1", "Right" ]
-      Steps = [ Press R ] @ moveDown @ [ Release R; Pause 300; Press R; Release R ]
-      Check = scrollsThenClick "M" W10Wheel }
-    { Name = "Keyboard: a move with the key down scrolls, the key does not pass"
-      Settings = [ "firstTrigger", "RightDrag"; "keyboardHook", "true"; "targetVKCode", "VK_NONCONVERT" ]
-      Remap = []
-      Steps = [ PressKey NonConvert ] @ moveDown @ [ ReleaseKey NonConvert ]
-      Check = scrollsDown }
+    { plain with
+        Name = "RightDrag, Right remapped to Middle: a right drag scrolls, a right click is a middle click"
+        Settings = [ "firstTrigger", "RightDrag" ]
+        Remap = [ "right", "Middle"; "x1", "Right" ]
+        Steps = [ Press R ] @ moveDown @ [ Release R; Pause 300; Press R; Release R ]
+        Check = scrollsThenClick "M" W10Wheel }
+    { plain with
+        Name = "Keyboard: a move with the key down scrolls, the key does not pass"
+        Settings = [ "firstTrigger", "RightDrag"; "keyboardHook", "true"; "targetVKCode", "VK_NONCONVERT" ]
+        Steps = [ PressKey NonConvert ] @ moveDown @ [ ReleaseKey NonConvert ]
+        Check = scrollsDown }
     // Released within scrollLocktime (200 ms). In scroll mode, the left button would end it and not pass.
-    { Name = "Keyboard: a short press scrolls until the next one, a click passes then"
-      Settings = [ "firstTrigger", "RightDrag"; "keyboardHook", "true"; "targetVKCode", "VK_NONCONVERT" ]
-      Remap = []
-      Steps = [ PressKey NonConvert; ReleaseKey NonConvert ] @ moveDown
-              @ [ PressKey NonConvert; ReleaseKey NonConvert; Press L; Release L ]
-      Check = scrollsThenClick "L" Agent }
-    { Name = "RightDrag, ignoreDragWithCtrl: a drag with Ctrl passes as it came, one without scrolls"
-      Settings = [ "firstTrigger", "RightDrag"; "ignoreDragWithCtrl", "true" ]
-      Remap = []
-      Steps = [ PressKey Ctrl; Press R ] @ moveDown @ [ Release R; ReleaseKey Ctrl; Press R ] @ moveDown @ [ Release R ]
-      Check = passesThenScrolls [ KeyDown "Ctrl"; KeyUp "Ctrl" ] } ]
+    { plain with
+        Name = "Keyboard: a short press scrolls until the next one, a click passes then"
+        Settings = [ "firstTrigger", "RightDrag"; "keyboardHook", "true"; "targetVKCode", "VK_NONCONVERT" ]
+        Steps = [ PressKey NonConvert; ReleaseKey NonConvert ] @ moveDown
+                @ [ PressKey NonConvert; ReleaseKey NonConvert; Press L; Release L ]
+        Check = scrollsThenClick "L" Agent }
+    { plain with
+        Name = "RightDrag, ignoreDragWithCtrl: a drag with Ctrl passes as it came, one without scrolls"
+        Settings = [ "firstTrigger", "RightDrag"; "ignoreDragWithCtrl", "true" ]
+        Steps = [ PressKey Ctrl; Press R ] @ moveDown @ [ Release R; ReleaseKey Ctrl; Press R ] @ moveDown @ [ Release R ]
+        Check = passesThenScrolls [ KeyDown "Ctrl"; KeyUp "Ctrl" ] } ]
 
 // The top-level windows of a process (class, title, whether visible): what a W10Wheel that did not
 // get ready shows
