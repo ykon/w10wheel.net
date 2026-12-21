@@ -1,13 +1,19 @@
 <#
 .SYNOPSIS
-    Runs the E2E tests of W10Wheel.NET in Windows Sandbox.
+    Runs the E2E tests of W10Wheel.NET, W10Wheel (Java) and W10Wheel.rs in Windows Sandbox.
 
 .DESCRIPTION
-    Builds the E2E test build of W10Wheel.exe (-p:E2E=true: the inputs of the test agent are taken
-    as physical; never a release) and the test agent (E2E/Agent), then runs the agent in Windows
-    Sandbox: it moves the cursor and clicks there, not on this desktop. The window of the sandbox is
-    opened, as the agent needs a logon (wsb start alone gives none), and minimized at once: it may
-    take the focus while it opens. The sandbox is stopped at the end.
+    Builds the E2E test build of each version (the inputs of the test agent are taken as physical;
+    never a release) and the test agent (E2E/Agent), then runs the agent in Windows Sandbox: it moves
+    the cursor and clicks there, not on this desktop. The same scenarios run for each version.
+
+    The E2E test builds:
+      net   this repository, dotnet publish -p:E2E=true (artifacts/e2e/build)
+      java  -JavaRepo, its dist/build-e2e.ps1 (sbt -De2e=true; needs sbt and JDK 25)
+      rust  -RustRepo, cargo build --release --features e2e (its target/e2e)
+
+    The window of the sandbox is opened, as the agent needs a logon (wsb start alone gives none),
+    and minimized at once: it may take the focus while it opens. The sandbox is stopped at the end.
 
     Windows Sandbox must be enabled, with wsb.exe (Windows 11 24H2 and later). It runs one at a
     time: none may be running already.
@@ -18,8 +24,17 @@
 
 .EXAMPLE
     pwsh E2E/Run-E2E.ps1
+
+.EXAMPLE
+    pwsh E2E/Run-E2E.ps1 -Versions net
 #>
 param(
+    # The versions to test
+    [ValidateSet('net', 'java', 'rust')]
+    [string[]]$Versions = @('net', 'java', 'rust'),
+    # The repositories of the other versions: by default next to this one
+    [string]$JavaRepo = (Join-Path $PSScriptRoot '..\..\w10wheel'),
+    [string]$RustRepo = (Join-Path $PSScriptRoot '..\..\w10wheel.rs'),
     # Run with the files built before
     [switch]$NoBuild,
     # The longest wait for the agent, in seconds
@@ -56,11 +71,37 @@ if (-not $NoBuild) {
     # Their bin and obj in artifacts/e2e/build: not those of the builds of a release
     $build = Join-Path $work 'build'
     if (Test-Path $share) { Remove-Item $share -Recurse -Force }
-    Invoke-Dotnet @('publish', (Join-Path $root 'W10Wheel\W10Wheel.fsproj'), '-c', 'Release', '-r', 'win-x64',
-        '--self-contained', '-p:PublishSingleFile=true', '-p:E2E=true', '--artifacts-path', $build,
-        '-o', (Join-Path $share 'W10Wheel'))
     Invoke-Dotnet @('build', (Join-Path $root 'E2E\Agent\W10Wheel.E2E.Agent.fsproj'), '-c', 'Release',
         '--artifacts-path', $build, '-o', (Join-Path $share 'agent'))
+    if ($Versions -contains 'net') {
+        Invoke-Dotnet @('publish', (Join-Path $root 'W10Wheel\W10Wheel.fsproj'), '-c', 'Release', '-r', 'win-x64',
+            '--self-contained', '-p:PublishSingleFile=true', '-p:E2E=true', '--artifacts-path', $build,
+            '-o', (Join-Path $share 'net'))
+    }
+    if ($Versions -contains 'java') {
+        $script = Join-Path $JavaRepo 'dist\build-e2e.ps1'
+        if (-not (Test-Path $script)) { throw "$script not found (-JavaRepo: the repository of W10Wheel, with its E2E build)" }
+        & $script -OutDir (Join-Path $share 'java')
+    }
+    if ($Versions -contains 'rust') {
+        if (-not (Test-Path (Join-Path $RustRepo 'Cargo.toml'))) { throw "$RustRepo is not the repository of W10Wheel.rs (-RustRepo)" }
+        # Its own target folder: not target/release, which build/package.ps1 packages. Run in the
+        # repository: cargo reads .cargo/config.toml (crt-static: no vcruntime140.dll, which the
+        # sandbox has not) from the current folder, not from the manifest's.
+        $target = Join-Path $RustRepo 'target\e2e'
+        Push-Location $RustRepo
+        try {
+            cargo build --release --locked --features e2e --target-dir $target
+        } finally {
+            Pop-Location
+        }
+        if ($LASTEXITCODE -ne 0) { throw "cargo build failed (exit code $LASTEXITCODE)" }
+        New-Item (Join-Path $share 'rust') -ItemType Directory -Force | Out-Null
+        Copy-Item (Join-Path $target 'release\W10Wheel.exe') (Join-Path $share 'rust')
+    }
+}
+foreach ($v in $Versions) {
+    if (-not (Test-Path (Join-Path $share "$v\W10Wheel.exe"))) { throw "The E2E build of $v is not in $share (run without -NoBuild)" }
 }
 if (Test-Path $results) { Remove-Item $results -Recurse -Force }
 New-Item $results -ItemType Directory | Out-Null
@@ -79,7 +120,7 @@ $config = @"
     </MappedFolder>
   </MappedFolders>
   <LogonCommand>
-    <Command>C:\e2e\agent\W10Wheel.E2E.Agent.exe C:\e2e\W10Wheel\W10Wheel.exe C:\e2e\results</Command>
+    <Command>C:\e2e\agent\W10Wheel.E2E.Agent.exe C:\e2e\results $(($Versions | ForEach-Object { "$_=C:\e2e\$_\W10Wheel.exe" }) -join ' ')</Command>
   </LogonCommand>
 </Configuration>
 "@

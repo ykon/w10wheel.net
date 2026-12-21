@@ -66,6 +66,19 @@ extern nativeint SendMessageTimeout(nativeint hWnd, uint32 msg, nativeint wParam
 [<DllImport("kernel32.dll", CharSet = CharSet.Unicode)>]
 extern nativeint GetModuleHandle(string name)
 
+type EnumWindowsProc = delegate of nativeint * nativeint -> bool
+
+[<DllImport("user32.dll")>]
+extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nativeint lParam)
+[<DllImport("user32.dll")>]
+extern uint32 GetWindowThreadProcessId(nativeint hWnd, uint32& processId)
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern int GetWindowText(nativeint hWnd, Text.StringBuilder text, int maxCount)
+[<DllImport("user32.dll", CharSet = CharSet.Unicode)>]
+extern int GetClassName(nativeint hWnd, Text.StringBuilder name, int maxCount)
+[<DllImport("user32.dll")>]
+extern bool IsWindowVisible(nativeint hWnd)
+
 // What the hook (passed on by W10Wheel, or sent by it) or the window got
 type Source =
     | Hook
@@ -249,13 +262,55 @@ let private commandWindow () = FindWindowEx(HWND_MESSAGE, 0n, COMMAND_CLASS, nul
 let private propertiesPath =
     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".W10Wheel.properties")
 
-// Started with the settings: ready once its command window is made (after its hooks)
+// The top-level windows of a process (class, title, whether visible): what a W10Wheel that did not
+// get ready shows
+let private windowsOf (pid: int) =
+    let found = ResizeArray<string>()
+    let proc = EnumWindowsProc(fun hwnd _ ->
+        let mutable owner = 0u
+        GetWindowThreadProcessId(hwnd, &owner) |> ignore
+        if int owner = pid then
+            let text = Text.StringBuilder(256)
+            let cls = Text.StringBuilder(256)
+            GetWindowText(hwnd, text, text.Capacity) |> ignore
+            GetClassName(hwnd, cls, cls.Capacity) |> ignore
+            found.Add(sprintf "%s \"%O\"%s" (cls.ToString()) text (if IsWindowVisible(hwnd) then " visible" else ""))
+        true)
+    EnumWindows(proc, 0n) |> ignore
+    GC.KeepAlive(proc)
+    if found.Count = 0 then "none" else String.Join("; ", found)
+
+// The screen of the sandbox (not of a user: the agent runs in the sandbox only), to see a dialog
+let mutable private captureDir = ""
+let mutable private captures = 0
+
+let private captureScreen () =
+    captures <- captures + 1
+    let path = Path.Combine(captureDir, sprintf "screen-%d.png" captures)
+    let bounds = SystemInformation.VirtualScreen
+    use bmp = new Drawing.Bitmap(bounds.Width, bounds.Height)
+    use g = Drawing.Graphics.FromImage(bmp)
+    g.CopyFromScreen(bounds.Location, Drawing.Point.Empty, bounds.Size)
+    bmp.Save(path, Drawing.Imaging.ImageFormat.Png)
+    Path.GetFileName(path)
+
+// Started with the settings (the same file for the three versions): ready once its command window
+// is made (after its hooks). 30 s: the Java version starts a JVM.
 let private startW10Wheel (exe: string) (settings: (string * string) list) =
     let lines = ("adminCheck", "false") :: settings |> List.map (fun (k, v) -> k + "=" + v)
     File.WriteAllLines(propertiesPath, lines)
     let p = Process.Start(exe)
-    if not (waitUntil 20000 (fun () -> commandWindow () <> 0n)) then
-        failwith "W10Wheel did not get ready (no command window)"
+    if not (waitUntil 30000 (fun () -> commandWindow () <> 0n)) then
+        // Ended: it would hold its lock, and the next start would end at once
+        let state =
+            if p.HasExited then sprintf "it exited with %d" p.ExitCode
+            else
+                let windows = windowsOf p.Id
+                let screen = (try captureScreen () with e -> "no capture: " + e.Message)
+                p.Kill()
+                p.WaitForExit()
+                sprintf "it was running, its windows: %s (screen: %s)" windows screen
+        failwithf "W10Wheel did not get ready (no command window): %s" state
     p
 
 let private exitW10Wheel (p: Process) =
@@ -312,10 +367,12 @@ let private warmUp (log: string -> unit) =
     log (sprintf "wheels of 100 got: hook %d, window %d" (count Hook) (count Window))
     inRow >= 20
 
-let private run (exe: string) (outDir: string) (cursor: Drawing.Point) =
+// The scenarios run for each W10Wheel (its name, as net, java or rust, and its exe), one at a time
+let private run (targets: (string * string) list) (outDir: string) (cursor: Drawing.Point) =
     // Over the window: the wheels go to the window under the cursor
     SetCursorPos(cursor.X, cursor.Y) |> ignore
     Directory.CreateDirectory(outDir) |> ignore
+    captureDir <- outDir
     use logFile = new StreamWriter(Path.Combine(outDir, "log.txt"))
     let log (s: string) =
         logFile.WriteLine(s)
@@ -324,13 +381,14 @@ let private run (exe: string) (outDir: string) (cursor: Drawing.Point) =
     let result (s: string) =
         results.Add(s)
         log s
-    log (sprintf "user=%s os=%O screen=%O exe=%s" Environment.UserName Environment.OSVersion.Version SystemInformation.VirtualScreen exe)
+    log (sprintf "user=%s os=%O screen=%O" Environment.UserName Environment.OSVersion.Version SystemInformation.VirtualScreen)
     let ready = warmUp log
     result (sprintf "warm-up: %s" (if ready then "ready" else "not ready (the scenarios may fail for the sandbox)"))
     let mutable failed = 0
     let mutable flaky = 0
-    for s in scenarios do
-        log ("== " + s.Name)
+    for (name, exe), s in List.allPairs targets scenarios do
+        let title = sprintf "[%s] %s" name s.Name
+        log (sprintf "== %s (%s)" title exe)
         // A second attempt for a failure: the hook may miss an input (see warmUp)
         let rec attempt n =
             log (sprintf "  attempt %d" n)
@@ -340,31 +398,37 @@ let private run (exe: string) (outDir: string) (cursor: Drawing.Point) =
                 log ("  failed: " + why)
                 if n < 2 then attempt (n + 1) else Some why, n
         match attempt 1 with
-        | None, 1 -> result ("PASS  " + s.Name)
+        | None, 1 -> result ("PASS  " + title)
         | None, _ ->
             flaky <- flaky + 1
-            result ("PASS  " + s.Name + " (on the second attempt)")
+            result ("PASS  " + title + " (on the second attempt)")
         | Some why, _ ->
             failed <- failed + 1
-            result (sprintf "FAIL  %s: %s" s.Name why)
+            result (sprintf "FAIL  %s: %s" title why)
     File.WriteAllLines(Path.Combine(outDir, "results.txt"), results)
     // Last: the runner waits for it
     File.WriteAllText(Path.Combine(outDir, "done.txt"),
-                      sprintf "scenarios=%d failed=%d flaky=%d\r\n" scenarios.Length failed flaky)
+                      sprintf "scenarios=%d failed=%d flaky=%d\r\n" (targets.Length * scenarios.Length) failed flaky)
     if failed = 0 then 0 else 1
 
 [<STAThread>]
 [<EntryPoint>]
 let main argv =
-    if argv.Length < 2 then
-        MessageBox.Show("W10Wheel.E2E.Agent <W10Wheel.exe> <results folder>") |> ignore
+    // The results folder, then name=exe for each W10Wheel (e.g. net=C:\e2e\net\W10Wheel.exe)
+    let targets =
+        argv |> Array.skip (min 1 argv.Length) |> Array.choose (fun a ->
+            match a.Split([| '=' |], 2) with
+            | [| name; exe |] -> Some(name, exe)
+            | _ -> None) |> List.ofArray
+    if targets.IsEmpty || targets.Length <> argv.Length - 1 then
+        MessageBox.Show("W10Wheel.E2E.Agent <results folder> <name>=<W10Wheel.exe>...") |> ignore
         2
     // Not on a desktop of a user: it would move their cursor and click
     elif Environment.UserName <> "WDAGUtilityAccount" then
         MessageBox.Show("The E2E agent runs in Windows Sandbox only (E2E/Run-E2E.ps1).") |> ignore
         2
     else
-        let exe, outDir = argv.[0], argv.[1]
+        let outDir = argv.[0]
         let form = new TargetForm()
         form.Show()
         let cursor = Drawing.Point(form.Left + form.Width / 2, form.Top + form.Height / 2)
@@ -374,7 +438,7 @@ let main argv =
         let worker = Thread(fun () ->
             try
                 try
-                    code <- run exe outDir cursor
+                    code <- run targets outDir cursor
                 with e ->
                     Directory.CreateDirectory(outDir) |> ignore
                     File.WriteAllText(Path.Combine(outDir, "done.txt"), "error: " + e.ToString() + "\r\n")
