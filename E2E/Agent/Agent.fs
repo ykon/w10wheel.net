@@ -96,6 +96,9 @@ extern nativeint SendMessageTimeout(nativeint hWnd, uint32 msg, nativeint wParam
 [<DllImport("kernel32.dll", CharSet = CharSet.Unicode)>]
 extern nativeint GetModuleHandle(string name)
 
+[<DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)>]
+extern bool QueryFullProcessImageName(nativeint hProcess, uint32 flags, Text.StringBuilder exeName, uint32& size)
+
 type EnumWindowsProc = delegate of nativeint * nativeint -> bool
 
 [<DllImport("user32.dll")>]
@@ -309,6 +312,22 @@ let private writeRemap (remap: (string * string) list) =
     if remap.IsEmpty then File.Delete(remapPath)
     else File.WriteAllLines(remapPath, ("enabled", "true") :: remap |> List.map (fun (k, v) -> k + "=" + v))
 
+// The excluded programs (a file of its own): none if empty
+let private exclusionsPath = Path.ChangeExtension(propertiesPath, ".exclusions")
+
+let private writeExclusions (programs: string list) =
+    if programs.IsEmpty then File.Delete(exclusionsPath)
+    else File.WriteAllLines(exclusionsPath, programs)
+
+// The path of the agent, the program of the window, as W10Wheel asks it of Windows
+let private agentPath =
+    let path = Text.StringBuilder(1024)
+    let mutable size = uint32 path.Capacity
+    use self = Process.GetCurrentProcess()
+    if not (QueryFullProcessImageName(self.Handle, 0u, path, &size)) then
+        failwithf "QueryFullProcessImageName failed: %d" (Marshal.GetLastWin32Error())
+    path.ToString()
+
 // The steps of a scenario: the inputs, and the commands to W10Wheel
 type Button =
     | L
@@ -333,6 +352,8 @@ type Step =
     | SetPaused of bool
     // The settings file written with these, then loaded again
     | Reload of (string * string) list
+    // The excluded programs written, then loaded again (with the settings, as they are)
+    | Exclude of string list
 
 let private send (flags: uint32) (dx: int) (dy: int) (data: uint32) =
     let inputs = [| INPUT(MOUSEINPUT(dx, dy, data, flags)) |]
@@ -362,6 +383,9 @@ let private runStep = function
     | SetPaused paused -> runCommand (if paused then W10_MESSAGE_PAUSE else W10_MESSAGE_RESUME)
     | Reload settings ->
         writeSettings settings
+        runCommand W10_MESSAGE_RELOAD_PROP
+    | Exclude programs ->
+        writeExclusions programs
         runCommand W10_MESSAGE_RELOAD_PROP
 
 let private waitUntil (timeoutMs: int) (f: unit -> bool) =
@@ -425,13 +449,16 @@ type Scenario =
       Settings: (string * string) list
       // The buttons remapped (left, right, middle, x1, x2)
       Remap: (string * string) list
+      // The excluded programs
+      Excluded: string list
       Steps: Step list
       // None if what the window and the hook got is right, else why not
       Check: Seen -> string option }
 
 // What a scenario does not give
 let private plain =
-    { Name = ""; Settings = []; Remap = []; Steps = []; Check = fun _ -> Some "the scenario has no check" }
+    { Name = ""; Settings = []; Remap = []; Excluded = []; Steps = []
+      Check = fun _ -> Some "the scenario has no check" }
 
 let private moveDown = List.replicate 10 (Move(0, 10))
 let private moveRight = List.replicate 10 (Move(10, 0))
@@ -461,8 +488,8 @@ let private clickResent (button: string) (thenGot: Event list) (seen: Seen) =
         Some("not the click resent by W10Wheel: " + showHook (hookButtons seen))
     else None
 
-// First a right drag (moveDown) passed on as it came (paused, or with a modifier key), all its moves
-// too, then a scroll down. The keys: those sent, passed on too.
+// First a right drag (moveDown) passed on as it came (paused, with a modifier key, or over an excluded
+// program), all its moves too, then a scroll down. The keys: those sent, passed on too.
 let private passesThenScrolls (keys: Event list) (seen: Seen) =
     let click = [ Down "R"; Up "R"; ContextMenu ]
     let dragged =
@@ -575,7 +602,13 @@ let scenarios: Scenario list = [
         Name = "RightDrag, ignoreDragWithCtrl: a drag with Ctrl passes as it came, one without scrolls"
         Settings = [ "firstTrigger", "RightDrag"; "ignoreDragWithCtrl", "true" ]
         Steps = [ PressKey Ctrl; Press R ] @ moveDown @ [ Release R; ReleaseKey Ctrl; Press R ] @ moveDown @ [ Release R ]
-        Check = passesThenScrolls [ KeyDown "Ctrl"; KeyUp "Ctrl" ] } ]
+        Check = passesThenScrolls [ KeyDown "Ctrl"; KeyUp "Ctrl" ] }
+    { plain with
+        Name = "RightDrag, the program excluded then not: a drag passes as it came, then scrolls"
+        Settings = [ "firstTrigger", "RightDrag" ]
+        Excluded = [ agentPath ]
+        Steps = [ Press R ] @ moveDown @ [ Release R; Exclude []; Press R ] @ moveDown @ [ Release R ]
+        Check = passesThenScrolls [] } ]
 
 // The top-level windows of a process (class, title, whether visible): what a W10Wheel that did not
 // get ready shows
@@ -611,9 +644,10 @@ let private captureScreen () =
 
 // Started with the settings: ready once its command window
 // is made (after its hooks). 30 s: the Java version starts a JVM.
-let private startW10Wheel (exe: string) (settings: (string * string) list) (remap: (string * string) list) =
-    writeSettings settings
-    writeRemap remap
+let private startW10Wheel (exe: string) (s: Scenario) =
+    writeSettings s.Settings
+    writeRemap s.Remap
+    writeExclusions s.Excluded
     let p = Process.Start(exe)
     // Not 30 s if it ends at once
     waitUntil 30000 (fun () -> p.HasExited || commandWindow () <> 0n) |> ignore
@@ -640,7 +674,7 @@ let private exitW10Wheel (p: Process) =
 
 // One attempt: None if passed, else why not. The records to the log.
 let private runScenario (logOnly: string -> unit) (exe: string) (cursor: Drawing.Point) (s: Scenario) =
-    let p = startW10Wheel exe s.Settings s.Remap
+    let p = startW10Wheel exe s
     try
         SetCursorPos(cursor.X, cursor.Y) |> ignore
         let acc = ResizeArray<Record>()
@@ -714,6 +748,7 @@ let private run (targets: (string * string) list) (outDir: string) (cursor: Draw
     let admin = WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)
     log (sprintf "user=%s admin=%b os=%O screen=%O" Environment.UserName admin Environment.OSVersion.Version
              SystemInformation.VirtualScreen)
+    log ("agent=" + agentPath)
     let ready = warmUp log cursor
     result (sprintf "warm-up: %s" (if ready then "ready" else "not ready (the scenarios may fail for the sandbox)"))
     let mutable failed = 0
