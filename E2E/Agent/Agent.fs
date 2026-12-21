@@ -90,6 +90,20 @@ type Record = { Source: Source; Msg: int; Data: int64; Marked: bool; Injected: b
 
 let private records = ConcurrentQueue<Record>()
 
+// What the window shows, for a person who looks at the sandbox: the steps and the results as they
+// come, and the records. Written by a timer (showNew), not by the hook: it would be late.
+type Shown =
+    | Text of string
+    | Got of Record
+
+let private shown = ConcurrentQueue<Shown>()
+
+let private show (s: string) = shown.Enqueue(Text s)
+
+let private record (r: Record) =
+    records.Enqueue(r)
+    shown.Enqueue(Got r)
+
 // The records since the last call added to acc
 let private drainTo (acc: ResizeArray<Record>) =
     let mutable r = Unchecked.defaultof<Record>
@@ -102,25 +116,46 @@ let private hookProc = HookProc(fun nCode wParam lParam ->
         let marked = info.dwExtraInfo = MARKER
         // Not the moves of the system (the cursor set)
         if int wParam <> 0x200 || marked then
-            records.Enqueue({ Source = Hook; Msg = int wParam; Data = int64 info.mouseData; Marked = marked
-                              Injected = (info.flags &&& 3u) <> 0u })
+            record { Source = Hook; Msg = int wParam; Data = int64 info.mouseData; Marked = marked
+                     Injected = (info.flags &&& 3u) <> 0u }
     CallNextHookEx(0n, nCode, wParam, lParam))
 
 // The buttons, the wheels and the context menu (asked by a right button up that passed)
 let private isWindowRecorded (msg: int) =
     (msg >= 0x201 && msg <= 0x20E) || msg = 0x7B
 
+// The inputs go to its left part (the target), the right part shows what comes (a text box: the
+// inputs over it would not reach the form)
 type TargetForm() as self =
     inherit Form()
+    let shownBox =
+        new TextBox(Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                    MaxLength = 0, TabStop = false, Dock = DockStyle.Right,
+                    BackColor = Drawing.Color.White, Font = new Drawing.Font("Consolas", 9.0f))
     do
+        // Of 96 DPI, larger on a scaled screen (the sandbox has the scale of the host), as the text is.
+        // Not DeviceDpi: 96 here, also on a scaled screen.
+        use screen = Drawing.Graphics.FromHwnd(0n)
+        let scale = float screen.DpiX / 96.0
+        let px (n: int) = int (float n * scale)
+        let area = Screen.PrimaryScreen.WorkingArea
         self.Text <- "W10Wheel E2E"
         self.TopMost <- true
         self.StartPosition <- FormStartPosition.Manual
-        self.Location <- Drawing.Point(100, 100)
-        self.Size <- Drawing.Size(600, 450)
+        self.Location <- Drawing.Point(px 40, px 40)
+        self.Size <- Drawing.Size(min (px 960) (area.Width - px 40), min (px 600) (area.Height - px 40))
+        shownBox.Width <- self.ClientSize.Width * 3 / 5
+        self.Controls.Add(shownBox)
+    member _.ShownBox = shownBox
+    // The center of the target, on the screen
+    member _.TargetPoint =
+        self.PointToScreen(Drawing.Point((self.ClientSize.Width - shownBox.Width) / 2, self.ClientSize.Height / 2))
+    override _.OnPaint(e: PaintEventArgs) =
+        base.OnPaint(e)
+        e.Graphics.DrawString("The inputs are sent here", self.Font, Drawing.Brushes.Gray, 8.0f, 8.0f)
     override _.WndProc(m: Message byref) =
         if isWindowRecorded m.Msg then
-            records.Enqueue({ Source = Window; Msg = m.Msg; Data = int64 m.WParam; Marked = false; Injected = false })
+            record { Source = Window; Msg = m.Msg; Data = int64 m.WParam; Marked = false; Injected = false }
         base.WndProc(&m)
 
 // What the window got, as events
@@ -165,6 +200,18 @@ let private showRecord (r: Record) =
     let src = match r.Source with Hook -> "hook  " | Window -> "window"
     let ev = (match eventOf r with Some e -> showEvent e | None -> sprintf "msg 0x%X" r.Msg)
     sprintf "%s %-14s data=0x%X%s%s" src ev r.Data (if r.Marked then " marked" else "") (if r.Injected then " injected" else "")
+
+// Those come since the last call, at the end of the text (scrolled to it)
+let private showNew (box: TextBox) =
+    let text = Text.StringBuilder()
+    let mutable s = Unchecked.defaultof<Shown>
+    while shown.TryDequeue(&s) do
+        // Not the moves (one for each step of a move)
+        match s with
+        | Text t -> text.AppendLine(t) |> ignore
+        | Got r when r.Msg <> 0x200 -> text.AppendLine("    " + showRecord r) |> ignore
+        | Got _ -> ()
+    if text.Length > 0 then box.AppendText(text.ToString())
 
 // The commands of W10Wheel (W10Message, the same protocol in the three versions)
 let private HWND_MESSAGE = -3n
@@ -433,7 +480,7 @@ let private exitW10Wheel (p: Process) =
     p.Dispose()
 
 // One attempt: None if passed, else why not. The records to the log.
-let private runScenario (log: string -> unit) (exe: string) (cursor: Drawing.Point) (s: Scenario) =
+let private runScenario (logOnly: string -> unit) (exe: string) (cursor: Drawing.Point) (s: Scenario) =
     let p = startW10Wheel exe s.Settings
     try
         SetCursorPos(cursor.X, cursor.Y) |> ignore
@@ -441,10 +488,11 @@ let private runScenario (log: string -> unit) (exe: string) (cursor: Drawing.Poi
         waitQuiet acc 200 2000
         acc.Clear()
         for step in s.Steps do
+            show (sprintf "  > %A" step)
             runStep step
             Thread.Sleep(STEP_MS)
         waitQuiet acc 500 5000
-        for r in acc do log ("    " + showRecord r)
+        for r in acc do logOnly ("    " + showRecord r)
         s.Check (seenOf acc)
     finally
         exitW10Wheel p
@@ -491,9 +539,12 @@ let private run (targets: (string * string) list) (outDir: string) (cursor: Draw
     Directory.CreateDirectory(outDir) |> ignore
     captureDir <- outDir
     use logFile = new StreamWriter(Path.Combine(outDir, "log.txt"))
-    let log (s: string) =
+    let logOnly (s: string) =
         logFile.WriteLine(s)
         logFile.Flush()
+    let log (s: string) =
+        logOnly s
+        show s
     let results = ResizeArray<string>()
     let result (s: string) =
         results.Add(s)
@@ -509,7 +560,7 @@ let private run (targets: (string * string) list) (outDir: string) (cursor: Draw
         // A second attempt for a failure: the hook may miss an input (see warmUp)
         let rec attempt n =
             log (sprintf "  attempt %d" n)
-            match (try runScenario log exe cursor s with e -> Some("error: " + e.Message)) with
+            match (try runScenario logOnly exe cursor s with e -> Some("error: " + e.Message)) with
             | None -> None, n
             | Some why ->
                 log ("  failed: " + why)
@@ -549,7 +600,10 @@ let main argv =
         SetProcessDPIAware() |> ignore
         let form = new TargetForm()
         form.Show()
-        let cursor = Drawing.Point(form.Left + form.Width / 2, form.Top + form.Height / 2)
+        let cursor = form.TargetPoint
+        let timer = new Timer(Interval = 100)
+        timer.Tick.Add(fun _ -> showNew form.ShownBox)
+        timer.Start()
         if SetWindowsHookEx(14, hookProc, GetModuleHandle(null), 0u) = 0n then
             // Told to the runner, which would wait for done.txt until its timeout
             writeDone outDir (sprintf "error: SetWindowsHookEx failed: %d" (Marshal.GetLastWin32Error()))
