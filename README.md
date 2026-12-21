@@ -313,9 +313,7 @@ Run `W10Wheel.exe <name>` to start with the settings of that name (see below). W
 
 ## Settings files
 
-The settings files are in your user folder (`%USERPROFILE%`): click **Open Dir** in the settings dialog to open it. They are not removed when you uninstall W10Wheel: delete the `.W10Wheel.*` files there if you do not need them any more.
-
-W10Wheel does not store its settings in the registry.
+W10Wheel keeps its settings in files in your user folder (`%USERPROFILE%`), not in the registry. Click **Open Dir** in the settings dialog to open the folder. The files are not removed when you uninstall W10Wheel: delete the `.W10Wheel.*` files there if you do not need them any more.
 
 You can keep several sets of settings and switch between them with **Properties** in the settings dialog. **Add** makes a new set from the current one.
 
