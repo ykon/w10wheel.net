@@ -194,9 +194,10 @@ type TargetForm() as self =
             record { Source = Window; Msg = m.Msg; Data = int64 m.WParam; Marked = false; Injected = false }
         base.WndProc(&m)
 
-// What the window and the hooks got, as events. The keys: the hook's only (the window gets those of
-// the focus)
+// What the window and the hooks got, as events. The moves and the keys: the hooks' only (the window
+// gets the keys of the focus)
 type Event =
+    | MouseMove
     | Down of string
     | Up of string
     | Wheel of int
@@ -220,6 +221,7 @@ let private xName (data: int64) = if highWord data = 1 then "X1" else "X2"
 let private eventOf (r: Record): Event option =
     let d = r.Data
     match r.Msg with
+    | 0x200 -> Some MouseMove
     | 0x201 | 0x203 -> Some(Down "L")
     | 0x202 -> Some(Up "L")
     | 0x204 | 0x206 -> Some(Down "R")
@@ -237,6 +239,7 @@ let private eventOf (r: Record): Event option =
     | _ -> None
 
 let private showEvent = function
+    | MouseMove -> "move"
     | Down b -> b + " down"
     | Up b -> b + " up"
     | Wheel d -> sprintf "wheel %d" d
@@ -454,13 +457,23 @@ let private clickResent (button: string) (thenGot: Event list) (seen: Seen) =
         Some("not the click resent by W10Wheel: " + showHook (hookButtons seen))
     else None
 
-// First the right button passed on as it came (paused, or with a modifier key), then a scroll down
-let private passesThenScrolls (seen: Seen) =
+// First a right drag (moveDown) passed on as it came (paused, or with a modifier key), all its moves
+// too, then a scroll down. The keys: those sent, passed on too.
+let private passesThenScrolls (keys: Event list) (seen: Seen) =
     let click = [ Down "R"; Up "R"; ContextMenu ]
+    let dragged =
+        seen.Hook
+        |> List.skipWhile (fun (e, _) -> e <> Down "R")
+        |> List.takeWhile (fun (e, _) -> e <> Up "R")
+        |> List.filter (fun sent -> sent = (MouseMove, Agent))
     let first, rest = List.splitAt (min click.Length seen.Window.Length) seen.Window
     if first <> click then Some(sprintf "not a right click first: %s" (showEvents seen.Window))
     elif hookButtons seen <> [ Down "R", Agent; Up "R", Agent ] then
         Some("not only the first click passed on: " + showHook (hookButtons seen))
+    elif dragged.Length <> moveDown.Length then
+        Some(sprintf "%d moves of %d passed on in the drag" dragged.Length moveDown.Length)
+    elif hookKeys seen <> (keys |> List.map (fun e -> e, Agent)) then
+        Some(sprintf "the keys that passed: %s, not %s" (showHook (hookKeys seen)) (showEvents keys))
     else scrollsDown { Window = rest; Hook = [] } |> Option.map (fun why -> "then: " + why)
 
 // First a scroll down, then a click of the button, by the sender. No key passed W10Wheel.
@@ -513,7 +526,7 @@ let scenarios: Scenario list = [
       Settings = [ "firstTrigger", "RightDrag" ]
       Remap = []
       Steps = [ SetPaused true; Press R ] @ moveDown @ [ Release R; SetPaused false; Press R ] @ moveDown @ [ Release R ]
-      Check = passesThenScrolls }
+      Check = passesThenScrolls [] }
     { Name = "RightDrag, reloaded with reverseScroll: a drag down scrolls up"
       Settings = [ "firstTrigger", "RightDrag" ]
       Remap = []
@@ -556,7 +569,7 @@ let scenarios: Scenario list = [
       Settings = [ "firstTrigger", "RightDrag"; "ignoreDragWithCtrl", "true" ]
       Remap = []
       Steps = [ PressKey Ctrl; Press R ] @ moveDown @ [ Release R; ReleaseKey Ctrl; Press R ] @ moveDown @ [ Release R ]
-      Check = passesThenScrolls } ]
+      Check = passesThenScrolls [ KeyDown "Ctrl"; KeyUp "Ctrl" ] } ]
 
 // The top-level windows of a process (class, title, whether visible): what a W10Wheel that did not
 // get ready shows
