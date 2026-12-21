@@ -6,7 +6,7 @@ W10Wheel.NET は、Windows 10 / 11 用のマウスホイールシミュレータ
 
 W10Wheel の .NET (F#) 版です。[Java 版](https://github.com/ykon/w10wheel)と [Rust 版](https://github.com/ykon/w10wheel.rs)もあります。動作はほとんど同じで、設定ファイルも共有します。
 
-ソースからビルドする場合は [DEVELOPMENT.md](DEVELOPMENT.md) (英語) を参照してください。
+ソースコードからビルドする場合は [DEVELOPMENT.md](DEVELOPMENT.md) (英語) を参照してください。
 
 - [対応環境](#対応環境)
 - [ダウンロード](#ダウンロード)
