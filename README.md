@@ -1,58 +1,395 @@
 # W10Wheel.NET
-W10Wheel.NET is the Mouse Wheel Simulator for Windows 10 / 11.  
-[W10Wheel (Java Edition)](https://github.com/ykon/w10wheel) ported to .NET (F#).  
-It has also been ported to Rust: [W10Wheel.rs](https://github.com/ykon/w10wheel.rs).
-## Supported
-Windows 10 / Windows 11 (x64), within the Windows versions supported by .NET 11.  
-<https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md>  
-The release build is self-contained, so no .NET installation is required (a build without the runtime is also available, see [Download](#download)).
-### Scroll inactive windows
-Enable the Windows option to scroll inactive windows when hovering over them.
+
+English | [日本語](README.ja.md)
+
+W10Wheel.NET is a mouse wheel simulator for Windows 10 / 11. Hold a mouse button and move the mouse, or the ball of a trackball, to scroll.
+
+It is the .NET (F#) version of W10Wheel. There are also a [Java version](https://github.com/ykon/w10wheel) and a [Rust version](https://github.com/ykon/w10wheel.rs). They work in almost the same way and share the settings files.
+
+For building it from the source, see [DEVELOPMENT.md](DEVELOPMENT.md).
+
+- [Requirements](#requirements)
+- [Download](#download)
+- [Getting started](#getting-started)
+- [Settings](#settings)
+- [Triggers](#triggers)
+- [Features](#features)
+- [Using with other software](#using-with-other-software)
+- [Troubleshooting](#troubleshooting)
+- [Commands](#commands)
+- [Settings files](#settings-files)
+- [List of settings](#list-of-settings)
+
+## Requirements
+
+Windows 10 / Windows 11 (x64), in the [versions supported by .NET 11](https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md). .NET does not have to be installed.
+
+Turn on the Windows option that scrolls inactive windows:
+
 - Windows 11: Settings > Bluetooth & devices > Mouse > "Scroll inactive windows when hovering over them"
 - Windows 10: Settings > Devices > Mouse > "Scroll inactive windows when I hover over them"
+
 ## Download
-Download one of these from [Releases](https://github.com/ykon/w10wheel.net/releases):
-- `W10Wheel.NET-<version>-setup.exe`: the installer
-- `W10Wheel.NET-<version>.zip`: the zip
+
+Download one of these from [Releases](https://github.com/ykon/w10wheel.net/releases/latest). What changed in each version is also written there.
+
+| File | |
+|---|---|
+| `W10Wheel.NET-<version>-setup.exe` | The installer |
+| `W10Wheel.NET-<version>.zip` | The zip |
+| `W10Wheel.NET-<version>-no-runtime.zip` | The zip without the .NET runtime |
 
 ### Installer
-Run `setup.exe`: W10Wheel.NET is installed in Program Files and added to the Start menu (administrator rights required).
-To update, run the new `setup.exe` (a running W10Wheel, the zip too, is closed).
-If you registered the auto start from the zip, run the installed W10Wheel as administrator and turn the auto start on in the General page of the settings (the old registration is replaced).
-Uninstall it from Settings > Apps; the auto start registered by W10Wheel is removed too.
-Your settings files (`.W10Wheel.properties` etc.) stay in your user folder. To remove them, open `%USERPROFILE%` in File Explorer after uninstalling and delete the `.W10Wheel.*` files.
-### Zip
-Extract it to any folder and run `W10Wheel.exe`.
-### Without the runtime
-Since 2.9.1, the release also has `W10Wheel.NET-<version>-no-runtime.zip`, a build without the .NET runtime. It requires the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0) (x64) to be installed, which you can then keep up to date yourself (e.g. with Microsoft Update), without waiting for a new W10Wheel when .NET has a security fix. If the runtime is not installed, `W10Wheel.exe` shows a message to download it.
-### SmartScreen
-`W10Wheel.exe` and `setup.exe` are not code-signed, so Windows SmartScreen may show "Windows protected your PC" when you run it for the first time.
-If you downloaded it from the Releases page above, click "More info" and then "Run anyway".
-In Microsoft Edge, the download of `setup.exe` may be blocked as "not commonly downloaded": click it in the downloads list, then the arrow next to "Delete", and choose "Keep anyway" (the zip is not blocked this way).
-## Upgrading from 2.7.x
-- Exit the running W10Wheel first (tray menu > Exit).
-- Extract the new zip to a new folder instead of overwriting the old one (`FSharp.Core.dll` from the old version is no longer needed).
-- Your settings files (`.W10Wheel*.properties` in your user folder) are kept and used as they are.
-- If you start W10Wheel from a shortcut (e.g. in the Startup folder), change its target to the new `W10Wheel.exe`.
-## Usage
-Please refer to this link: https://github.com/ykon/w10wheel.net/wiki
-## Build
-Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0).
-```
-dotnet publish W10Wheel/W10Wheel.fsproj -p:PublishProfile=win-x64
-```
-The self-contained single-file `W10Wheel.exe` is written to `W10Wheel/bin/publish/win-x64/`.
-For the build without the runtime, use `-p:PublishProfile=win-x64-no-runtime` (written to `W10Wheel/bin/publish/win-x64-no-runtime/`).
 
-To build the distribution zips (`artifacts/W10Wheel.NET-<version>.zip` and `artifacts/W10Wheel.NET-<version>-no-runtime.zip`) and the installer (`artifacts/W10Wheel.NET-<version>-setup.exe`):
-```
-pwsh build/package.ps1
-```
-The installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (e.g. `winget install JRSoftware.InnoSetup`); without it, only the zips are built.
-## Release
-1. Update the version in `W10Wheel/src/AppDef.fs`, `W10Wheel/src/AssemblyInfo.fs` and `dist/Readme.ja.txt` (including the history line), and write the release notes in `dist/release-notes/vX.Y.Z.md`.
-2. Commit, then push a tag that matches the version (`X.Y.Z` is `PROGRAM_VERSION`): `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
-3. GitHub Actions builds the two zips and the installer and creates a draft release with them. Review the draft on GitHub and publish it.
+Run `setup.exe`. W10Wheel.NET is installed in Program Files and added to the Start menu (administrator rights are required).
+
+- **Update**: run the new `setup.exe`. A running W10Wheel is closed, the zip version too.
+- **Uninstall**: use Settings > Apps in Windows. The auto start registered by W10Wheel is removed too.
+- If you turned on the auto start in the zip version, run the installed W10Wheel as administrator and turn on **Auto start** in the General page. The old registration is replaced.
+
+### Zip
+
+Extract it to any folder and run `W10Wheel.exe`.
+
+- **Update**: exit W10Wheel, then replace the files with the new ones.
+- **Uninstall**: turn off **Auto start** if you use it, exit W10Wheel, then delete the folder.
+
+### Zip without the runtime
+
+It requires the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0) (x64). You can keep the runtime up to date yourself, with Microsoft Update for example, so you do not have to wait for a new W10Wheel when .NET gets a security fix. If the runtime is missing, `W10Wheel.exe` shows a message to download it.
+
+### SmartScreen
+
+`W10Wheel.exe` and `setup.exe` are not code-signed, so Windows may show "Windows protected your PC" the first time you run them. If you downloaded the file from the Releases page above, click "More info" and then "Run anyway".
+
+Microsoft Edge may block the download of `setup.exe` as "not commonly downloaded". Click it in the list of downloads, then the arrow next to "Delete", and choose "Keep anyway". The zip is not blocked this way.
+
+## Getting started
+
+1. Run `W10Wheel.exe`. An icon appears in the notification area of the taskbar (the tray).
+2. If W10Wheel asks whether to restart as administrator, choose **Restart as administrator** (see [Running as administrator](#running-as-administrator)).
+3. Hold the right button and move the mouse or the ball: the window under the cursor scrolls. Release the button without moving for a normal right click.
+
+This is the default trigger, RightDrag. Choose another one in the [Trigger page](#triggers) of the settings.
+
+### Tray icon
+
+Right-click the icon to open the menu:
+
+| Item | |
+|---|---|
+| Settings... | Opens the [settings dialog](#settings) |
+| Remap Settings... | Opens the dialog of [button remapping](#button-remapping) |
+| Pause | Stops W10Wheel for a while: the mouse and the keyboard work as if it were not running |
+| About | Shows the version |
+| Exit | Exits W10Wheel |
+
+A double click on the icon also switches **Pause**. The icon is red while paused.
+
+### Running as administrator
+
+A program without administrator rights cannot act on the windows of programs running as administrator, such as Task Manager. To scroll in them too, run W10Wheel as administrator. Button remapping also needs it.
+
+W10Wheel asks at startup when it is not running as administrator. Check **Do not ask again** and choose **Continue anyway** if you do not need it. You can also use **Restart as administrator** in the General page at any time.
+
+If you enter the password of another account to run it as administrator, the settings files of that account are used.
+
+### Auto start
+
+To start W10Wheel when you sign in, run it as administrator and turn on **Auto start** in the General page. It then starts as administrator without the confirmation of Windows (UAC).
+
+- It is registered as a task of Task Scheduler. Turning it off deletes the task.
+- W10Wheel cannot run twice, so if other auto starts of W10Wheel are found (a shortcut in the Startup folder, for example), it offers to delete them.
+- As it starts without a confirmation, keep `W10Wheel.exe` in a folder that only administrators can change, such as Program Files. The installer does this.
+
+## Settings
+
+Choose **Settings...** in the tray menu. A change is applied and saved at once.
+
+- Each setting has a short explanation. Hold the mouse over a control to see the name of the setting in the settings file.
+- To find a setting, type in the box at the top left (Ctrl+F goes to the box, Esc ends the search).
+- A setting that has no use with your current choices is hidden. For example, Dragged Lock appears when a Drag trigger is chosen.
+- **Reset to defaults** resets the settings except the language and the numbers of the custom table.
+- The dialog is dark or light as Windows was when W10Wheel started. Restart W10Wheel after changing the mode.
+
+All the settings are in the [list of settings](#list-of-settings).
+
+## Triggers
+
+A trigger is the button or the key that starts scrolling. Choose it in the Trigger page.
+
+### Mouse triggers
+
+| Trigger | How to scroll | |
+|---|---|---|
+| LR | Press Left and Right together | Left and right clicks are slightly delayed |
+| Left | Press Left, then Right | Only left clicks are delayed |
+| Right | Press Right, then Left | Only right clicks are delayed |
+| LX1, LX2 | Press Left and X1 (X2) together | Left clicks are delayed, right clicks are not |
+| RX1, RX2 | Press Right and X1 (X2) together | Right clicks are delayed, left clicks are not |
+| Middle, X1, X2 | Press the button | |
+| LeftDrag, RightDrag, MiddleDrag, X1Drag, X2Drag | Hold the button and move | Released without moving, the button sends its click |
+
+The two-button triggers delay a click because they wait for the other button.
+
+**Drag triggers** scroll only while the button is held.
+
+**The other triggers** start scroll mode:
+
+- Press the trigger and release it soon: scroll mode is locked. Move to scroll, and press any button to end it.
+- Or hold the trigger while you scroll, and release it to end. With two buttons, it is easier to release one of them first than to hold both.
+
+Some trackballs switch to a slow mode when Right and X2 are held together for a while. In that case, release them soon to lock scroll mode, or choose another trigger than RX2.
+
+### Options of the Drag triggers
+
+- **Dragged Lock**: scroll mode stays locked after a drag.
+- **Not with**: with a checked key held (Shift, Ctrl, Alt, Win), the button is not a trigger and works as usual. Use it to keep Alt + right drag of another tool, for example.
+- **Drag threshold**: a move up to this number of pixels is not a drag, so releasing the button sends a click. Raise it if a slight drift, of a TrackPoint for example, turns your clicks into drags. With LeftDrag, 3 or more is recommended: at 0, a left click is lost if the mouse moves even slightly.
+
+### Keyboard trigger
+
+Turn on **Keyboard** in the Trigger page and choose a key. It can be used together with a mouse trigger, or alone if you turn **Mouse** off.
+
+Keys sent by other software are not triggers: those of password managers and macros, and also those assigned with tools such as Keyboard Manager of PowerToys or AutoHotkey.
+
+### Middle click with a trigger
+
+With **Send MiddleClick** on, pressing the trigger Middle, X1 or X2 while holding Shift, Ctrl or Alt sends a middle click.
+
+## Features
+
+### Acceleration
+
+The faster you move, the more it scrolls. Choose a table in the Accel Table page: the move is multiplied by the multiplier of the nearest threshold.
+
+| Threshold | 1 | 2 | 3 | 5 | 7 | 10 | 14 | 20 | 30 | 43 | 63 | 91 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| M5 | 1.0 | 1.3 | 1.7 | 2.0 | 2.4 | 2.7 | 3.1 | 3.4 | 3.8 | 4.1 | 4.5 | 4.8 |
+| M6 | 1.2 | 1.6 | 2.0 | 2.4 | 2.8 | 3.3 | 3.7 | 4.1 | 4.5 | 4.9 | 5.4 | 5.8 |
+| M7 | 1.4 | 1.8 | 2.3 | 2.8 | 3.3 | 3.8 | 4.3 | 4.8 | 5.3 | 5.8 | 6.3 | 6.7 |
+| M8 | 1.6 | 2.1 | 2.7 | 3.2 | 3.8 | 4.4 | 4.9 | 5.5 | 6.0 | 6.6 | 7.2 | 7.7 |
+| M9 | 1.8 | 2.4 | 3.0 | 3.6 | 4.3 | 4.9 | 5.5 | 6.2 | 6.8 | 7.4 | 8.1 | 8.7 |
+
+These tables are those of Kensington MouseWorks.
+
+To use a table of your own, click **Edit...** and enter the thresholds and their multipliers. **Copy from** starts from another table. **OK** saves the table and chooses it. The thresholds must be whole numbers of 0 or more in ascending order, and the multipliers numbers of 0 or more.
+
+### Real Wheel Mode
+
+Scrolls a notch at a time, as a real wheel does. The acceleration is not used in this mode.
+
+**Notch Sound** plays a click for each notch of the vertical scroll. Choose Ratchet, Click or Plastic, and the volume. When you scroll fast, some of the clicks are left out.
+
+### VH Adjuster
+
+Scrolls in one direction at a time, vertical or horizontal. It is used when Horizontal Scroll is on.
+
+- **Fixed**: keeps the direction of the larger first move.
+- **Switching**: also changes the direction after a large enough move.
+
+### Button remapping
+
+Replaces a mouse button with another one, for example Right with Middle, or X1 with Right. It works only while W10Wheel runs as administrator.
+
+Choose **Remap Settings...** in the tray menu, check **Enable button remapping**, choose what each button becomes, and click **Apply**. Unlike the other settings, nothing changes until you click it.
+
+- A button can become Left, Right, Middle, X1 (Back), X2 (Forward) or Disable (does nothing). A blank item keeps the button as it is.
+- Left and Right must each be assigned to some button. A button used as the Middle, X1 or X2 trigger does not count, as it scrolls. If you later change the trigger so that Left or Right is lost, remapping is paused until you change it back.
+- The triggers follow the physical buttons. With the RightDrag trigger and Right remapped to Middle, dragging with Right scrolls, and a click with Right sends a middle click.
+- Buttons are also replaced over the excluded programs, but not while paused.
+- Clicks sent by other software and by Send MiddleClick are not replaced.
+
+If a wrong setting makes the buttons hard to use, double-click the tray icon to pause W10Wheel. The original buttons work while it is paused.
+
+### Excluded programs
+
+W10Wheel does not scroll over the windows of the programs in the Excluded Programs page. The triggers work there as normal buttons and keys. What counts is the window under the cursor when you press the trigger.
+
+- **Add from Window...** lists the open windows and adds the program of the one you choose. Type in **Filter** to narrow the list. UWP apps such as Calculator, and packaged apps such as the Notepad of Windows 11, are added by their app ID, so they stay excluded after an update.
+- **Browse...** adds a program (`.exe`) by its path. The path must be the real one: a path through a junction, a symbolic link or a `subst` drive (the `current` folder of Scoop, for example) does not match.
+- A warning icon marks an entry that is not found, because the program was uninstalled or moved, for example.
+
+### H-Scroll Compatibility
+
+Some programs do not scroll with a horizontal wheel, such as the file list of Explorer. In the programs of the H-Scroll Compatibility page, W10Wheel moves the horizontal scroll bar of the window instead. Explorer is in the list by default. Programs are added as in [Excluded programs](#excluded-programs).
+
+- It is used when Horizontal Scroll is on.
+- In a window with no horizontal scroll bar, or with several (one for each pane, for example), the horizontal wheel is sent as usual.
+- The amount follows the Windows setting for the horizontal wheel (the number of characters to scroll) and the settings of W10Wheel such as the acceleration.
+- For a program running as administrator, W10Wheel must run as administrator too.
+- The "Open" dialog of another program belongs to that program, not to Explorer.
+
+## Using with other software
+
+### Similar software
+
+Do not run WheelBall, Nadesath or other wheel simulators at the same time. They conflict with W10Wheel, and the mouse may stop responding.
+
+### Mouse drivers and utilities
+
+Logitech SetPoint works in most environments, also when it switches the buttons. Software that works as a driver is probably safe. WizMouse can also be used.
+
+### X-Mouse Button Control and other remapping tools
+
+If such a tool gets the input before W10Wheel, the mouse triggers may stop working. W10Wheel sees its remapped buttons as input from another program and ignores them.
+
+By default, W10Wheel takes the first place again after a resume from sleep or an unlock. If the triggers stop working at another time, turn **Pause** on and off.
+
+To let a tool started after W10Wheel stay ahead instead, turn off **Install the hooks again after a resume or an unlock** in the General page.
+
+### PowerToys Grab and Move
+
+Grab and Move (Alt + left drag moves a window, Alt + right drag resizes it) conflicts with the LeftDrag and RightDrag triggers. Use one of these:
+
+1. In W10Wheel, check Alt in **Not with** of the Trigger page. In PowerToys, turn off "Prevent Alt from activating the window menu after a drag or resize operation" (under "Activation modifier key" in "Behavior").
+   - Some programs then show their window menu when you release Alt.
+   - This does not work if the modifier key of Grab and Move is Win, or if W10Wheel remaps the button.
+2. In W10Wheel, turn off **Install the hooks again after a resume or an unlock**. Then start PowerToys after W10Wheel (with a delay in Task Scheduler, for example), or turn Grab and Move off and on again after W10Wheel has started.
+   - Turn Grab and Move off and on again after you end Pause, too.
+
+### Autoscroll of web browsers
+
+With a middle button trigger, a browser may start its own autoscroll when you press the button without moving. In Firefox, turn off "Use autoscrolling" in Settings > General > Browsing. (From [a comment by @vertigo220](https://github.com/ykon/w10wheel.net/issues/4#issuecomment-766172628), which also covers Chrome.)
+
+## Troubleshooting
+
+### It does not scroll in some windows
+
+The program may be running as administrator. See [Running as administrator](#running-as-administrator).
+
+### Scroll mode does not end
+
+Hold **Esc** and click. This resets the state and ends scroll mode.
+
+### The mouse or the keyboard does not respond
+
+1. Press **Ctrl+Alt+Delete** and open Task Manager. In most cases, this alone gives you back control. If not, try it a few times.
+2. If it still does not work, find W10Wheel in Task Manager and end it.
+
+If W10Wheel was running together with WheelBall or similar software, it may be impossible to end it. Restart Windows in that case.
+
+### Reporting a problem
+
+Please open an [issue](https://github.com/ykon/w10wheel.net/issues). Suggestions are welcome too.
+
+## Commands
+
+Run `W10Wheel.exe` with one of these to control the W10Wheel already running:
+
+| Command | |
+|---|---|
+| `--sendPause [true\|false]` | Turns Pause on (`true`, or no value) or off (`false`) |
+| `--sendReloadProp` | Reads the settings file again |
+| `--sendInitState` | Resets the state, as Esc + click does |
+| `--sendExit` | Exits W10Wheel |
+
+The exit code is 1 if no running W10Wheel received the command.
+
+`--sendExit` waits up to 5 seconds until W10Wheel has exited, so you can start it again right after. The exit code is 0 even if it takes longer.
+
+Run `W10Wheel.exe <name>` to start with the settings of that name (see below). Without a name, it always starts with Default.
+
+## Settings files
+
+The settings files are in your user folder (`%USERPROFILE%`). They are not removed when you uninstall W10Wheel: delete the `.W10Wheel.*` files there if you do not need them any more.
+
+You can keep several sets of settings and switch between them with **Properties** in the settings dialog. **Add** makes a new set from the current one.
+
+| | Default | A set named `Test` |
+|---|---|---|
+| Settings | `.W10Wheel.properties` | `.W10Wheel.Test.properties` |
+| Excluded programs | `.W10Wheel.exclusions` | `.W10Wheel.Test.exclusions` |
+| H-Scroll Compatibility | `.W10Wheel.hscroll` | `.W10Wheel.Test.hscroll` |
+| Button remapping | `.W10Wheel.remap` | (the same file for all the sets) |
+
+A name cannot start with `--`, have spaces at either end or characters not allowed in file names, or be `Default`.
+
+### Editing the files
+
+The files are text files in UTF-8. After editing one while W10Wheel is running, click **Reload** in the settings dialog or run `W10Wheel.exe --sendReloadProp`. Only `.W10Wheel.remap` is not read again until W10Wheel is restarted.
+
+- **`.properties`**: `name=value` on each line, with the names in the [list of settings](#list-of-settings). W10Wheel writes only the settings you change in it, so your other lines and comments (after `#`) are kept.
+- **`.exclusions`** and **`.hscroll`**: one program on each line, the full path of an `.exe` or `aumid:` followed by the ID of an app (AUMID). Comments cannot be used. Without a `.hscroll` file, only Explorer is in the list. An empty one means no program.
+- **`.remap`**: `enabled` (`true` / `false`), and `left`, `right`, `middle`, `x1` and `x2` with what the button becomes: `NoChange`, `Left`, `Right`, `Middle`, `X1`, `X2` or `Disabled`. If a value is not valid, remapping is off.
+
+## List of settings
+
+The settings by page of the settings dialog, with their names in the `.properties` file. A setting without other values listed is `true` or `false`.
+
+### General
+
+| Setting | Name in the file | Values | Default | |
+|---|---|---|---|---|
+| Language | `uiLanguage` | `en`, `ja` | The language of Windows | The language of the menu and the dialogs |
+| Priority | `processPriority` | `High`, `AboveNormal`, `Normal` | `AboveNormal` | The priority of the process of W10Wheel |
+| Ask to restart as administrator at startup | `adminCheck` | | `true` | Asks when W10Wheel is not running as administrator |
+| Install the hooks again after a resume or an unlock | `reinstallHooks` | | `true` | Keeps the triggers working after a resume from sleep or an unlock. See [Using with other software](#using-with-other-software) |
+
+### Trigger
+
+| Setting | Name in the file | Values | Default | |
+|---|---|---|---|---|
+| Mouse | `firstTrigger` | See below | `RightDragTrigger` | The [mouse trigger](#mouse-triggers) |
+| Send MiddleClick | `sendMiddleClick` | | `false` | Shift, Ctrl or Alt + the trigger sends a middle click (Middle, X1, X2) |
+| Dragged Lock | `draggedLock` | | `false` | Scroll mode stays locked after a drag (Drag triggers) |
+| Not with | `ignoreDragWithShift`, `ignoreDragWithCtrl`, `ignoreDragWithAlt`, `ignoreDragWithWin` | | `false` | The button is not a trigger while the key is held (Drag triggers) |
+| Keyboard | `keyboardHook` | | `false` | Uses a key as a trigger |
+| Trigger key | `targetVKCode` | See below | `VK_NONCONVERT` | The key of the keyboard trigger |
+| Simultaneous press time | `pollTimeout` | 50-500 (ms) | `200` | How long a two-button trigger waits for the other button |
+| Scroll mode lock time | `scrollLocktime` | 150-500 (ms) | `200` | A trigger released within this time locks scroll mode |
+| Drag threshold | `dragThreshold` | 0-500 (pixels) | `0` | A move up to this is not a drag (Drag triggers). The horizontal and the vertical moves are added up |
+
+The values of `firstTrigger` are the names of the triggers followed by `Trigger`: `LRTrigger`, `LeftTrigger`, `RightTrigger`, `MiddleTrigger`, `X1Trigger`, `X2Trigger`, `LeftDragTrigger`, `RightDragTrigger`, `MiddleDragTrigger`, `X1DragTrigger`, `X2DragTrigger`, `LX1Trigger`, `LX2Trigger`, `RX1Trigger`, `RX2Trigger`, and `NoneTrigger` (no mouse trigger).
+
+The values of `targetVKCode`: `VK_TAB`, `VK_PAUSE`, `VK_CAPITAL` (Caps Lock), `VK_CONVERT` (Henkan), `VK_NONCONVERT` (Muhenkan), `VK_PRIOR` (Page Up), `VK_NEXT` (Page Down), `VK_END`, `VK_HOME`, `VK_SNAPSHOT` (Print Screen), `VK_INSERT`, `VK_DELETE`, `VK_LWIN`, `VK_RWIN`, `VK_APPS` (Application), `VK_NUMLOCK`, `VK_SCROLL` (Scroll Lock), `VK_LSHIFT`, `VK_RSHIFT`, `VK_LCONTROL`, `VK_RCONTROL`, `VK_LMENU` (Left Alt), `VK_RMENU` (Right Alt).
+
+### Scroll
+
+| Setting | Name in the file | Values | Default | |
+|---|---|---|---|---|
+| Cursor Change | `cursorChange` | | `true` | Changes the cursor in scroll mode |
+| Horizontal Scroll | `horizontalScroll` | | `true` | Scrolls horizontally too |
+| Reverse Scroll (Flip) | `reverseScroll` | | `false` | Reverses the direction |
+| Swap Scroll (V.H) | `swapScroll` | | `false` | Swaps the vertical and the horizontal scroll |
+| Vertical scroll threshold | `verticalThreshold` | 0-500 | `0` | A vertical move up to this does not scroll |
+| Horizontal scroll threshold | `horizontalThreshold` | 0-500 | `75` | A horizontal move up to this does not scroll. If it is too small, the vertical scroll becomes hard to use |
+
+The thresholds are not used while VH Adjuster is on.
+
+### Accel Table
+
+| Setting | Name in the file | Values | Default | |
+|---|---|---|---|---|
+| Enabled | `accelTable` | | `true` | Uses the [acceleration](#acceleration) |
+| M5 ... M9 | `accelMultiplier` | `M5`, `M6`, `M7`, `M8`, `M9` | `M5` | The table |
+| Custom Table | `customAccelTable` | | `false` | Uses your own table instead |
+| Edit... | `customAccelThreshold`, `customAccelMultiplier` | Numbers separated by `,` | None | The thresholds and the multipliers of your own table, as many of each |
+
+### Real Wheel Mode
+
+| Setting | Name in the file | Values | Default | |
+|---|---|---|---|---|
+| Enabled | `realWheelMode` | | `false` | Uses [Real Wheel Mode](#real-wheel-mode) |
+| Wheel delta | `wheelDelta` | 10-500 | `120` | The wheel value of a notch (120 for a usual mouse) |
+| Vertical move per notch | `vWheelMove` | 10-500 | `60` | The vertical move that makes a notch |
+| Horizontal move per notch | `hWheelMove` | 10-500 | `60` | The horizontal move that makes a notch |
+| Quick first response | `quickFirst` | | `false` | Sends the first notch at once. When off, it is sent after half of the move |
+| Quick turn response | `quickTurn` | | `false` | Sends a notch at once when you turn back |
+| Notch Sound | `notchSound` | | `false` | Plays a click for each notch of the vertical scroll |
+| Sound | `notchSoundType` | `Ratchet`, `Click`, `Plastic` | `Ratchet` | The kind of the click |
+| Notch sound volume | `notchSoundVolume` | 1-100 | `50` | The volume of the click |
+
+### VH Adjuster
+
+| Setting | Name in the file | Values | Default | |
+|---|---|---|---|---|
+| Enabled | `vhAdjusterMode` | | `false` | Uses the [VH Adjuster](#vh-adjuster) |
+| Fixed / Switching | `vhAdjusterMethod` | `Fixed`, `Switching` | `Switching` | How the direction is decided |
+| Prefer vertical first | `firstPreferVertical` | | `true` | Prefers vertical for the first direction |
+| First direction threshold | `firstMinThreshold` | 1-10 | `5` | The first direction is decided by a move above this |
+| Switching threshold | `switchingThreshold` | 10-500 | `50` | A move above this changes the direction (Switching) |
 
 ## License
-The MIT License
+
+[The MIT License](License.txt)
