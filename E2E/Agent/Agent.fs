@@ -215,28 +215,62 @@ let private waitQuiet (acc: ResizeArray<Record>) (quietMs: int) (timeoutMs: int)
             last <- acc.Count
             lastChange <- Stopwatch.StartNew()
 
+// Who sent an input that passed W10Wheel (seen by the hook of the agent, called after W10Wheel's): the
+// agent (passed on as it came) or W10Wheel (a resend, a wheel: injected, not marked)
+type Sender =
+    | Agent
+    | W10Wheel
+
+// What a scenario got: the events of the window, and those that passed W10Wheel with their sender
+type Seen = { Window: Event list; Hook: (Event * Sender) list }
+
+let private showHook (evs: (Event * Sender) list) =
+    if evs.IsEmpty then "nothing"
+    else evs |> List.map (fun (e, by) -> sprintf "%s (%s)" (showEvent e) (match by with Agent -> "agent" | W10Wheel -> "W10Wheel"))
+         |> String.concat ", "
+
+let private seenOf (acc: Record seq) =
+    let window = acc |> Seq.filter (fun r -> r.Source = Window) |> Seq.choose eventOf |> List.ofSeq
+    let hook =
+        acc |> Seq.filter (fun r -> r.Source = Hook)
+        |> Seq.choose (fun r -> eventOf r |> Option.map (fun e -> e, (if r.Marked then Agent else W10Wheel)))
+        |> List.ofSeq
+    { Window = window; Hook = hook }
+
+// The buttons that passed W10Wheel
+let private hookButtons (seen: Seen) =
+    seen.Hook |> List.filter (fun (e, _) -> match e with Down _ | Up _ -> true | _ -> false)
+
 type Scenario =
     { Name: string
       // The settings of W10Wheel (its properties file), with adminCheck=false
       Settings: (string * string) list
       Steps: Step list
-      // None if what the window got is right, else why not
-      Check: Event list -> string option }
+      // None if what the window and the hook got is right, else why not
+      Check: Seen -> string option }
 
 let private moveDown = List.replicate 10 (Move(0, 10))
 
 // Only wheels, at least one, all down (negative, as a wheel turned toward the user): a move down
-// scrolls down (reverseScroll is off by default)
-let private scrollsDown (evs: Event list) =
+// scrolls down (reverseScroll is off by default). No button passed W10Wheel.
+let private scrollsDown (seen: Seen) =
+    let evs = seen.Window
     let others = evs |> List.filter (function Wheel _ -> false | _ -> true)
     let wheels = evs |> List.choose (function Wheel d -> Some d | _ -> None)
     if not others.IsEmpty then Some("not only wheels: " + showEvents evs)
     elif wheels.IsEmpty then Some "no wheel"
     elif wheels |> List.exists (fun d -> d >= 0) then Some("a wheel in the other direction: " + showEvents evs)
+    elif not (hookButtons seen).IsEmpty then Some("buttons passed W10Wheel: " + showHook (hookButtons seen))
     else None
 
-let private exactly (expected: Event list) (evs: Event list) =
-    if evs = expected then None else Some(sprintf "expected %s, got %s" (showEvents expected) (showEvents evs))
+// The window got the click, which W10Wheel sent again: the buttons of the agent were held (a
+// double trigger waits for its pair), not passed on
+let private clickResent (button: string) (seen: Seen) =
+    let click = [ Down button; Up button ]
+    if seen.Window <> click then Some(sprintf "the window got %s" (showEvents seen.Window))
+    elif hookButtons seen <> [ Down button, W10Wheel; Up button, W10Wheel ] then
+        Some("not the click resent by W10Wheel: " + showHook (hookButtons seen))
+    else None
 
 let scenarios: Scenario list = [
     { Name = "RightDrag: a drag scrolls, the right button does not reach the window"
@@ -247,10 +281,10 @@ let scenarios: Scenario list = [
       Settings = [ "firstTrigger", "LR" ]
       Steps = [ Press L; Press R ] @ moveDown @ [ Release L; Release R ]
       Check = scrollsDown }
-    { Name = "LR: a left click alone passes as a click"
+    { Name = "LR: a left click alone is held, then sent again as a click"
       Settings = [ "firstTrigger", "LR" ]
       Steps = [ Press L; Release L ]
-      Check = exactly [ Down "L"; Up "L" ] } ]
+      Check = clickResent "L" } ]
 
 // The commands of W10Wheel (W10Message): the window, the message and EXIT
 let private HWND_MESSAGE = -3n
@@ -336,8 +370,7 @@ let private runScenario (log: string -> unit) (exe: string) (cursor: Drawing.Poi
             Thread.Sleep(STEP_MS)
         waitQuiet acc 500 5000
         for r in acc do log ("    " + showRecord r)
-        let evs = acc |> Seq.filter (fun r -> r.Source = Window) |> Seq.choose eventOf |> List.ofSeq
-        s.Check evs
+        s.Check (seenOf acc)
     finally
         exitW10Wheel p
 
