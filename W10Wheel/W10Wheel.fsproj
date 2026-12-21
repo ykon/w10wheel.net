@@ -12,6 +12,12 @@
     <WarningLevel>3</WarningLevel>
   </PropertyGroup>
 
+  <!-- The E2E test build (E2E/Run-E2E.ps1: -p:E2E=true), never a release: the inputs of the test
+       agent are taken as physical (Windows.isE2EInput) -->
+  <PropertyGroup Condition="'$(E2E)' == 'true'">
+    <DefineConstants>$(DefineConstants);E2E</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- Ctx.fs loads these by file name only. SDK-style F# projects would otherwise
          prefix the resource name with the root namespace, so pin the names here. -->
