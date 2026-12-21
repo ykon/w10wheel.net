@@ -282,6 +282,19 @@ let ``the lost input after a passed press keeps passing it`` () =
     eq Pass (keyUp VK_A 1200)
 
 [<Fact>]
+let ``the keyboard hook is not installed without a trigger key`` () =
+    kb () |> ignore
+    Assert.True(Ctx.ForTests.needsKeyboardHook true)
+    Assert.False(Ctx.ForTests.needsKeyboardHook false)
+    Ctx.ForTests.setPaused true
+    Assert.False(Ctx.ForTests.needsKeyboardHook true)
+    Ctx.ForTests.setPaused false
+
+    // keyboardHook=true with targetVKCode=None (the properties of 2.8.x and before)
+    Ctx.ForTests.setTargetVKCode DataID.None
+    Assert.False(Ctx.ForTests.needsKeyboardHook true)
+
+[<Fact>]
 let ``the installed keyboard hook passes the trigger key held`` () =
     let vk = kb ()
 
