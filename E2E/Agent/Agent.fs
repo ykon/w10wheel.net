@@ -16,6 +16,7 @@ open System.Collections.Concurrent
 open System.Diagnostics
 open System.IO
 open System.Runtime.InteropServices
+open System.Security.Principal
 open System.Threading
 open System.Windows.Forms
 
@@ -247,11 +248,20 @@ let private writeSettings (settings: (string * string) list) =
     let lines = ("adminCheck", "false") :: settings |> List.map (fun (k, v) -> k + "=" + v)
     File.WriteAllLines(propertiesPath, lines)
 
+// The button remapping (a file of its own, read at startup): none if empty
+let private remapPath = Path.ChangeExtension(propertiesPath, ".remap")
+
+let private writeRemap (remap: (string * string) list) =
+    if remap.IsEmpty then File.Delete(remapPath)
+    else File.WriteAllLines(remapPath, ("enabled", "true") :: remap |> List.map (fun (k, v) -> k + "=" + v))
+
 // The steps of a scenario: the inputs, and the commands to W10Wheel
 type Button =
     | L
     | R
     | M
+    | X1
+    | X2
 
 type Step =
     | Press of Button
@@ -269,15 +279,16 @@ let private send (flags: uint32) (dx: int) (dy: int) (data: uint32) =
     if SendInput(1u, inputs, Marshal.SizeOf<INPUT>()) <> 1u then
         failwithf "SendInput failed: %d" (Marshal.GetLastWin32Error())
 
-let private downFlag = function L -> 0x2u | R -> 0x8u | M -> 0x20u
-let private upFlag = function L -> 0x4u | R -> 0x10u | M -> 0x40u
+let private downFlag = function L -> 0x2u | R -> 0x8u | M -> 0x20u | X1 | X2 -> 0x80u
+let private upFlag = function L -> 0x4u | R -> 0x10u | M -> 0x40u | X1 | X2 -> 0x100u
+let private buttonData = function L | R | M -> 0u | X1 -> 1u | X2 -> 2u
 
 // Each step 30 ms after the one before: a hand is not faster
 let private STEP_MS = 30
 
 let private runStep = function
-    | Press b -> send (downFlag b) 0 0 0u
-    | Release b -> send (upFlag b) 0 0 0u
+    | Press b -> send (downFlag b) 0 0 (buttonData b)
+    | Release b -> send (upFlag b) 0 0 (buttonData b)
     | Move(dx, dy) -> send 0x1u dx dy 0u
     | Pause ms -> Thread.Sleep(ms)
     | SetPaused paused -> runCommand (if paused then W10_MESSAGE_PAUSE else W10_MESSAGE_RESUME)
@@ -340,6 +351,8 @@ type Scenario =
     { Name: string
       // The settings of W10Wheel (its properties file), with adminCheck=false
       Settings: (string * string) list
+      // The buttons remapped (left, right, middle, x1, x2)
+      Remap: (string * string) list
       Steps: Step list
       // None if what the window and the hook got is right, else why not
       Check: Seen -> string option }
@@ -380,44 +393,83 @@ let private passesThenScrolls (seen: Seen) =
         Some("not only the click passed on while paused: " + showHook (hookButtons seen))
     else scrollsDown { Window = rest; Hook = [] } |> Option.map (fun why -> "resumed: " + why)
 
+// The right button remapped to the middle one: first a scroll down, then the click without a move
+let private scrollsThenMiddle (seen: Seen) =
+    let click = [ Down "M"; Up "M" ]
+    let first, last = List.splitAt (max 0 (seen.Window.Length - click.Length)) seen.Window
+    if last <> click then Some(sprintf "no middle click last: %s" (showEvents seen.Window))
+    elif hookButtons seen <> (click |> List.map (fun e -> e, W10Wheel)) then
+        Some("not only the middle click of W10Wheel: " + showHook (hookButtons seen))
+    else scrollsDown { Window = first; Hook = [] }
+
 let scenarios: Scenario list = [
     { Name = "RightDrag: a drag scrolls, the right button does not reach the window"
       Settings = [ "firstTrigger", "RightDrag" ]
+      Remap = []
       Steps = [ Press R ] @ moveDown @ [ Release R ]
       Check = scrollsDown }
     { Name = "LR: both buttons and a move scroll, no button reaches the window"
       Settings = [ "firstTrigger", "LR" ]
+      Remap = []
       Steps = [ Press L; Press R ] @ moveDown @ [ Release L; Release R ]
       Check = scrollsDown }
     { Name = "LR: a left click alone is held, then sent again as a click"
       Settings = [ "firstTrigger", "LR" ]
+      Remap = []
       Steps = [ Press L; Release L ]
       Check = clickResent "L" [] }
     { Name = "RightDrag: a right click without a move is held, then sent again as a click"
       Settings = [ "firstTrigger", "RightDrag" ]
+      Remap = []
       Steps = [ Press R; Release R ]
       Check = clickResent "R" [ ContextMenu ] }
     { Name = "Middle: a move with the button down scrolls, the middle button does not reach the window"
       Settings = [ "firstTrigger", "Middle" ]
+      Remap = []
       Steps = [ Press M ] @ moveDown @ [ Release M ]
       Check = scrollsDown }
     // The threshold is of each move (75 pixels by default): the moves here are of 10
     { Name = "RightDrag, horizontalThreshold 0: a drag to the right scrolls right"
       Settings = [ "firstTrigger", "RightDrag"; "horizontalThreshold", "0" ]
+      Remap = []
       Steps = [ Press R ] @ moveRight @ [ Release R ]
       Check = scrollsRight }
     { Name = "RightDrag, reverseScroll: a drag down scrolls up"
       Settings = [ "firstTrigger", "RightDrag"; "reverseScroll", "true" ]
+      Remap = []
       Steps = [ Press R ] @ moveDown @ [ Release R ]
       Check = scrollsUp }
     { Name = "RightDrag, paused then resumed: a drag passes as it came, then scrolls"
       Settings = [ "firstTrigger", "RightDrag" ]
+      Remap = []
       Steps = [ SetPaused true; Press R ] @ moveDown @ [ Release R; SetPaused false; Press R ] @ moveDown @ [ Release R ]
       Check = passesThenScrolls }
     { Name = "RightDrag, reloaded with reverseScroll: a drag down scrolls up"
       Settings = [ "firstTrigger", "RightDrag" ]
+      Remap = []
       Steps = [ Reload [ "firstTrigger", "RightDrag"; "reverseScroll", "true" ]; Press R ] @ moveDown @ [ Release R ]
-      Check = scrollsUp } ]
+      Check = scrollsUp }
+    { Name = "X1: a move with the button down scrolls, the X1 button does not reach the window"
+      Settings = [ "firstTrigger", "X1" ]
+      Remap = []
+      Steps = [ Press X1 ] @ moveDown @ [ Release X1 ]
+      Check = scrollsDown }
+    { Name = "X2Drag: an X2 click without a move is held, then sent again as a click"
+      Settings = [ "firstTrigger", "X2Drag" ]
+      Remap = []
+      Steps = [ Press X2; Release X2 ]
+      Check = clickResent "X2" [] }
+    { Name = "RightDrag, X1 remapped to Right: an X1 click is a right click"
+      Settings = [ "firstTrigger", "RightDrag" ]
+      Remap = [ "right", "Middle"; "x1", "Right" ]
+      Steps = [ Press X1; Release X1 ]
+      Check = clickResent "R" [ ContextMenu ] }
+    // The trigger is the physical button, the click of it is the one it is remapped to
+    { Name = "RightDrag, Right remapped to Middle: a right drag scrolls, a right click is a middle click"
+      Settings = [ "firstTrigger", "RightDrag" ]
+      Remap = [ "right", "Middle"; "x1", "Right" ]
+      Steps = [ Press R ] @ moveDown @ [ Release R; Pause 300; Press R; Release R ]
+      Check = scrollsThenMiddle } ]
 
 // The top-level windows of a process (class, title, whether visible): what a W10Wheel that did not
 // get ready shows
@@ -453,8 +505,9 @@ let private captureScreen () =
 
 // Started with the settings: ready once its command window
 // is made (after its hooks). 30 s: the Java version starts a JVM.
-let private startW10Wheel (exe: string) (settings: (string * string) list) =
+let private startW10Wheel (exe: string) (settings: (string * string) list) (remap: (string * string) list) =
     writeSettings settings
+    writeRemap remap
     let p = Process.Start(exe)
     // Not 30 s if it ends at once
     waitUntil 30000 (fun () -> p.HasExited || commandWindow () <> 0n) |> ignore
@@ -481,7 +534,7 @@ let private exitW10Wheel (p: Process) =
 
 // One attempt: None if passed, else why not. The records to the log.
 let private runScenario (logOnly: string -> unit) (exe: string) (cursor: Drawing.Point) (s: Scenario) =
-    let p = startW10Wheel exe s.Settings
+    let p = startW10Wheel exe s.Settings s.Remap
     try
         SetCursorPos(cursor.X, cursor.Y) |> ignore
         let acc = ResizeArray<Record>()
@@ -499,7 +552,7 @@ let private runScenario (logOnly: string -> unit) (exe: string) (cursor: Drawing
 
 // Right after the logon, the hook misses inputs for a while (seen in the sandbox): until 20 wheels in
 // a row reach it, then how many of 100 reach it (W10Wheel not running yet)
-let private warmUp (log: string -> unit) =
+let private warmUp (log: string -> unit) (cursor: Drawing.Point) =
     let acc = ResizeArray<Record>()
     let hookWheels () =
         drainTo acc
@@ -515,6 +568,8 @@ let private warmUp (log: string -> unit) =
     log (sprintf "warm-up: %s after %d wheels, %d ms" (if inRow >= 20 then "ready" else "NOT READY") sent sw.ElapsedMilliseconds)
     waitQuiet acc 200 2000
     acc.Clear()
+    // Again: when the hook missed the first wheels, the cursor set before them was not over the window
+    SetCursorPos(cursor.X, cursor.Y) |> ignore
     for i in 1 .. 100 do
         send 0x800u 0 0 (if i % 2 = 0 then 120u else uint32 -120)
         Thread.Sleep(15)
@@ -549,8 +604,11 @@ let private run (targets: (string * string) list) (outDir: string) (cursor: Draw
     let result (s: string) =
         results.Add(s)
         log s
-    log (sprintf "user=%s os=%O screen=%O" Environment.UserName Environment.OSVersion.Version SystemInformation.VirtualScreen)
-    let ready = warmUp log
+    // The remapping works as administrator only
+    let admin = WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)
+    log (sprintf "user=%s admin=%b os=%O screen=%O" Environment.UserName admin Environment.OSVersion.Version
+             SystemInformation.VirtualScreen)
+    let ready = warmUp log cursor
     result (sprintf "warm-up: %s" (if ready then "ready" else "not ready (the scenarios may fail for the sandbox)"))
     let mutable failed = 0
     let mutable flaky = 0
