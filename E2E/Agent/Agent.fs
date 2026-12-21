@@ -256,23 +256,27 @@ type Scenario =
       Check: Seen -> string option }
 
 let private moveDown = List.replicate 10 (Move(0, 10))
+let private moveRight = List.replicate 10 (Move(10, 0))
 
-// Only wheels, at least one, all down (negative, as a wheel turned toward the user): a move down
-// scrolls down (reverseScroll is off by default). No button passed W10Wheel.
-let private scrollsDown (seen: Seen) =
+// Only wheels of the direction, at least one. No button passed W10Wheel.
+let private scrolls (direction: string) (ofDirection: Event -> bool) (seen: Seen) =
     let evs = seen.Window
-    let others = evs |> List.filter (function Wheel _ -> false | _ -> true)
-    let wheels = evs |> List.choose (function Wheel d -> Some d | _ -> None)
-    if not others.IsEmpty then Some("not only wheels: " + showEvents evs)
-    elif wheels.IsEmpty then Some "no wheel"
-    elif wheels |> List.exists (fun d -> d >= 0) then Some("a wheel in the other direction: " + showEvents evs)
+    if evs.IsEmpty then Some "no wheel"
+    elif not (List.forall ofDirection evs) then Some(sprintf "not only wheels %s: %s" direction (showEvents evs))
     elif not (hookButtons seen).IsEmpty then Some("buttons passed W10Wheel: " + showHook (hookButtons seen))
     else None
 
-// The window got the click, which W10Wheel sent again: the buttons of the agent were held (a
-// double trigger waits for its pair), not passed on
-let private clickResent (button: string) (seen: Seen) =
-    let click = [ Down button; Up button ]
+// Down is negative (as a wheel turned toward the user), right is positive. By default a move down
+// scrolls down, a move right scrolls right (horizontalScroll is on, reverseScroll off).
+let private scrollsDown = scrolls "down" (function Wheel d -> d < 0 | _ -> false)
+let private scrollsUp = scrolls "up" (function Wheel d -> d > 0 | _ -> false)
+let private scrollsRight = scrolls "right" (function HWheel d -> d > 0 | _ -> false)
+
+// The window got the click (and what it makes of it: thenGot), which W10Wheel sent again: the
+// buttons of the agent were held (a double trigger waits for its pair, a drag trigger for a move),
+// not passed on
+let private clickResent (button: string) (thenGot: Event list) (seen: Seen) =
+    let click = [ Down button; Up button ] @ thenGot
     if seen.Window <> click then Some(sprintf "the window got %s" (showEvents seen.Window))
     elif hookButtons seen <> [ Down button, W10Wheel; Up button, W10Wheel ] then
         Some("not the click resent by W10Wheel: " + showHook (hookButtons seen))
@@ -290,7 +294,24 @@ let scenarios: Scenario list = [
     { Name = "LR: a left click alone is held, then sent again as a click"
       Settings = [ "firstTrigger", "LR" ]
       Steps = [ Press L; Release L ]
-      Check = clickResent "L" } ]
+      Check = clickResent "L" [] }
+    { Name = "RightDrag: a right click without a move is held, then sent again as a click"
+      Settings = [ "firstTrigger", "RightDrag" ]
+      Steps = [ Press R; Release R ]
+      Check = clickResent "R" [ ContextMenu ] }
+    { Name = "Middle: a move with the button down scrolls, the middle button does not reach the window"
+      Settings = [ "firstTrigger", "Middle" ]
+      Steps = [ Press M ] @ moveDown @ [ Release M ]
+      Check = scrollsDown }
+    // The threshold is of each move (75 pixels by default): the moves here are of 10
+    { Name = "RightDrag, horizontalThreshold 0: a drag to the right scrolls right"
+      Settings = [ "firstTrigger", "RightDrag"; "horizontalThreshold", "0" ]
+      Steps = [ Press R ] @ moveRight @ [ Release R ]
+      Check = scrollsRight }
+    { Name = "RightDrag, reverseScroll: a drag down scrolls up"
+      Settings = [ "firstTrigger", "RightDrag"; "reverseScroll", "true" ]
+      Steps = [ Press R ] @ moveDown @ [ Release R ]
+      Check = scrollsUp } ]
 
 // The commands of W10Wheel (W10Message): the window, the message and EXIT
 let private HWND_MESSAGE = -3n
