@@ -2609,19 +2609,12 @@ let private createSettingsDialog () =
     // The drag triggers only (EventHandler.dragStart)
     addNumberIf trigger DataID.dragThreshold 0 500 isDragTrigger always
         "A move of a Drag trigger up to this is not a drag: it does not scroll, and its release sends a click"
-    // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap; or
-    // LeftDrag with no threshold: any move of a left click makes it a drag, and the click is lost in
-    // all the programs (it looked like a bug of the dialog). The setting named: the note is also shown
-    // when the search has found others of the page only.
+    // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap
     trigger.AddStatus((fun () ->
         let message =
             if isNoneTrigger() && not (isKeyboardTrigger()) then Some "Scrolling is disabled"
-            else
-                (if isAdmin () then Remap.getPausedMessage () else None)
-                |> Option.orElseWith (fun () ->
-                    if isTrigger LeftDragTrigger && getDragThreshold() = 0 then
-                        Some "A left click is lost if the mouse moves even slightly (Drag threshold: 3 or more is recommended)"
-                    else None)
+            elif isAdmin () then Remap.getPausedMessage ()
+            else None
         message |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)), ofPage = true)
 
     let scroll = dialog.AddPage "Scroll"
