@@ -38,7 +38,7 @@ Download one of these from the [latest release](https://github.com/ykon/w10wheel
 |---|---|
 | `W10Wheel.NET-<version>-setup.exe` | The installer (recommended) |
 | `W10Wheel.NET-<version>.zip` | The zip: runs from any folder without installing |
-| `W10Wheel.NET-<version>-no-runtime.zip` | The zip without the .NET runtime: .NET 11 must be installed separately |
+| `W10Wheel.NET-<version>-no-runtime.zip` | The zip without the .NET runtime |
 
 The installer and the first zip include the .NET runtime, so you do not have to install .NET.
 

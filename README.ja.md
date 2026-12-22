@@ -38,7 +38,7 @@ Windows 10 / 11 (x64) のうち、[.NET 11 が対応するバージョン](https
 |---|---|
 | `W10Wheel.NET-<バージョン>-setup.exe` | インストーラー版 (推奨) |
 | `W10Wheel.NET-<バージョン>.zip` | zip 版。インストールせずに、任意のフォルダーで使える |
-| `W10Wheel.NET-<バージョン>-no-runtime.zip` | .NET のランタイムを含まない zip 版。.NET 11 を別にインストールする必要がある |
+| `W10Wheel.NET-<バージョン>-no-runtime.zip` | .NET のランタイムを含まない zip 版 |
 
 インストーラー版と zip 版は .NET のランタイムを含んでいるため、.NET のインストールは不要です。
 
