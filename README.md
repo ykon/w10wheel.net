@@ -314,6 +314,8 @@ If W10Wheel was running together with WheelBall or similar software, it may be i
 
 Please open an [issue](https://github.com/ykon/w10wheel.net/issues). Suggestions are welcome too.
 
+If you do not have a GitHub account, you can also use [email](mailto:ykon0x1@gmail.com) or [X](https://x.com/ykon0x1).
+
 ## Commands
 
 Run `W10Wheel.exe` with one of these to control the W10Wheel already running:

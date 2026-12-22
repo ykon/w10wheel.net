@@ -314,6 +314,8 @@ WheelBall など同種のソフトと同時に起動していた場合は、終�
 
 [Issues](https://github.com/ykon/w10wheel.net/issues) に報告してください。日本語で構いません。改良案なども歓迎します。
 
+GitHub のアカウントがない場合は[メール](mailto:ykon0x1@gmail.com)や [X](https://x.com/ykon0x1) でもどうぞ。
+
 ## コマンド
 
 実行中の W10Wheel を操作するには、`W10Wheel.exe` に次の引数を付けて実行してください。
