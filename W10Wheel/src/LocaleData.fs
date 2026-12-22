@@ -13,7 +13,7 @@ let private JapaneseMessage =
         "Restart as administrator", "管理者として再起動";
         "Windows asks for permission (User Account Control)", "UAC の確認が表示されます";
         "Continue anyway", "このまま実行";
-        "More info (Wiki)", "詳細 (Wiki)";
+        "More info", "詳細";
         "Do not ask again", "次回から表示しない";
         "Ask to restart as administrator at startup", "起動時に管理者として再起動するか確認する";
         "Asked when W10Wheel is not running as administrator",
@@ -134,7 +134,6 @@ let private JapaneseMessage =
         "Used when Horizontal Scroll is enabled", "横スクロールが有効な場合に使われます";
         "The thresholds are not used while VH Adjuster is enabled", "縦/横スクロール調整が有効な場合、閾値は使われません";
         "Scrolling is disabled", "スクロール機能が無効になっています";
-        "A left click is lost if the mouse moves even slightly (Drag threshold: 3 or more is recommended)", "わずかに動いただけで左クリックが効かなくなります (ドラッグ閾値は 3 以上を推奨)";
         "Not made yet", "まだ作成されていません";
         "Not used: the numbers of thresholds and multipliers differ", "使われていません: 閾値と倍率の個数が違います";
         "Not used: the thresholds must be ascending numbers of 0 or more", "使われていません: 閾値は 0 以上の昇順にしてください";

@@ -48,7 +48,7 @@ let private checkDoubleLaunch () =
 // Whether to restart as administrator (see MessageForm.askRestartAsAdmin: a dialog of its own, dark
 // as the settings dialog)
 let private askRestartAsAdmin (): bool =
-    let restart, dontAsk = MessageForm.askRestartAsAdmin convLangP Dialog.shellOpen
+    let restart, dontAsk = MessageForm.askRestartAsAdmin convLangP Ctx.openReadmeWithProp
     if dontAsk then Ctx.storeNoAdminCheck ()
     restart
 

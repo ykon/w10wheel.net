@@ -217,22 +217,24 @@ let ``the reason of the changes not stored is of the list changed, not of anothe
         readOnly hScrollPath false
 
 [<Fact>]
-let ``dragThreshold is loaded in 0 - 500, else it is its default 0`` () =
+let ``dragThreshold is loaded in 0 - 500, else it is its default 3`` () =
     loadEmpty ()
-    Assert.Equal(Some "0", Ctx.ForTests.defaultSetting DataID.dragThreshold)
+    Assert.Equal(Some "3", Ctx.ForTests.defaultSetting DataID.dragThreshold)
     let load (lines: string list) =
         File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
         Assert.True(Ctx.ForTests.reloadProperties ())
         Ctx.getDragThreshold ()
     Assert.Equal(500, load [ "dragThreshold=500" ])
-    Assert.Equal(0, load [ "dragThreshold=501" ])
+    // 0 stored (the default before 3) is kept
+    Assert.Equal(0, load [ "dragThreshold=0" ])
+    Assert.Equal(3, load [ "dragThreshold=501" ])
     Assert.Equal(7, load [ "dragThreshold=7" ])
-    Assert.Equal(0, load [ "dragThreshold=-1" ])
+    Assert.Equal(3, load [ "dragThreshold=-1" ])
     Assert.Equal(7, load [ "dragThreshold=7" ])
-    Assert.Equal(0, load [ "dragThreshold=x" ])
+    Assert.Equal(3, load [ "dragThreshold=x" ])
     // Missing (the properties of 2.16.1 and before)
     Assert.Equal(7, load [ "dragThreshold=7" ])
-    Assert.Equal(0, load [ "cursorChange=true" ])
+    Assert.Equal(3, load [ "cursorChange=true" ])
     Ctx.ForTests.setNumber DataID.dragThreshold 0
 
 [<Fact>]

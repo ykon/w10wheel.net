@@ -468,9 +468,10 @@ type private Scroll() =
     // the drag trigger is a drag then, even if the cursor would not have moved
     [<VolatileField>] static let mutable scrolled = false
     // The move (pixels, each axis) that the press of a drag trigger must pass to be a drag: 0, any
-    // move. Within it, the scroll is held (no wheel event sent, see Windows.sendWheelRaw) until the
-    // move passes it (EventHandler.dragStart), so that its up resends the click as for no move.
-    [<VolatileField>] static let mutable dragThreshold = 0
+    // move. The default lets a click with a slight move (e.g. a quick one) be a click. Within it, the
+    // scroll is held (no wheel event sent, see Windows.sendWheelRaw) until the move passes it
+    // (EventHandler.dragStart), so that its up resends the click as for no move.
+    [<VolatileField>] static let mutable dragThreshold = 3
     [<VolatileField>] static let mutable held = false
 
     static let setStartPoint (x: int, y: int) =
@@ -1545,10 +1546,16 @@ let loadPropertiesFileOnly (): unit =
     with
         | _ -> ()
 
+let private languageWithProp () =
+    prop.GetPropertyOption(DataID.uiLanguage) |> Option.defaultValue (getUILanguage())
+
 let convLangWithProp (msg: string) =
-    let lang = prop.GetPropertyOption(DataID.uiLanguage) |> Option.defaultValue (getUILanguage())
+    let lang = languageWithProp ()
     Debug.WriteLine((sprintf "convLangWithProp: lang:[%s], msg:[%s]" lang msg))
     Locale.convLang lang msg
+
+let openReadmeWithProp () =
+    Dialog.shellOpen (Locale.readmeUrl (languageWithProp ()))
 
 // Before loadProperties (from loadPropertiesFileOnly): whether to ask at startup to restart as
 // administrator. True if missing or invalid (the default).
@@ -2609,19 +2616,12 @@ let private createSettingsDialog () =
     // The drag triggers only (EventHandler.dragStart)
     addNumberIf trigger DataID.dragThreshold 0 500 isDragTrigger always
         "A move of a Drag trigger up to this is not a drag: it does not scroll, and its release sends a click"
-    // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap; or
-    // LeftDrag with no threshold: any move of a left click makes it a drag, and the click is lost in
-    // all the programs (it looked like a bug of the dialog). The setting named: the note is also shown
-    // when the search has found others of the page only.
+    // Neither trigger: nothing starts scroll mode; or mouse trigger conflicts with active remap
     trigger.AddStatus((fun () ->
         let message =
             if isNoneTrigger() && not (isKeyboardTrigger()) then Some "Scrolling is disabled"
-            else
-                (if isAdmin () then Remap.getPausedMessage () else None)
-                |> Option.orElseWith (fun () ->
-                    if isTrigger LeftDragTrigger && getDragThreshold() = 0 then
-                        Some "A left click is lost if the mouse moves even slightly (Drag threshold: 3 or more is recommended)"
-                    else None)
+            elif isAdmin () then Remap.getPausedMessage ()
+            else None
         message |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)), ofPage = true)
 
     let scroll = dialog.AddPage "Scroll"
@@ -2774,7 +2774,7 @@ let private createSettingsDialog () =
                     ".NET", (fun () -> sprintf "%s (%s)" (string Environment.Version) arch)
                     "License", (fun () -> "MIT") ],
                   links = [ "GitHub", (fun () -> Dialog.shellOpen AppDef.PROJECT_URL)
-                            "Wiki", (fun () -> Dialog.shellOpen AppDef.WIKI_URL) ])
+                            "README", (fun () -> Dialog.shellOpen (Locale.readmeUrl (getUILanguage()))) ])
     about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
 
     refreshSettingsDialog <- dialog.RefreshAllLater

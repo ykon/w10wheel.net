@@ -17,7 +17,7 @@ open System.Text
 open System.Text.RegularExpressions
 open System.Threading
 
-// key=value: the value can have spaces (e.g. "1, 2, 3" as in AccelTable.txt), the key cannot
+// key=value: the value can have spaces (e.g. "1, 2, 3" of the custom table), the key cannot
 // be empty or have "="
 let private propLineRegex = new Regex("^\s*[^\s=]+\s*=\s*\S.*$")
 
