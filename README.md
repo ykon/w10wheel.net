@@ -47,15 +47,15 @@ The installer and the first zip include the .NET runtime, so you do not have to 
 Run `setup.exe`. W10Wheel.NET is installed in Program Files and added to the Start menu (administrator rights are required).
 
 - **Update**: run the new `setup.exe`. The running W10Wheel is closed automatically.
-- **Uninstall**: use Settings > Apps in Windows. The auto start registered by W10Wheel is removed too.
-- **Switching from the zip**: exit the W10Wheel of the zip first. If you used **Auto start** there, run the installed W10Wheel as administrator and turn on **Auto start** in the General page. The old registration is replaced.
+- **Uninstall**: use Settings > Apps in Windows. The auto start registered by W10Wheel is removed too. The [settings files](#settings-files) are kept.
+- **Switching from the zip**: exit the W10Wheel of the zip first. If you used **Auto start** there, turn it on in the General page of the installed W10Wheel. If W10Wheel is not running as administrator, choose **Restart as administrator** in the same page first. The old registration is replaced.
 
 ### Zip
 
 Extract it to any folder and run `W10Wheel.exe`.
 
 - **Update**: exit W10Wheel, then replace the files with the new ones. If you extract the new version to another folder instead, turn on **Auto start** again there if you use it.
-- **Uninstall**: turn off **Auto start** if you use it, exit W10Wheel, then delete the folder.
+- **Uninstall**: turn off **Auto start** if you use it, exit W10Wheel, then delete the folder. The [settings files](#settings-files) are kept.
 
 ### Zip without the runtime
 
@@ -83,7 +83,7 @@ Right-click the icon to open the menu:
 |---|---|
 | Settings... | Opens the [settings dialog](#settings) |
 | Remap Settings... | Opens the dialog of [button remapping](#button-remapping) |
-| Pause | Stops W10Wheel for a while: the mouse and the keyboard work as if it were not running |
+| Pause | Temporarily stops W10Wheel: the mouse and the keyboard work as if it were not running |
 | About | Shows the version |
 | Exit | Exits W10Wheel |
 
@@ -109,7 +109,7 @@ To start W10Wheel when you sign in, run it as administrator and turn on **Auto s
 
 Choose **Settings...** in the tray menu. A change is applied and saved at once.
 
-- Each setting has a short explanation. Hold the mouse over a control to see the name of the setting in the settings file.
+- Each setting has a short explanation. Hold the mouse over a switch, a number or a list to see the name of the setting in the settings file.
 - To find a setting, type its name, a word of its explanation or its name in the settings file in the box at the top left (Ctrl+F goes to the box, Esc ends the search).
 - A setting that has no use with your current choices is hidden. For example, Dragged Lock appears when a Drag trigger is chosen.
 - **Reset to defaults** resets the settings of the selected settings file, and its lists of Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start and button remapping are kept.
@@ -143,24 +143,24 @@ LeftDrag is for when the left and right buttons are swapped (for left-handed use
 
 ### Options of the Drag triggers
 
-- **Dragged Lock**: scroll mode stays locked after a drag.
+- **Dragged Lock**: scroll mode stays locked after a drag. Press any button to end it.
 - **Not with**: with a checked key held (Shift, Ctrl, Alt, Win), the button is not a trigger and works as usual. Use it to keep Alt + right drag of another tool, for example.
 - **Drag threshold**: a move up to this number of pixels is not a drag, so releasing the button sends a click. Raise it if your clicks turn into drags, because of a slight move in a quick click or the drift of a TrackPoint, for example.
 
-### Other triggers
+### Non-Drag triggers
 
 Pressing the trigger starts scroll mode.
 
-- Press the trigger and release it soon: scroll mode is locked. Move to scroll, and press any button to end it. With the [keyboard trigger](#keyboard-trigger) on, any key ends it too, and that key press is not sent to the program.
+- Press the trigger and release it quickly: scroll mode is locked. Move to scroll, and press any button to end it. With the [keyboard trigger](#keyboard-trigger) on, any key ends it too. The button or key that ends it is not sent to the program.
 - Or hold the trigger while you scroll, and release it to end. With two buttons, it is easier to release one of them first than to hold both.
 
-Some trackballs switch to a slow mode when Right and X2 are held together for a while. In that case, release them soon to lock scroll mode, or choose another trigger than RX2.
+Some trackballs switch to a slow mode when Right and X2 are held together for a while. In that case, release them quickly to lock scroll mode, or choose another trigger than RX2.
 
 ### Keyboard trigger
 
 Turn on **Keyboard** in the Trigger page and choose a key. It can be used together with a mouse trigger, or alone if you turn **Mouse** off.
 
-It works like the [other triggers](#other-triggers) above: hold the key while you scroll, or release it soon to lock scroll mode.
+It works like the [non-Drag triggers](#non-drag-triggers): hold the key while you scroll, or release it quickly to lock scroll mode.
 
 The key no longer does its usual work, except over the [excluded programs](#excluded-programs). Choose a key that you do not normally use.
 
@@ -186,7 +186,7 @@ The faster you move, the more it scrolls. It is on by default, with the table M5
 
 These tables are those of Kensington MouseWorks.
 
-To use a table of your own, click **Edit...** and enter the thresholds and their multipliers. **Copy from** starts from another table. **OK** saves the table and chooses it. The thresholds must be whole numbers of 0 or more in ascending order, without duplicates, and the multipliers must be numbers of 0 or more.
+To use a table of your own, click **Edit...** and enter the thresholds and their multipliers. To start from another table, choose it in **Copy from** and click **Copy**. **OK** saves the table and chooses it. The thresholds must be whole numbers of 0 or more in ascending order, without duplicates, and the multipliers must be numbers of 0 or more.
 
 ### Real Wheel Mode
 
@@ -333,9 +333,11 @@ Run `W10Wheel.exe <name>` to start with the settings of that name (see below). W
 
 ## Settings files
 
-W10Wheel keeps its settings in files in your user folder (`%USERPROFILE%`), not in the registry. Click **Open Dir** in the settings dialog to open the folder. The files are not removed when you uninstall W10Wheel: delete the `.W10Wheel.*` files there if you do not need them any more.
+W10Wheel keeps its settings in files in your user folder (`%USERPROFILE%`), not in the registry. Click **Open Dir** in the settings dialog to open the folder. A file that is not there has not been made yet: it is made when you change its settings.
 
-You can keep several sets of settings and switch between them with **Properties** in the settings dialog. **Add** makes a new set from the current one.
+The files are not removed when you uninstall W10Wheel: delete the `.W10Wheel.*` files there if you do not need them any more.
+
+You can keep several sets of settings and switch between them with **Properties** in the settings dialog. **Add** makes a new set from the current one. **Delete** deletes the selected set (Default cannot be deleted).
 
 | | Default | A set named `Test` |
 |---|---|---|
@@ -358,6 +360,8 @@ The files are text files in UTF-8. After editing one while W10Wheel is running, 
 
 The settings by page of the settings dialog, with their names in the `.properties` file. A setting without other values listed is `true` or `false`.
 
+[Auto start](#auto-start), registered in Task Scheduler, is not listed here, nor are Excluded Programs, H-Scroll Compatibility and button remapping, which have files of their own.
+
 ### General
 
 | Setting | Name in the file | Values | Default | |
@@ -379,7 +383,7 @@ The settings by page of the settings dialog, with their names in the `.propertie
 | Trigger key | `targetVKCode` | See below | `VK_NONCONVERT` | The key of the keyboard trigger |
 | Simultaneous press time | `pollTimeout` | 50-500 (ms) | `200` | How long a two-button trigger waits for the other button |
 | Scroll mode lock time | `scrollLocktime` | 150-500 (ms) | `200` | A trigger released within this time locks scroll mode |
-| Drag threshold | `dragThreshold` | 0-500 (pixels) | `3` | A move up to this is not a drag (Drag triggers). The horizontal and the vertical moves are counted separately |
+| Drag threshold | `dragThreshold` | 0-500 (pixels) | `3` | Not a drag while the total move since the press is up to this (Drag triggers). The horizontal and the vertical moves are added up separately |
 
 The values of `firstTrigger` are the names of the triggers followed by `Trigger`: `LRTrigger`, `LeftTrigger`, `RightTrigger`, `MiddleTrigger`, `X1Trigger`, `X2Trigger`, `LeftDragTrigger`, `RightDragTrigger`, `MiddleDragTrigger`, `X1DragTrigger`, `X2DragTrigger`, `LX1Trigger`, `LX2Trigger`, `RX1Trigger`, `RX2Trigger`, and `NoneTrigger` (no mouse trigger).
 
