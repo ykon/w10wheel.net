@@ -8,7 +8,7 @@ How to build, test and release W10Wheel.NET. For using it, see the [README](READ
 - [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
 - PowerShell 7 (`pwsh`), for the scripts
 - [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`), for the installer only
-- Windows Sandbox, for the E2E tests only
+- Windows Sandbox with `wsb.exe` (Windows 11 24H2 or later), for the E2E tests only
 
 ## Source
 
@@ -24,6 +24,12 @@ W10Wheel.NET is written in F# with Windows Forms, for .NET 11.
 | `artifacts/` | The output of the scripts (not in Git) |
 
 W10Wheel also has a [Java version](https://github.com/ykon/w10wheel) and a [Rust version](https://github.com/ykon/w10wheel.rs). They share the settings files and the commands (`--sendPause` and so on), so a change to these must be made in all three.
+
+To read the code of the program:
+
+- The files are listed in the order of compilation in `W10Wheel/W10Wheel.fsproj`: a file uses only those before it.
+- The UI thread has the tray icon and the dialogs. The input thread (`InputThread.fs`) has the hooks and changes the state of the triggers. The sender thread (`Windows.fs`) sends the input.
+- The triggers call Windows through `Host.fs`, which the tests replace.
 
 ## Build
 
@@ -47,7 +53,7 @@ The tests replace the calls to Windows, so they send no input and do not move th
 pwsh E2E/Run-E2E.ps1 -Versions net
 ```
 
-This builds a test version of W10Wheel and runs it in Windows Sandbox, where a test agent moves the mouse and clicks. Windows Sandbox must be enabled, with `wsb.exe` (Windows 11 24H2 or later).
+This builds a test version of W10Wheel and runs it in Windows Sandbox, where a test agent moves the mouse and clicks. Windows Sandbox must be enabled.
 
 Without `-Versions`, the same scenarios also run on the Java and the Rust versions, which must be next to this repository (`../w10wheel` and `../w10wheel.rs`) with their build tools installed. See the comments of the script for the other options and the results. CI does not run these tests: run them before a release.
 
@@ -78,7 +84,7 @@ Without Inno Setup 6, only the zips are made.
 
 ## Release
 
-1. Update the version in `W10Wheel/src/AppDef.fs` and `W10Wheel/src/AssemblyInfo.fs`.
+1. Update the version in `W10Wheel/src/AppDef.fs` (`X.Y.Z`) and `W10Wheel/src/AssemblyInfo.fs` (`X.Y.Z.0`, in two places). Only the first is checked against the tag.
 2. Write the release notes in `dist/release-notes/vX.Y.Z.md`, and update `README.md` and `README.ja.md` if needed.
 3. Run the [E2E tests](#e2e-tests): `pwsh E2E/Run-E2E.ps1 -Versions net`.
 4. Commit to `master` and push it: `git push origin master`.
