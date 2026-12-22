@@ -1,4 +1,4 @@
-﻿// Draws the icons of W10Wheel: a flat circle with a white W, gray (running) or red (Pass Mode),
+﻿// Draws the icons of W10Wheel: a flat circle with a white W, gray (running) or red (paused),
 // at the sizes of the tray icons for each DPI scale (16 at 100% ... 48 at 300%), and the program
 // icon up to 256 (PNG). Run from the root of the repository:
 //

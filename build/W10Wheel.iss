@@ -1,6 +1,6 @@
 ﻿; The installer of W10Wheel.NET (Inno Setup 6), built by build/package.ps1:
 ;   ISCC.exe /DAppVersion=<version> /DSourceDir=<folder> /DOutputDir=<folder> build\W10Wheel.iss
-; SourceDir: the folder packaged into the self-contained zip (W10Wheel.exe with the documents), so
+; SourceDir: the folder packaged into the self-contained zip (W10Wheel.exe with the licenses), so
 ; that the installer and the zip hold the same files.
 ; Writes W10Wheel.NET-<version>-setup.exe to OutputDir.
 ;
@@ -71,6 +71,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; (restartreplace, uninsrestartdelete), as Setup then offers, instead of an error. Until then,
 ; Setup and the uninstaller ask for the restart first (IsRestartPending).
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
+
+[InstallDelete]
+; The documents installed by the versions before the documentation was moved to GitHub
+Type: files; Name: "{app}\Readme.ja.txt"
+Type: files; Name: "{app}\AccelTable.txt"
 
 [Icons]
 Name: "{autoprograms}\W10Wheel.NET"; Filename: "{app}\W10Wheel.exe"

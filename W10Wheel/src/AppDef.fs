@@ -15,6 +15,7 @@ let PROGRAM_VERSION = "2.20.4"
 let RESTART_ADMIN_ARG = "--restartAdmin"
 
 let PROJECT_URL = "https://github.com/ykon/w10wheel.net"
-let WIKI_URL = PROJECT_URL + "/wiki"
+let README_URL = PROJECT_URL + "/blob/master/README.md"
+let README_JA_URL = PROJECT_URL + "/blob/master/README.ja.md"
 
 

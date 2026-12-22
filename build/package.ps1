@@ -43,7 +43,7 @@ Write-Host "Version: $version"
 $setupPath = Join-Path $OutDir "W10Wheel.NET-$version-setup.exe"
 if (Test-Path $setupPath) { Remove-Item $setupPath -Force }
 
-# Publishes with the profile and packages its W10Wheel.exe with the documents into $name.zip,
+# Publishes with the profile and packages its W10Wheel.exe with the licenses into $name.zip,
 # returned (the output of dotnet goes to the host, not to the result)
 function New-Package([string]$publishProfile, [string]$name) {
     # The messages of dotnet in English: in another language they are written in UTF-8, which
@@ -69,12 +69,9 @@ function New-Package([string]$publishProfile, [string]$name) {
     New-Item $staging -ItemType Directory -Force | Out-Null
 
     Copy-Item (Join-Path $root "W10Wheel/bin/publish/$publishProfile/W10Wheel.exe") $staging
-    # By name, as the Java version: dist also holds what is not distributed (release-notes, which
-    # dist/* copied as an empty folder)
-    Copy-Item (Join-Path $root 'dist/Readme.ja.txt') $staging
+    # The licenses only: the documentation is on GitHub (README.md, README.ja.md)
     Copy-Item (Join-Path $root 'License.txt') $staging
     Copy-Item (Join-Path $root 'Library.txt') $staging
-    Copy-Item (Join-Path $root 'AccelTable.txt') $staging
 
     Compress-Archive -Path $staging -DestinationPath $zip
     Write-Host "Created: $zip"
