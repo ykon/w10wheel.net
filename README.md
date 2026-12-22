@@ -48,7 +48,7 @@ Run `setup.exe`. W10Wheel.NET is installed in Program Files and added to the Sta
 
 - **Update**: run the new `setup.exe`. The running W10Wheel is closed automatically.
 - **Uninstall**: use Settings > Apps in Windows. The auto start registered by W10Wheel is removed too. The [settings files](#settings-files) are kept.
-- **Switching from the zip**: exit the W10Wheel of the zip first. If you used **Auto start** there, turn it on in the General page of the installed W10Wheel. If W10Wheel is not running as administrator, choose **Restart as administrator** in the same page first. The old registration is replaced.
+- **Switching from the zip**: exit the W10Wheel of the zip first. If you used **Auto start** there, turn it on in the General page of the installed W10Wheel to replace the old registration. If W10Wheel is not running as administrator, choose **Restart as administrator** in the same page first.
 
 ### Zip
 
