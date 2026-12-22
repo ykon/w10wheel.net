@@ -135,6 +135,8 @@ X1 and X2 are the side buttons (Back and Forward). The two-button triggers delay
 
 **Drag triggers** scroll only while the button is held.
 
+LeftDrag is for a left button used as the right one, with the two buttons swapped. Without the swap, you can no longer drag with the left button, to select text for example.
+
 **The other triggers** start scroll mode:
 
 - Press the trigger and release it soon: scroll mode is locked. Move to scroll, and press any button to end it. With the [keyboard trigger](#keyboard-trigger) on, any key ends it too, and that key press is not sent to the program.
@@ -146,7 +148,7 @@ Some trackballs switch to a slow mode when Right and X2 are held together for a 
 
 - **Dragged Lock**: scroll mode stays locked after a drag.
 - **Not with**: with a checked key held (Shift, Ctrl, Alt, Win), the button is not a trigger and works as usual. Use it to keep Alt + right drag of another tool, for example.
-- **Drag threshold**: a move up to this number of pixels is not a drag, so releasing the button sends a click. Raise it if a slight drift, of a TrackPoint for example, turns your clicks into drags. With LeftDrag, 3 or more is recommended: at 0, a left click is lost if the mouse moves even slightly.
+- **Drag threshold**: a move up to this number of pixels is not a drag, so releasing the button sends a click. Raise it if your clicks turn into drags, because of a slight move in a quick click or the drift of a TrackPoint, for example.
 
 ### Keyboard trigger
 
@@ -359,7 +361,7 @@ The settings by page of the settings dialog, with their names in the `.propertie
 | Trigger key | `targetVKCode` | See below | `VK_NONCONVERT` | The key of the keyboard trigger |
 | Simultaneous press time | `pollTimeout` | 50-500 (ms) | `200` | How long a two-button trigger waits for the other button |
 | Scroll mode lock time | `scrollLocktime` | 150-500 (ms) | `200` | A trigger released within this time locks scroll mode |
-| Drag threshold | `dragThreshold` | 0-500 (pixels) | `0` | A move up to this is not a drag (Drag triggers). The horizontal and the vertical moves are counted separately |
+| Drag threshold | `dragThreshold` | 0-500 (pixels) | `3` | A move up to this is not a drag (Drag triggers). The horizontal and the vertical moves are counted separately |
 
 The values of `firstTrigger` are the names of the triggers followed by `Trigger`: `LRTrigger`, `LeftTrigger`, `RightTrigger`, `MiddleTrigger`, `X1Trigger`, `X2Trigger`, `LeftDragTrigger`, `RightDragTrigger`, `MiddleDragTrigger`, `X1DragTrigger`, `X2DragTrigger`, `LX1Trigger`, `LX2Trigger`, `RX1Trigger`, `RX2Trigger`, and `NoneTrigger` (no mouse trigger).
 
