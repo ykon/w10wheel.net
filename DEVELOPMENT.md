@@ -23,12 +23,12 @@ W10Wheel.NET is written in F# with Windows Forms, for .NET 11.
 | `dist/release-notes/` | The release notes of each version |
 | `artifacts/` | The output of the scripts (not in Git) |
 
-W10Wheel also has a [Java version](https://github.com/ykon/w10wheel) and a [Rust version](https://github.com/ykon/w10wheel.rs). They share the settings files and the commands (`--sendPause` and so on), so a change to these must be made in all three.
+W10Wheel also has a [Java version](https://github.com/ykon/w10wheel) and a [Rust version](https://github.com/ykon/w10wheel.rs). They share the settings files and the commands (`--sendPause` and so on), so changes to either must be made in all three.
 
-To read the code of the program:
+How the code is organized:
 
 - The files are listed in the order of compilation in `W10Wheel/W10Wheel.fsproj`: a file uses only those before it.
-- The UI thread has the tray icon and the dialogs. The input thread (`InputThread.fs`) has the hooks and changes the state of the triggers. The sender thread (`Windows.fs`) sends the input.
+- The UI thread manages the tray icon and the dialogs. The input thread (`InputThread.fs`) owns the hooks and updates the state of the triggers. The sender thread (`Windows.fs`) sends the simulated input.
 - The triggers call Windows through `Host.fs`, which the tests replace.
 
 ## Build
@@ -37,7 +37,7 @@ To read the code of the program:
 dotnet publish W10Wheel/W10Wheel.fsproj -p:PublishProfile=win-x64
 ```
 
-The self-contained single-file `W10Wheel.exe` is written to `W10Wheel/bin/publish/win-x64/`. For the build without the runtime, use `-p:PublishProfile=win-x64-no-runtime` (written to `W10Wheel/bin/publish/win-x64-no-runtime/`).
+The self-contained single-file `W10Wheel.exe` is written to `W10Wheel/bin/publish/win-x64/`. To build without the runtime, use `-p:PublishProfile=win-x64-no-runtime` (written to `W10Wheel/bin/publish/win-x64-no-runtime/`).
 
 ## Test
 
@@ -45,7 +45,7 @@ The self-contained single-file `W10Wheel.exe` is written to `W10Wheel/bin/publis
 dotnet test W10Wheel.Tests/W10Wheel.Tests.fsproj
 ```
 
-The tests replace the calls to Windows, so they send no input and do not move the cursor. The files they write are in a folder of their own in the temp folder.
+The tests replace the calls to Windows, so they send no input and do not move the cursor. Any files they write go into a folder of their own in the temp folder.
 
 ### E2E tests
 
@@ -73,19 +73,19 @@ Without Inno Setup 6, only the zips are made.
 
 ## Icons
 
-`build/IconGen` draws the icons. How to run it is written at the top of its [Program.fs](build/IconGen/Program.fs).
+`build/IconGen` draws the icons. The instructions are at the top of its [Program.fs](build/IconGen/Program.fs).
 
 ## Documents
 
 - `README.md` is the documentation for users. It describes the latest release, without notes such as "since v2.x". What changed in each version is in the release notes.
 - `README.ja.md` is its translation, with the same sections in the same order. Update both together.
 - W10Wheel opens these two files on GitHub from its dialogs (`Locale.readmeUrl`), so do not rename them.
-- The master branch is what users read: push a change that describes a new feature together with its release.
+- The master branch is what users read, so push documentation of new features together with their release.
 
 ## Release
 
 1. Update the version in `W10Wheel/src/AppDef.fs` (`X.Y.Z`) and `W10Wheel/src/AssemblyInfo.fs` (`X.Y.Z.0`, in two places). Only the first is checked against the tag.
-2. Write the release notes in `dist/release-notes/vX.Y.Z.md`, and update `README.md` and `README.ja.md` if needed.
+2. Write the release notes in `dist/release-notes/vX.Y.Z.md` (the build of a tag fails without them), and update `README.md` and `README.ja.md` if needed.
 3. Run the [E2E tests](#e2e-tests): `pwsh E2E/Run-E2E.ps1 -Versions net`.
 4. Commit to `master` and push it: `git push origin master`.
 5. Push a tag that matches the version (`X.Y.Z` is `PROGRAM_VERSION`): `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
