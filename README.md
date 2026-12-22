@@ -23,7 +23,7 @@ For building it from the source, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Requirements
 
-Windows 10 / Windows 11 (x64), in the [versions supported by .NET 11](https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md).
+Windows 10 / 11 (x64), in one of the [versions supported by .NET 11](https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md).
 
 Turn on the Windows option that scrolls inactive windows:
 
@@ -39,6 +39,8 @@ Download one of these from the [latest release](https://github.com/ykon/w10wheel
 | `W10Wheel.NET-<version>-setup.exe` | The installer (recommended) |
 | `W10Wheel.NET-<version>.zip` | The zip: runs from any folder without installing |
 | `W10Wheel.NET-<version>-no-runtime.zip` | The zip without the .NET runtime: .NET 11 must be installed separately |
+
+The installer and the first zip include the .NET runtime, so you do not have to install .NET.
 
 ### Installer
 
@@ -128,21 +130,16 @@ A trigger is the button or the key that starts scrolling. Choose it in the Trigg
 | Right | Press Right, then Left | Only right clicks are delayed |
 | LX1, LX2 | Press Left and X1 (X2) together | Left and X1 (X2) clicks are delayed, right clicks are not |
 | RX1, RX2 | Press Right and X1 (X2) together | Right and X1 (X2) clicks are delayed, left clicks are not |
-| Middle, X1, X2 | Press the button | |
+| Middle, X1, X2 | Press the button | The click of the button can no longer be used |
 | LeftDrag, RightDrag, MiddleDrag, X1Drag, X2Drag | Hold the button and move | Released without moving, the button sends its click |
 
 X1 and X2 are the side buttons (Back and Forward). The two-button triggers delay a click because they wait for the other button.
 
-**Drag triggers** scroll only while the button is held.
+### Drag triggers
 
-LeftDrag is for a left button used as the right one, with the two buttons swapped. Without the swap, you can no longer drag with the left button, to select text for example.
+They scroll only while the button is held.
 
-**The other triggers** start scroll mode:
-
-- Press the trigger and release it soon: scroll mode is locked. Move to scroll, and press any button to end it. With the [keyboard trigger](#keyboard-trigger) on, any key ends it too, and that key press is not sent to the program.
-- Or hold the trigger while you scroll, and release it to end. With two buttons, it is easier to release one of them first than to hold both.
-
-Some trackballs switch to a slow mode when Right and X2 are held together for a while. In that case, release them soon to lock scroll mode, or choose another trigger than RX2.
+LeftDrag is for when the left and right buttons are swapped (for left-handed use, for example), with [button remapping](#button-remapping) or another tool. Without the swap, you can no longer drag with the left button, to select text for example.
 
 ### Options of the Drag triggers
 
@@ -150,9 +147,22 @@ Some trackballs switch to a slow mode when Right and X2 are held together for a 
 - **Not with**: with a checked key held (Shift, Ctrl, Alt, Win), the button is not a trigger and works as usual. Use it to keep Alt + right drag of another tool, for example.
 - **Drag threshold**: a move up to this number of pixels is not a drag, so releasing the button sends a click. Raise it if your clicks turn into drags, because of a slight move in a quick click or the drift of a TrackPoint, for example.
 
+### Other triggers
+
+Pressing the trigger starts scroll mode.
+
+- Press the trigger and release it soon: scroll mode is locked. Move to scroll, and press any button to end it. With the [keyboard trigger](#keyboard-trigger) on, any key ends it too, and that key press is not sent to the program.
+- Or hold the trigger while you scroll, and release it to end. With two buttons, it is easier to release one of them first than to hold both.
+
+Some trackballs switch to a slow mode when Right and X2 are held together for a while. In that case, release them soon to lock scroll mode, or choose another trigger than RX2.
+
 ### Keyboard trigger
 
 Turn on **Keyboard** in the Trigger page and choose a key. It can be used together with a mouse trigger, or alone if you turn **Mouse** off.
+
+It works like the [other triggers](#other-triggers) above: hold the key while you scroll, or release it soon to lock scroll mode.
+
+The key no longer does its usual work, except over the [excluded programs](#excluded-programs). Choose a key that you do not normally use.
 
 Keys sent by other software are not triggers: those of password managers and macros, and also those assigned with tools such as Keyboard Manager of PowerToys or AutoHotkey.
 
@@ -164,7 +174,7 @@ With **Send MiddleClick** on, pressing the trigger Middle, X1 or X2 while holdin
 
 ### Acceleration
 
-The faster you move, the more it scrolls. Choose a table in the Accel Table page: the move is multiplied by the multiplier of the nearest threshold.
+The faster you move, the more it scrolls. It is on by default, with the table M5. You can choose another table in the Accel Table page. The move is multiplied by the multiplier of the nearest threshold.
 
 | Threshold | 1 | 2 | 3 | 5 | 7 | 10 | 14 | 20 | 30 | 43 | 63 | 91 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -180,7 +190,7 @@ To use a table of your own, click **Edit...** and enter the thresholds and their
 
 ### Real Wheel Mode
 
-Scrolls a notch at a time, as a real wheel does. The acceleration is not used in this mode.
+Scrolls a notch at a time, as a real wheel does. Use it for programs that do not respond well to small wheel values, or if you prefer to scroll step by step. The acceleration is not used in this mode.
 
 **Notch Sound** plays a click for each notch of the vertical scroll. Choose Ratchet, Click or Plastic, and the volume. When you scroll fast, some of the clicks are left out.
 
@@ -189,7 +199,7 @@ Scrolls a notch at a time, as a real wheel does. The acceleration is not used in
 Scrolls in one direction at a time, vertical or horizontal. It is used when Horizontal Scroll is on.
 
 - **Fixed**: keeps the direction of the first move.
-- **Switching**: also changes the direction after a large enough move.
+- **Switching**: a fast move in the other direction switches to that direction.
 
 ### Button remapping
 
@@ -221,7 +231,7 @@ Some programs do not scroll with a horizontal wheel, such as the file list of Ex
 - In a window with no horizontal scroll bar, or with several (one for each pane, for example), the horizontal wheel is sent as usual.
 - The amount follows the Windows setting for the horizontal wheel (the number of characters to scroll) and the settings of W10Wheel such as the acceleration.
 - For a program running as administrator, W10Wheel must run as administrator too.
-- The "Open" dialog of another program belongs to that program, not to Explorer.
+- The "Open" dialog of another program belongs to that program, not to Explorer. To use it there, add that program.
 
 ## How it works
 
@@ -254,7 +264,7 @@ If such a tool gets the input before W10Wheel, the mouse triggers may stop worki
 
 By default, W10Wheel takes the first place again after a resume from sleep or an unlock. If the triggers stop working at another time, turn **Pause** on and off.
 
-To let a tool started after W10Wheel stay ahead instead, turn off **Install the hooks again after a resume or an unlock** in the General page.
+If you want a tool started later to get the input first instead, turn off **Install the hooks again after a resume or an unlock** in the General page.
 
 ### PowerToys Grab and Move
 
@@ -279,7 +289,15 @@ With the MiddleDrag trigger, a click of the middle button without moving may sta
 
 The program may be running as administrator. See [Running as administrator](#running-as-administrator). Also check that it is not in the list of [excluded programs](#excluded-programs).
 
+If only inactive windows do not scroll, check the Windows option that scrolls inactive windows (see [Requirements](#requirements)).
+
 If the triggers do not work in any window, another program may be taking the input first. Turn **Pause** on and off, and see [Using with other software](#using-with-other-software).
+
+### It does not scroll horizontally
+
+By default, only a fairly fast move scrolls horizontally, so that it does not disturb the vertical scroll. To scroll with slow moves too, lower **Horizontal scroll threshold** in the Scroll page. If that makes the vertical scroll hard to use, try the [VH Adjuster](#vh-adjuster).
+
+If only some programs do not scroll horizontally, try [H-Scroll Compatibility](#h-scroll-compatibility).
 
 ### Scroll mode does not end
 
@@ -378,7 +396,7 @@ The values of `targetVKCode`: `VK_TAB`, `VK_PAUSE`, `VK_CAPITAL` (Caps Lock), `V
 | Vertical scroll threshold | `verticalThreshold` | 0-500 | `0` | A vertical move up to this does not scroll |
 | Horizontal scroll threshold | `horizontalThreshold` | 0-500 | `75` | A horizontal move up to this does not scroll. If it is too small, the vertical scroll becomes hard to use |
 
-The thresholds are not used while VH Adjuster is on.
+The thresholds are compared with each move that the mouse reports, not with the total. A slow move is reported in small steps, so it is less likely to exceed them. These two thresholds are not used while VH Adjuster is on.
 
 ### Accel Table
 
@@ -412,6 +430,8 @@ The thresholds are not used while VH Adjuster is on.
 | Prefer vertical first | `firstPreferVertical` | | `true` | Prefers vertical for the first direction: horizontal only if the horizontal move is more than twice the vertical one |
 | First direction threshold | `firstMinThreshold` | 1-10 | `5` | The first direction is decided by a move above this |
 | Switching threshold | `switchingThreshold` | 10-500 | `50` | A move above this changes the direction (Switching) |
+
+These two thresholds are also compared with each move that the mouse reports.
 
 ## License
 
