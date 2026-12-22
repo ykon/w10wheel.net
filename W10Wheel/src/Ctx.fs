@@ -463,9 +463,10 @@ type private Scroll() =
     // the drag trigger is a drag then, even if the cursor would not have moved
     [<VolatileField>] static let mutable scrolled = false
     // The move (pixels, each axis) that the press of a drag trigger must pass to be a drag: 0, any
-    // move. Within it, the scroll is held (no wheel event sent, see Windows.sendWheelRaw) until the
-    // move passes it (EventHandler.dragStart), so that its up resends the click as for no move.
-    [<VolatileField>] static let mutable dragThreshold = 0
+    // move. The default lets a click with a slight move (e.g. a quick one) be a click. Within it, the
+    // scroll is held (no wheel event sent, see Windows.sendWheelRaw) until the move passes it
+    // (EventHandler.dragStart), so that its up resends the click as for no move.
+    [<VolatileField>] static let mutable dragThreshold = 3
     [<VolatileField>] static let mutable held = false
 
     static let setStartPoint (x: int, y: int) =
