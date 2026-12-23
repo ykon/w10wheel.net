@@ -4,7 +4,7 @@ English | [日本語](README.ja.md)
 
 W10Wheel.NET is a mouse wheel simulator for Windows 10 / 11. It turns the movement of a mouse or trackball into scrolling. You can choose how to scroll: hold a button and move, click a button and then move, or use the keyboard.
 
-It is the .NET (F#) version of W10Wheel. There are also a [Java version](https://github.com/ykon/w10wheel) and a [Rust version](https://github.com/ykon/w10wheel.rs). They work in almost the same way and share the settings files.
+It is the .NET (F#) version of W10Wheel. There are also [Java](https://github.com/ykon/w10wheel) and [Rust](https://github.com/ykon/w10wheel.rs) versions. They work in almost the same way and share the settings files.
 
 To build from source, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
@@ -42,6 +42,8 @@ Download one of these from the [latest release](https://github.com/ykon/w10wheel
 
 The installer and the first zip include the .NET runtime, so you do not have to install .NET.
 
+Only one of the .NET, Java and Rust versions can run at a time. To switch from another version, exit it first. They also share one auto start registration: if you used **Auto start** in the other version, run the new one as administrator and turn it on again on the General page of the settings.
+
 ### Installer
 
 Run `setup.exe`. W10Wheel.NET is installed in Program Files and added to the Start menu (administrator rights are required).
@@ -54,7 +56,7 @@ Run `setup.exe`. W10Wheel.NET is installed in Program Files and added to the Sta
 
 Extract it to any folder and run `W10Wheel.exe`.
 
-- **Update**: exit W10Wheel, then replace the files with the new ones. If you extract the new version to another folder instead, turn on **Auto start** again there if you use it.
+- **Update**: exit W10Wheel, then replace the files with the new ones. If you use **Auto start** and extract the new version to another folder, turn it on again in the new one.
 - **Uninstall**: turn off **Auto start** if you use it, exit W10Wheel, then delete the folder. The [settings files](#settings-files) are kept.
 
 ### Zip without the runtime
@@ -65,7 +67,7 @@ It requires the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/
 
 `W10Wheel.exe` and `setup.exe` are not code-signed, so Windows may show "Windows protected your PC" the first time you run them. If you downloaded the file from the release page above, click "More info" and then "Run anyway".
 
-Microsoft Edge may block the download of `setup.exe` as "not commonly downloaded". In the list of downloads, choose "Keep" from the "..." menu of the file, then click the arrow to the right of "Delete" and choose "Keep anyway". The zip is not blocked this way.
+Microsoft Edge may block the download of `setup.exe` as "not commonly downloaded". In the list of downloads, choose "Keep" from the "..." menu next to the file, then click the arrow to the right of "Delete" and choose "Keep anyway". The zip is not blocked this way.
 
 ## Getting started
 
