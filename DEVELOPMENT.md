@@ -23,7 +23,7 @@ W10Wheel.NET is written in F# with Windows Forms, for .NET 11.
 | `dist/release-notes/` | The release notes of each version |
 | `artifacts/` | The output of the scripts (not in Git) |
 
-W10Wheel also has a [Java version](https://github.com/ykon/w10wheel) and a [Rust version](https://github.com/ykon/w10wheel.rs). They share the settings files and the commands (`--sendPause` and so on), so changes to either must be made in all three.
+W10Wheel also has a [Java version](https://github.com/ykon/w10wheel) and a [Rust version](https://github.com/ykon/w10wheel.rs). They share the settings files, the commands (`--sendPause` and so on), the lock file that prevents a second instance, and the name of the auto start task, so changes to any of these must be made in all three.
 
 How the code is organized:
 
