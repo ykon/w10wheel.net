@@ -486,6 +486,7 @@ type private Scroll() =
         mode <- false
         releasedMode <- false
         held <- false
+        Inertia.reset()
 
         WinCursor.restore() |> ignore
 
@@ -922,6 +923,7 @@ let private getBooleanOfName (name: string): bool =
     | DataID.pause -> Pause.Mode
     | DataID.adminCheck -> Volatile.Read(&adminCheck.contents)
     | DataID.notchSound -> NotchSound.isEnabled()
+    | DataID.inertialScroll -> Inertia.isEnabled()
     | DataID.ignoreDragWithShift -> isIgnoreDragWithShift()
     | DataID.ignoreDragWithCtrl -> isIgnoreDragWithCtrl()
     | DataID.ignoreDragWithAlt -> isIgnoreDragWithAlt()
@@ -955,6 +957,7 @@ let private setBooleanOfName (name:string) (b:bool) =
             | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical <- b
             | DataID.adminCheck -> Volatile.Write(adminCheck, b)
             | DataID.notchSound -> NotchSound.setEnabled b
+            | DataID.inertialScroll -> Inertia.setEnabled b
             | DataID.ignoreDragWithShift -> Volatile.Write(ignoreDragWithShift, b)
             | DataID.ignoreDragWithCtrl -> Volatile.Write(ignoreDragWithCtrl, b)
             | DataID.ignoreDragWithAlt -> Volatile.Write(ignoreDragWithAlt, b)
@@ -1080,6 +1083,11 @@ let private setVhAdjusterMethod name =
 let private setNotchSoundType name =
     Debug.WriteLine("setNotchSoundType: " + name)
     NotchSound.setKind (NotchSound.getKindOfName name)
+
+let private setInertialScrollStrength name =
+    Debug.WriteLine("setInertialScrollStrength: " + name)
+    let s = Inertia.getStrengthOfName name
+    InputThread.invoke (fun () -> Inertia.setStrength s)
 
 // Called with the old trigger key when the key changes (true), or when the keyboard hook is
 // removed (false): see KEventHandler.changeTrigger
@@ -1250,7 +1258,7 @@ let private BooleanNames: string[] =
      DataID.draggedLock; DataID.swapScroll;
      DataID.sendMiddleClick; DataID.keyboardHook;
      DataID.vhAdjusterMode; DataID.firstPreferVertical;
-     DataID.adminCheck; DataID.notchSound;
+     DataID.adminCheck; DataID.notchSound; DataID.inertialScroll;
      DataID.ignoreDragWithShift; DataID.ignoreDragWithCtrl;
      DataID.ignoreDragWithAlt; DataID.ignoreDragWithWin;
      DataID.reinstallHooks|]
@@ -1323,6 +1331,7 @@ let private setSettings (p: Properties.Properties) =
     set DataID.vhAdjusterMethod (getVhAdjusterMethod().Name)
     set DataID.uiLanguage (getUILanguage())
     set DataID.notchSoundType (NotchSound.getKind().Name)
+    set DataID.inertialScrollStrength (Inertia.getStrength().Name)
 
     BooleanNames |> Array.iter (fun n -> p.SetBool(n, (getBooleanOfName n)))
     NumberNames |> Array.iter (fun n -> p.SetInt(n, (getNumberOfName n)))
@@ -1424,6 +1433,9 @@ let private setVhAdjusterMethodOfProperty (): unit =
 
 let private setNotchSoundTypeOfProperty (): unit =
     setStringOfProperty DataID.notchSoundType setNotchSoundType
+
+let private setInertialScrollStrengthOfProperty (): unit =
+    setStringOfProperty DataID.inertialScrollStrength setInertialScrollStrength
 
 let private setUILanguageOfProperty (): unit =
     setStringOfProperty DataID.uiLanguage (fun lang ->
@@ -1597,6 +1609,7 @@ let private applyProperties () =
     setVhAdjusterMethodOfProperty()
     setUILanguageOfProperty()
     setNotchSoundTypeOfProperty()
+    setInertialScrollStrengthOfProperty()
 
     BooleanNames |> Array.iter (fun n -> setBooleanOfProperty n)
     setKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
@@ -2326,7 +2339,7 @@ let private resetToDefaults () =
     setSettings prop
     let keys =
         [DataID.firstTrigger; DataID.accelMultiplier; DataID.processPriority;
-         DataID.targetVKCode; DataID.vhAdjusterMethod; DataID.notchSoundType]
+         DataID.targetVKCode; DataID.vhAdjusterMethod; DataID.notchSoundType; DataID.inertialScrollStrength]
         @ List.ofArray BooleanNames @ List.ofArray NumberNames
     keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
 
@@ -2629,6 +2642,17 @@ let private createSettingsDialog () =
     addBool scroll "Horizontal Scroll" DataID.horizontalScroll "Scrolls horizontally too\nDisable it if you do not use it"
     addBool scroll "Reverse Scroll (Flip)" DataID.reverseScroll "Reverses the direction of the scroll"
     addBool scroll "Swap Scroll (V.H)" DataID.swapScroll "Swaps the vertical and the horizontal scroll"
+    // Not with Real Wheel Mode (Windows.initScroll): a setting of another page, told by the note
+    let inertiaUsed () = not (isRealWheelMode())
+    scroll.AddCheckComboBox("Inertial Scroll", (fun () -> getBooleanOfName DataID.inertialScroll),
+                            setBooleanOfName DataID.inertialScroll,
+                            "Strength", [DataID.Weak, "Weak"; DataID.Medium, "Medium"; DataID.Strong, "Strong"],
+                            (fun id -> Inertia.getStrengthOfName id = Inertia.getStrength()),
+                            setInertialScrollStrength,
+                            enabled = inertiaUsed,
+                            tip = "Keeps scrolling after a flick of the ball",
+                            key = "inertialScroll, inertialScrollStrength")
+    scroll.AddNote "Inertial Scroll is not used while Real Wheel Mode is enabled"
     scroll.AddGap()
     // The thresholds of the standard scroll: not with VH Adjuster (Windows.initStdMode)
     addNumberIf scroll DataID.verticalThreshold 0 500 always (fun () -> not (isVhAdjusterMode()))

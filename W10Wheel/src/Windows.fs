@@ -1026,6 +1026,7 @@ let private sendDirectVWheel (pt:WinAPI.POINT) (d:int) =
     let delta = reverseIfV (addAccelIf d)
     if delta <> 0 then
         sendInput pt delta MOUSEEVENTF_WHEEL 0u 0u
+        Inertia.record Inertia.Vertical d delta
 
 // The notches of a move sent together: each an input of the horizontal wheel, to the scroll bar of
 // H-Scroll Compatibility as one (its lines no more than HSCROLL_LINES_MAX a move, one SB_ENDSCROLL)
@@ -1046,6 +1047,7 @@ let private sendDirectHWheel (pt:WinAPI.POINT) (d:int) =
     let delta = reverseIfH (addAccelIf d)
     if delta <> 0 then
         sendHWheelInput pt delta
+        Inertia.record Inertia.Horizontal d delta
 
 let mutable private sendVWheel = sendDirectVWheel
 let mutable private sendHWheel = sendDirectHWheel
@@ -1478,9 +1480,20 @@ let initScroll (hasPoint: bool) =
         initStdMode()
 
     initHScroll hasPoint
+    Inertia.begin' (not (Ctx.isRealWheelMode()))
+
+// A wheel delta of the inertial scroll, sent where scroll mode started as those of the moves
+let private sendInertia (axis: Inertia.Axis) (delta: int) =
+    if Ctx.isScrollMode() then
+        let sx, sy = scrollStartPoint
+        let pt = WinAPI.POINT(sx, sy)
+        match axis with
+        | Inertia.Vertical -> sendInput pt delta MOUSEEVENTF_WHEEL 0u 0u
+        | Inertia.Horizontal -> sendHWheelInput pt delta
 
 let setInitScroll () =
     Ctx.setInitScroll initScroll
+    Inertia.setSend sendInertia
 
 // For the tests (W10Wheel.Tests)
 module internal ForTests =

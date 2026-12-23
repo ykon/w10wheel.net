@@ -249,6 +249,28 @@ let mutable startWaitTimer: int -> (unit -> unit) -> unit =
 let mutable stopWaitTimer: unit -> unit =
     fun () -> if waitTimer.IsValueCreated then waitTimer.Value.Stop()
 
+// The clock of the inertial scroll (Inertia), in ms from any point
+let mutable milliseconds: unit -> float =
+    fun () -> float (Diagnostics.Stopwatch.GetTimestamp()) * 1000.0 / float Diagnostics.Stopwatch.Frequency
+
+// The timer of the inertial scroll: started with what to call at each tick, until stopped. As the
+// wait timer, a WinForms timer on the input thread; its ticks come as often as Windows gives them
+// (about 16 ms).
+let mutable private glideTick: unit -> unit = ignore
+
+let private glideTimer = lazy (
+    let t = new System.Windows.Forms.Timer(Interval = 10)
+    t.Tick.Add(fun _ -> glideTick ())
+    t)
+
+let mutable startGlideTimer: (unit -> unit) -> unit =
+    fun tick ->
+        glideTick <- tick
+        glideTimer.Value.Start()
+
+let mutable stopGlideTimer: unit -> unit =
+    fun () -> if glideTimer.IsValueCreated then glideTimer.Value.Stop()
+
 // Cached for the process lifetime (elevation does not change while running); tests can replace it.
 let private processIsAdmin =
     lazy (

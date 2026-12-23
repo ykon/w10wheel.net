@@ -201,7 +201,14 @@ let mutable pathLookups = 0
 // The timer of the LR trigger's wait running (what its tick calls): ticked by waitTimesOut
 let mutable private waitTimer: (unit -> unit) option = None
 
+// The clock of the inertial scroll (advanceTime), and its timer running (glideTicks)
+let mutable private now = 0.0
+let mutable private glideTimer: (unit -> unit) option = None
+
 let private installHost () =
+    Host.milliseconds <- (fun () -> now)
+    Host.startGlideTimer <- (fun tick -> glideTimer <- Some tick)
+    Host.stopGlideTimer <- (fun () -> glideTimer <- None)
     Host.startWaitTimer <- (fun _ tick -> waitTimer <- Some tick)
     Host.stopWaitTimer <- (fun () -> waitTimer <- None)
     Host.sendInput <- (fun input ->
@@ -377,6 +384,11 @@ let waitTimesOut (): bool =
 
 let isScrolling () = Ctx.isScrollMode ()
 
+let advanceTime (ms: float) = now <- now + ms
+let glideTimerRunning () = glideTimer.IsSome
+// A tick of the timer of the inertial scroll, if it is running
+let glideTicks () = glideTimer |> Option.iter (fun tick -> tick ())
+
 let setAdmin (b: bool) = Host.isAdmin <- (fun () -> b)
 let setPaused (b: bool) = Ctx.ForTests.setPaused b
 let setFailSendInput (f: WinAPI.MINPUT -> bool) = failSendInput <- f
@@ -425,6 +437,8 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setNumber DataID.hWheelMove 60
     Ctx.ForTests.setBoolean DataID.notchSound false
     NotchSound.setKind NotchSound.Ratchet
+    Ctx.ForTests.setBoolean DataID.inertialScroll false
+    Inertia.setStrength Inertia.Medium
     Ctx.ForTests.setNumber DataID.notchSoundVolume 50
     Ctx.ForTests.setNumber DataID.dragThreshold 0
     Ctx.ForTests.setTrigger trigger
@@ -495,6 +509,9 @@ let move (x: int) (y: int) (time: int) = mouse WM_MOUSEMOVE (mouseInfo x y 0u 0u
 // An X button of a number (mouseData), down or up
 let xButtonOf (number: int) (isDown: bool) (time: int) =
     mouse (if isDown then WM_XBUTTONDOWN else WM_XBUTTONUP) (mouseInfo 10 10 (uint32 number <<< 16) 0u (uint32 time) 0UL)
+// The wheel turned (physical)
+let wheel (x: int) (y: int) (delta: int) (time: int) =
+    mouse WM_MOUSEWHEEL (mouseInfo x y (uint32 delta <<< 16) 0u (uint32 time) 0UL)
 // A move of other software (injected)
 let moveInjected (x: int) (y: int) (time: int) = mouse WM_MOUSEMOVE (mouseInfo x y 0u 1u (uint32 time) 0UL)
 

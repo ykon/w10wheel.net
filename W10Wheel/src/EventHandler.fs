@@ -666,8 +666,16 @@ let private procDown (d: MouseEvent): nativeint =
         // that was missed would make the up of the next middle click suppressed)
         Ctx.LastFlags.ResetFor d
 
-    let down, _ = Volatile.Read(&handlers.contents).[i]
-    down d
+    // A button pressed while the scroll goes on by inertia stops it, and does nothing else: its
+    // down and up are suppressed. Not in the released scroll mode: the handlers end it as always,
+    // suppressing the click too.
+    if not (Windows.isInjectedEvent d) && Inertia.stop() && Ctx.isPressedScrollMode() then
+        debug "suppress (stop the inertial scroll)" d
+        canceledDowns.[i] <- true
+        suppress().Value
+    else
+        let down, _ = Volatile.Read(&handlers.contents).[i]
+        down d
 
 let private procUpBody (u: MouseEvent): nativeint =
     let i = buttonOf u
