@@ -190,6 +190,19 @@ These tables are taken from Kensington MouseWorks.
 
 To use a table of your own, click **Edit...** and enter the thresholds and their multipliers. To start from another table, choose it in **Copy from** and click **Copy**. **OK** saves the table and chooses it. The thresholds must be whole numbers of 0 or more in ascending order, without duplicates, and the multipliers must be numbers of 0 or more.
 
+### Inertial Scroll
+
+Turn it on at the Scroll page. When you flick the ball in scroll mode, the scroll goes on after the ball stops and slows down gradually. **Strength** sets how long it goes on.
+
+It stops when you:
+
+- release the trigger (unless scroll mode is locked)
+- click: the click only stops it and does not reach the program (in locked scroll mode it also ends the mode, as usual)
+- roll the ball the other way
+- turn a wheel, or press Shift, Ctrl, Alt, Win or Esc
+
+Stopping the ball with your fingers does not stop it. It is not used in Real Wheel Mode.
+
 ### Real Wheel Mode
 
 Scrolls a notch at a time, as a real wheel does. Use it for programs that do not respond well to small wheel values, or if you prefer to scroll step by step. The acceleration is not used in this mode.
@@ -401,6 +414,8 @@ The values of `targetVKCode`: `VK_TAB`, `VK_PAUSE`, `VK_CAPITAL` (Caps Lock), `V
 | Horizontal Scroll | `horizontalScroll` | | `true` | Scrolls horizontally too |
 | Reverse Scroll (Flip) | `reverseScroll` | | `false` | Reverses the direction |
 | Swap Scroll (V.H) | `swapScroll` | | `false` | Swaps the vertical and the horizontal scroll |
+| Inertial Scroll | `inertialScroll` | | `false` | Keeps scrolling after a flick of the ball |
+| Strength | `inertialScrollStrength` | `Weak`, `Medium`, `Strong` | `Medium` | How long it goes on |
 | Vertical scroll threshold | `verticalThreshold` | 0-500 | `0` | A vertical move up to this does not scroll |
 | Horizontal scroll threshold | `horizontalThreshold` | 0-500 | `75` | A horizontal move up to this does not scroll. If it is too small, the vertical scroll becomes hard to use |
 
