@@ -529,3 +529,16 @@ let ``the time of the messages wrapping around changes nothing`` () =
     // Back to 0 in the middle of the flick
     let wrapped = glided (4294967296.0 - 60.0)
     Assert.Equal<int list>(usual, wrapped)
+
+[<Fact>]
+let ``the steps of the time of the messages do not change how far it goes`` () =
+    let total (step: float) (phase: int) =
+        start ()
+        setTickStep step
+        // Past the step of the scroll start, then by 1 ms to each place in a step
+        advanceTime (float (16 + phase))
+        roll 15 0 20
+        coast 1000 |> List.sumBy abs
+    let exact = total 1.0 0
+    let stepped = [ for phase in 0 .. 15 -> total 15.625 phase ]
+    Assert.True(stepped |> List.forall ((=) exact), sprintf "exact %d, stepped %A" exact stepped)

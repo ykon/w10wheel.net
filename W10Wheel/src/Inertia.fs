@@ -14,8 +14,8 @@
 // decide what they scroll: a move too small to scroll is the ball moving too. The speed it goes on
 // at is that of what was sent (record).
 //
-// The speeds and the stops of the ball are told by the times the moves were made (their messages'),
-// not when they are handled, which may be later and together. The timer of the glide has its own.
+// The speeds and the stops of the ball are told by the times the moves were made, not when they are
+// handled, which may be later and together: when handled, less how late by the message time.
 //
 // All on the input thread (InputThread): the moves (record), the timer (Host.startGlideTimer) and
 // the stops, but the settings, written by it too (Ctx).
@@ -69,6 +69,8 @@ let private FAST_AGE_MS = 100.0
 let private PEAK_MS = 200.0
 // The wheel delta a second at which it ends
 let private MIN_SPEED = 60.0
+// The tick count and the message times go up by this at most at a time (ms)
+let private TICK_STEP_MS = 16
 // A tick longer after the last one (ms, e.g. the thread was busy) ends it: no jump
 let private MAX_TICK_MS = 100.0
 
@@ -170,9 +172,7 @@ type private Glide =
 let mutable private active = false
 let private vertical = Track()
 let private horizontal = Track()
-// The time the move at last was made: of its message, which wraps around (every 49.7 days), and
-// counted on from it without wrapping, for the moves kept (Track)
-let mutable private movedTime = 0u
+// The time the move at last was made (Host.milliseconds)
 let mutable private movedAt = 0.0
 let mutable private glide: Glide option = None
 let mutable private ticking = false
@@ -202,16 +202,13 @@ let private flickedAxes () =
     [ Vertical; Horizontal ]
     |> List.filter (fun a -> (trackOf a).Flicked movedAt && (trackOf a).Peak(movedAt, movedAt) <> 0.0)
 
-// The time since the move at last was made, at time (of the messages, which may wrap around)
-let private since (time: uint32) = float (int (time - movedTime))
-
 // The ball has stopped after a flick: the scroll goes on, at the speed it had then (less what it
 // would have lost until it is taken for stopped, GAP_MS after the last move, whenever the timer
 // sees it), of the axis flicked that was sent faster: not by the speed of the ball,
 // one as fast may have been sent little of (below its threshold)
 let private startGlide (now: float) =
     // Seen long after (the timer or the next move handled late): going on would come out of nowhere
-    let late = since (Host.tickCount ()) > GAP_MS + MAX_TICK_MS
+    let late = now - movedAt > GAP_MS + MAX_TICK_MS
     match (if late then [] else flickedAxes ()) with
     | [] -> clear ()
     | flicked ->
@@ -252,7 +249,7 @@ let private tick () =
         let now = Host.milliseconds ()
         match glide with
         | Some g -> tickGlide g now
-        | None -> if since (Host.tickCount ()) >= GAP_MS then startGlide now
+        | None -> if now - movedAt >= GAP_MS then startGlide now
     with e ->
         Debug.WriteLine("inertia: " + e.ToString())
         clear ()
@@ -265,6 +262,7 @@ let private startTimer () =
 // Scroll mode starts (Windows.initScroll): with inertia if available (not in Real Wheel Mode)
 let begin' (available: bool) =
     clear ()
+    movedAt <- 0.0
     stoppedAt <- None
     active <- available && isEnabled ()
 
@@ -300,14 +298,22 @@ let private moveOf (at: float) (axis: Axis) (count: int) =
         // Also if this move scrolls nothing (the timer: whether anything was sent, startGlide)
         if track.Fast then startTimer ()
 
+// The time a move handled now was made (Host.milliseconds), by the time of its message. That goes
+// in steps of about 16 ms, as the tick count: no later than a step is not taken for late, so that
+// the speeds are those of the fine clock.
+let private madeAt (time: uint32) =
+    let late = int (Host.tickCount () - time)
+    Host.milliseconds () - (if late > TICK_STEP_MS then float late else 0.0)
+
 // A move of the ball (counts of RawInput by the axis they scroll) made at time (of its message),
 // before it scrolls
 let moved (time: uint32) (x: int) (y: int) =
     // Not one made before the button that stopped it, handled after it (the hook comes first)
     if active && stoppedAt |> Option.forall (fun button -> int (time - button) > 0) then
-        if since time >= GAP_MS then stopped ()
-        movedAt <- movedAt + since time
-        movedTime <- time
+        // Not before the move before it
+        let at = max movedAt (madeAt time)
+        if at - movedAt >= GAP_MS then stopped ()
+        movedAt <- at
         moveOf movedAt Vertical y
         moveOf movedAt Horizontal x
 
