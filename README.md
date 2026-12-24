@@ -197,7 +197,7 @@ Turn it on at the Scroll page. When you flick the ball in scroll mode, the scrol
 It stops when you:
 
 - release the trigger (unless scroll mode is locked)
-- click: the click only stops it and does not reach the program (in locked scroll mode it also ends the mode, as usual)
+- click (in locked scroll mode the click also ends the mode, as usual)
 - roll the ball the other way
 - turn a wheel, or press Shift, Ctrl, Alt, Win or Esc
 

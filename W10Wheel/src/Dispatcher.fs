@@ -44,7 +44,7 @@ let private procMouseEvent (wParam: nativeint) (info: HookInfo) (callNextHook: u
         // The wheel turned stops the inertial scroll, and passes. Not W10Wheel's own wheel events,
         // nor those of other software (injected).
         | WM_MOUSEWHEEL | WM_MOUSEHWHEEL when not (Windows.isInjectedEvent (Mouse.Move info)) ->
-            Inertia.stop() |> ignore
+            Inertia.stop()
             callNextHook()
         | _ -> callNextHook()
 

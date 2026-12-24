@@ -232,12 +232,9 @@ let reset () =
     clear ()
     active <- false
 
-// A button or a wheel: what goes on is stopped, and what has been flicked does not go on. Whether
-// the scroll was going on by inertia.
-let stop (): bool =
-    let gliding = glide.IsSome
+// A button or a wheel: what goes on is stopped, and what has been flicked does not go on
+let stop () =
     if active then clear ()
-    gliding
 
 // A move of the ball (count) sent as a wheel delta (not 0) of an axis
 let record (axis: Axis) (count: int) (delta: int) =

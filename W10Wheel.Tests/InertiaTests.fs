@@ -122,21 +122,17 @@ let ``the release of the trigger ends it`` () =
     Assert.Empty(coast 100)
 
 [<Fact>]
-let ``a click stops it and does nothing else`` () =
+let ``a click stops it and passes as always`` () =
     start ()
     flick ()
     Assert.NotEmpty(coast 6)
-    takeAppLog () |> ignore
 
-    Assert.Equal(Suppress, down Left 100 100 500)
-    Assert.Equal(Suppress, up Left 100 100 550)
+    // Not the trigger's button, the trigger held: the click is the application's
+    Assert.Equal(Pass, down Left 100 100 500)
+    Assert.Equal(Pass, up Left 100 100 550)
     Assert.False(glideTimerRunning ())
     Assert.True(isScrolling ())
-    Assert.Empty(takeAppLog ())
-
-    // The next click is one as always (not the trigger's: it passes)
-    Assert.Equal(Pass, down Left 100 100 600)
-    Assert.Equal(Pass, up Left 100 100 650)
+    Assert.Empty(coast 100)
 
 [<Fact>]
 let ``a click in the released scroll mode ends it and is suppressed`` () =
