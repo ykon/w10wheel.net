@@ -251,7 +251,7 @@ let mutable stopWaitTimer: unit -> unit =
 
 // The time now of the messages (GetMessageTime, the time of a move), in ms
 let mutable tickCount: unit -> uint32 =
-    fun () -> uint32 Environment.TickCount
+    fun () -> WinAPI.GetTickCount()
 
 // The clock of the inertial scroll (Inertia), in ms from any point
 let mutable milliseconds: unit -> float =
