@@ -140,13 +140,15 @@ type private Track() =
     // Whether the ball was flicked, if it has stopped after the move at last
     member _.Flicked (last: float) = last - fastAt <= FAST_AGE_MS
 
-    // The highest wheel delta a second of PEAK_MS before the move at last, and its time (0:
-    // nothing was sent then). Older ones are still kept: they are dropped at the next one sent.
-    member _.Peak (last: float) =
-        let mutable best = struct (0.0, 0.0)
+    // The highest wheel delta a second of PEAK_MS before the move at last, each less what it would
+    // have lost by now (0: nothing was sent then): of the same speeds the latest, not an older one.
+    // Those before are still kept: they are dropped at the next one sent.
+    member _.Peak (last: float, now: float) =
+        let mutable best = 0.0
         for struct (t, v) in speeds do
-            let struct (_, bv) = best
-            if last - t <= PEAK_MS && abs v > abs bv then best <- struct (t, v)
+            if last - t <= PEAK_MS then
+                let left = v * exp (-(now - t) / 1000.0 / decayTime strength)
+                if abs left > abs best then best <- left
         best
 
 type private Glide =
@@ -185,9 +187,7 @@ let private clear () =
 // The axes flicked, but those nothing was sent of
 let private flickedAxes () =
     [ Vertical; Horizontal ]
-    |> List.filter (fun a ->
-        let struct (_, peak) = (trackOf a).Peak(movedAt)
-        (trackOf a).Flicked movedAt && peak <> 0.0)
+    |> List.filter (fun a -> (trackOf a).Flicked movedAt && (trackOf a).Peak(movedAt, movedAt) <> 0.0)
 
 // The ball has stopped after a flick: the scroll goes on, at the speed it had then (less what it
 // would have lost since), of the axis flicked that was sent faster: not by the speed of the ball,
@@ -196,13 +196,9 @@ let private startGlide (now: float) =
     match flickedAxes () with
     | [] -> clear ()
     | flicked ->
-        let axis =
-            flicked
-            |> List.maxBy (fun a ->
-                let struct (_, v) = (trackOf a).Peak(movedAt)
-                abs v)
-        let struct (t, v) = (trackOf axis).Peak(movedAt)
-        let v = v * exp (-(now - t) / 1000.0 / decayTime strength)
+        let speedOf a = (trackOf a).Peak(movedAt, now)
+        let axis = flicked |> List.maxBy (speedOf >> abs)
+        let v = speedOf axis
         let direction = (trackOf axis).Direction
         vertical.Clear()
         horizontal.Clear()

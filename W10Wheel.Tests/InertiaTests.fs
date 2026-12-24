@@ -325,3 +325,17 @@ let ``a diagonal flick goes on the way that was scrolled`` () =
     let sent = takeAll ()
     Assert.NotEmpty(deltasOf WinAPI.Event.MOUSEEVENTF_WHEEL sent)
     Assert.Empty(deltasOf WinAPI.Event.MOUSEEVENTF_HWHEEL sent)
+
+[<Fact>]
+let ``what goes on is the speed just before the ball stopped, not an older one as high`` () =
+    let total (moves: (int * int) list) =
+        start ()
+        for count, dy in moves do
+            roll count 0 dy
+        coast 1000 |> List.sumBy abs
+    let short = total [ 10, 30 ]
+    // Longer at one speed: the same speeds kept
+    let long = total [ 40, 30 ]
+    // A little faster long before
+    let slower = total [ 10, 33; 20, 30 ]
+    Assert.True(short = long && short = slower, sprintf "short %d, long %d, slower %d" short long slower)
