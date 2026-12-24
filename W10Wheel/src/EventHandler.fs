@@ -667,7 +667,7 @@ let private procDown (d: MouseEvent): nativeint =
         Ctx.LastFlags.ResetFor d
 
         // A button pressed stops the inertial scroll, and acts as always
-        Inertia.stop()
+        Inertia.stop d.Info.time
 
     let down, _ = Volatile.Read(&handlers.contents).[i]
     down d

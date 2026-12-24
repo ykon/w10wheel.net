@@ -421,3 +421,19 @@ let ``moves handled late together are not a flick`` () =
         advanceTime 0.1
         Windows.ForTests.sendWheelRawAt (100 + 8 * i) 0 5
     Assert.Empty(coast 100)
+
+[<Fact>]
+let ``moves made before the click that stops it do not go on`` () =
+    start ()
+    down Left 100 100 500 |> ignore
+    up Left 100 100 550 |> ignore
+    // Handled after the click, made before it (at the start of the scroll)
+    flick ()
+    Assert.Empty(coast 100)
+
+    // Those made after it do
+    setTickCount 600
+    for _ in 1 .. 15 do
+        advanceTime REPORT_MS
+        Windows.ForTests.sendWheelRawAt 600 0 30
+    Assert.NotEmpty(coast 6)

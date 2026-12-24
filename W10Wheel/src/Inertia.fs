@@ -170,6 +170,8 @@ let private horizontal = Track()
 let mutable private movedAt = 0.0
 let mutable private glide: Glide option = None
 let mutable private ticking = false
+// The time of the button that stopped it in this scroll mode
+let mutable private stoppedAt: uint32 option = None
 
 let private trackOf = function
     | Vertical -> vertical
@@ -239,6 +241,7 @@ let private startTimer () =
 // Scroll mode starts (Windows.initScroll): with inertia if available (not in Real Wheel Mode)
 let begin' (available: bool) =
     clear ()
+    stoppedAt <- None
     active <- available && isEnabled ()
 
 // Scroll mode has ended (Ctx.Scroll)
@@ -246,9 +249,11 @@ let reset () =
     clear ()
     active <- false
 
-// A button: what goes on is stopped, and what has been flicked does not go on
-let stop () =
-    if active then clear ()
+// A button (at time): what goes on is stopped, and what has been flicked does not go on
+let stop (time: uint32) =
+    if active then
+        clear ()
+        stoppedAt <- Some time
 
 // VH Adjuster has switched to an axis, one at a time: what goes on is stopped, and what has been
 // flicked the other way does not go on. The moves of the axis are kept, the one that switched too.
@@ -274,7 +279,8 @@ let private moveOf (now: float) (axis: Axis) (count: int) =
 // A move of the ball (counts of RawInput by the axis they scroll) made at time (of its message),
 // before it scrolls
 let moved (time: uint32) (x: int) (y: int) =
-    if active then
+    // Not one made before the button that stopped it, handled after it (the hook comes first)
+    if active && stoppedAt |> Option.forall (fun stopped -> int (time - stopped) > 0) then
         let now = Host.milliseconds ()
         // Those long before are not of the same flick (the timer may not have seen the stop)
         if now - movedAt >= GAP_MS then clearMoves ()
