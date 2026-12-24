@@ -254,3 +254,16 @@ let ``a flick whose last move is too small to scroll goes on`` () =
     roll 2 100 0
     roll 1 20 0
     Assert.NotEmpty(coastH 6)
+
+[<Fact>]
+let ``the first moves of a direction of VH Adjuster count for the flick`` () =
+    startVha ()
+    roll 3 0 30
+    Assert.NotEmpty(coast 6)
+
+[<Fact>]
+let ``a flick just after the switch of VH Adjuster goes on`` () =
+    startVha ()
+    flick ()
+    roll 3 60 0
+    Assert.NotEmpty(coastH 6)

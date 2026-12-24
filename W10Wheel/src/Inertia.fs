@@ -242,10 +242,17 @@ let reset () =
     clear ()
     active <- false
 
-// A button, or a switch of VH Adjuster: what goes on is stopped, and what has been flicked does
-// not go on
+// A button: what goes on is stopped, and what has been flicked does not go on
 let stop () =
     if active then clear ()
+
+// VH Adjuster has switched to an axis, one at a time: what goes on is stopped, and what has been
+// flicked the other way does not go on. The moves of the axis are kept, the one that switched too.
+let switchTo (axis: Axis) =
+    glide <- None
+    match axis with
+    | Vertical -> horizontal.Clear()
+    | Horizontal -> vertical.Clear()
 
 let private moveOf (now: float) (axis: Axis) (count: int) =
     if count <> 0 then
