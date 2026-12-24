@@ -339,3 +339,44 @@ let ``what goes on is the speed just before the ball stopped, not an older one a
     // A little faster long before
     let slower = total [ 10, 33; 20, 30 ]
     Assert.True(short = long && short = slower, sprintf "short %d, long %d, slower %d" short long slower)
+
+// The settings: the Default properties of the folder of the tests emptied (see StoreTests)
+
+let private loadEmpty () =
+    reset DataID.Middle DataID.None
+    for f in IO.Directory.GetFiles(Properties.USER_DIR) do
+        IO.File.SetAttributes(f, IO.FileAttributes.Normal)
+        IO.File.Delete(f)
+    Ctx.setSelectedProperties Properties.DEFAULT_DEF
+    Ctx.loadProperties ()
+
+let private reloadLines (lines: string list) =
+    IO.File.WriteAllText(Properties.getPath Properties.DEFAULT_DEF, String.Join("\r\n", lines) + "\r\n")
+    Assert.True(Ctx.ForTests.reloadProperties ())
+
+let private settings () = Inertia.isEnabled (), Inertia.getStrength ()
+
+[<Fact>]
+let ``the settings are loaded, an invalid one is its default, and Reset sets them back`` () =
+    loadEmpty ()
+    Assert.Equal(Some "False", Ctx.ForTests.defaultSetting DataID.inertialScroll)
+    Assert.Equal(Some DataID.Medium, Ctx.ForTests.defaultSetting DataID.inertialScrollStrength)
+    Assert.Equal((false, Inertia.Medium), settings ())
+
+    reloadLines [ "inertialScroll=true"; "inertialScrollStrength=Strong" ]
+    Assert.Equal((true, Inertia.Strong), settings ())
+    reloadLines [ "inertialScroll=yes"; "inertialScrollStrength=Bold" ]
+    Assert.Equal((false, Inertia.Medium), settings ())
+
+    // Stored as set, read back
+    Ctx.ForTests.setBoolean DataID.inertialScroll true
+    Inertia.setStrength Inertia.Weak
+    Ctx.storeProperties ()
+    let text = IO.File.ReadAllText(Properties.getPath Properties.DEFAULT_DEF)
+    Assert.Contains("inertialScroll=True", text)
+    Assert.Contains("inertialScrollStrength=Weak", text)
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.Equal((true, Inertia.Weak), settings ())
+
+    Ctx.ForTests.resetToDefaults ()
+    Assert.Equal((false, Inertia.Medium), settings ())
