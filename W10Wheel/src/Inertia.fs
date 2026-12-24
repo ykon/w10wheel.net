@@ -223,9 +223,6 @@ let private tick () =
     try
         let now = Host.milliseconds ()
         match glide with
-        // Flicked again (the moves were cleared as it started): again from the new moves. A slower
-        // move leaves it going on (e.g. the ball coming to rest).
-        | Some _ when not (flickedAxes ()).IsEmpty -> glide <- None
         | Some g -> tickGlide g now
         | None -> if now - movedAt >= GAP_MS then startGlide now
     with e ->
@@ -284,3 +281,9 @@ let moved (x: int) (y: int) =
 let record (axis: Axis) (delta: int) =
     if active then
         (trackOf axis).Sent(Host.milliseconds (), delta)
+
+// The move has scrolled, or not. Flicked again while it goes on (the moves were cleared as it
+// started): again from the new moves. A slower move leaves it going on (e.g. the ball coming to
+// rest). Here and not at a tick: a move back before the tick would clear the flick.
+let afterMove () =
+    if glide.IsSome && not (flickedAxes ()).IsEmpty then glide <- None

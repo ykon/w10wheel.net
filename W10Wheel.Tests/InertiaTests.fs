@@ -295,3 +295,17 @@ let ``a flick the same way takes over also if it ends in small moves`` () =
     // The one going on only gets slower: the last faster than before the flick is a new one
     let again = coastH 6 |> List.last
     Assert.True(abs again > abs slowed, sprintf "%d after %d" again slowed)
+
+[<Fact>]
+let ``a ball moved back right after a flick again stops it, before a tick too`` () =
+    start ()
+    flick ()
+    Assert.NotEmpty(coast 6)
+    // No tick of the timer between the flick of the other axis and the move back
+    roll 3 100 0
+    roll 1 -1 0
+    takeAll () |> ignore
+    for _ in 1 .. 10 do
+        advanceTime TICK_MS
+        glideTicks ()
+    Assert.Empty(takeAll ())

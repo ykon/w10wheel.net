@@ -1179,6 +1179,7 @@ let private sendWheelRaw (time: uint32) (x: int) (y: int): unit =
         let wspt = WinAPI.POINT(sx, sy)
         Inertia.moved dx dy
         sendWheelIf wspt dx dy
+        Inertia.afterMove ()
 
 let setSendWheelRaw (): unit =
     RawInput.setSendWheelRaw sendWheelRaw
