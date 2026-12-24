@@ -214,3 +214,26 @@ let ``a ball slowed down below the threshold does not go on`` () =
     roll 15 100 0
     roll 30 2 0
     Assert.Empty(coastH 100)
+
+// VH Adjuster scrolls one way at a time: what was flicked the other way ends with the switch
+
+let private startVha () =
+    reset DataID.Middle DataID.None
+    Ctx.ForTests.setBoolean DataID.inertialScroll true
+    Ctx.ForTests.setBoolean DataID.vhAdjusterMode true
+    down Middle 100 100 100 |> ignore
+
+[<Fact>]
+let ``a flick before the switch of VH Adjuster does not go on`` () =
+    startVha ()
+    flick ()
+    roll 3 60 0
+    Assert.Empty(coast 100)
+
+[<Fact>]
+let ``the switch of VH Adjuster ends the scroll going on`` () =
+    startVha ()
+    flick ()
+    Assert.NotEmpty(coast 6)
+    roll 1 60 0
+    Assert.Empty(coast 100)

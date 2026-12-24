@@ -431,6 +431,7 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setNumber DataID.scrollLocktime 200
     Ctx.ForTests.setNumber DataID.pollTimeout 200
     Ctx.ForTests.setNumber DataID.horizontalThreshold 75
+    Ctx.ForTests.setBoolean DataID.vhAdjusterMode false
     Ctx.ForTests.setBoolean DataID.realWheelMode false
     Ctx.ForTests.setNumber DataID.wheelDelta 120
     Ctx.ForTests.setNumber DataID.vWheelMove 60

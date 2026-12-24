@@ -1127,6 +1127,8 @@ let private sendWheelVHA (wspt:WinAPI.POINT) (dx:int) (dy:int) =
     if curVHD <> NonDirection && curVHD <> latestVHD then
         changeCursorVHD curVHD
         latestVHD <- curVHD
+        // One way at a time: what was flicked the other way does not go on
+        Inertia.stop()
 
     match latestVHD with
     | Vertical -> if dy <> 0 then sendVWheel wspt dy

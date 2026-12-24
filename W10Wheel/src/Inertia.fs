@@ -241,7 +241,8 @@ let reset () =
     clear ()
     active <- false
 
-// A button: what goes on is stopped, and what has been flicked does not go on
+// A button, or a switch of VH Adjuster: what goes on is stopped, and what has been flicked does
+// not go on
 let stop () =
     if active then clear ()
 
