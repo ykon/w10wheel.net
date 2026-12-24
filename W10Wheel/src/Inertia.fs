@@ -241,6 +241,11 @@ let private tickGlide (g: Glide) (now: float) =
     // tick if there is none (startGlide)
     if late || abs g.velocity < MIN_SPEED then glide <- None
 
+// The ball has stopped (no move for GAP_MS), seen by the timer or by the next move, whichever
+// comes first: a flick goes on, and the moves before are not of the next one
+let private stopped () =
+    if glide.IsNone then startGlide (Host.milliseconds ()) else clearMoves ()
+
 let private tick () =
     try
         let now = Host.milliseconds ()
@@ -299,8 +304,7 @@ let private moveOf (at: float) (axis: Axis) (count: int) =
 let moved (time: uint32) (x: int) (y: int) =
     // Not one made before the button that stopped it, handled after it (the hook comes first)
     if active && stoppedAt |> Option.forall (fun stopped -> int (time - stopped) > 0) then
-        // Those long before are not of the same flick (the timer may not have seen the stop)
-        if since time >= GAP_MS then clearMoves ()
+        if since time >= GAP_MS then stopped ()
         movedTime <- time
         moveOf (float time) Vertical y
         moveOf (float time) Horizontal x

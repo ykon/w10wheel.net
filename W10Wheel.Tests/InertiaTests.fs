@@ -496,3 +496,13 @@ let ``moves handled a little late together are not a flick`` () =
     moveAt 116 0 30
     moveAt 164 0 1
     Assert.Empty(coast 100)
+
+[<Fact>]
+let ``a small move the same way just before the timer sees the stop leaves it going on`` () =
+    start ()
+    flick ()
+    takeAll () |> ignore
+    // 44 ms after the flick, the timer not come yet
+    advanceTime 36.0
+    roll 1 0 1
+    Assert.NotEmpty(coast 6)
