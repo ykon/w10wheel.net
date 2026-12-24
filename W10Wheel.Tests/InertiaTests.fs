@@ -506,3 +506,11 @@ let ``a small move the same way just before the timer sees the stop leaves it go
     advanceTime 36.0
     roll 1 0 1
     Assert.NotEmpty(coast 6)
+
+[<Fact>]
+let ``a timer long late to see the stop does not start it`` () =
+    start ()
+    flick ()
+    advanceTime 2000.0
+    Assert.Empty(coast 100)
+    Assert.False(glideTimerRunning ())

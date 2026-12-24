@@ -210,7 +210,9 @@ let private since (time: uint32) = float (int (time - movedTime))
 // sees it), of the axis flicked that was sent faster: not by the speed of the ball,
 // one as fast may have been sent little of (below its threshold)
 let private startGlide (now: float) =
-    match flickedAxes () with
+    // Seen long after (the timer or the next move handled late): going on would come out of nowhere
+    let late = since (Host.tickCount ()) > GAP_MS + MAX_TICK_MS
+    match (if late then [] else flickedAxes ()) with
     | [] -> clear ()
     | flicked ->
         let last = float movedTime
