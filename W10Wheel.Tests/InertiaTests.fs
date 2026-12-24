@@ -437,3 +437,12 @@ let ``moves made before the click that stops it do not go on`` () =
         advanceTime REPORT_MS
         Windows.ForTests.sendWheelRawAt 600 0 30
     Assert.NotEmpty(coast 6)
+
+[<Fact>]
+let ``a tick of the timer long after the last one ends it`` () =
+    start ()
+    flick ()
+    Assert.NotEmpty(coast 6)
+    advanceTime 2000.0
+    Assert.Empty(coast 100)
+    Assert.False(glideTimerRunning ())

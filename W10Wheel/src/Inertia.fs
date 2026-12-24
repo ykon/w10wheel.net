@@ -66,7 +66,7 @@ let private FAST_AGE_MS = 100.0
 let private PEAK_MS = 200.0
 // The wheel delta a second at which it ends
 let private MIN_SPEED = 60.0
-// A tick longer after the last one (e.g. the thread was busy) counts as this (ms): no jump
+// A tick longer after the last one (ms, e.g. the thread was busy) ends it: no jump
 let private MAX_TICK_MS = 100.0
 
 // Written by the input thread, read by the UI thread too (InputThread)
@@ -212,16 +212,18 @@ let private startGlide (now: float) =
         glide <- Some { axis = axis; direction = direction; velocity = v; rest = 0.0; tickAt = now }
 
 let private tickGlide (g: Glide) (now: float) =
-    let dt = min MAX_TICK_MS (now - g.tickAt) / 1000.0
+    let late = now - g.tickAt > MAX_TICK_MS
+    let dt = (now - g.tickAt) / 1000.0
     g.tickAt <- now
-    g.velocity <- g.velocity * exp (-dt / decayTime (getStrength ()))
-    g.rest <- g.rest + g.velocity * dt
-    let delta = int g.rest
-    g.rest <- g.rest - float delta
-    if delta <> 0 then send g.axis delta
+    if not late then
+        g.velocity <- g.velocity * exp (-dt / decayTime (getStrength ()))
+        g.rest <- g.rest + g.velocity * dt
+        let delta = int g.rest
+        g.rest <- g.rest - float delta
+        if delta <> 0 then send g.axis delta
     // The moves since it started are kept, those of the next flick: the timer stops at a later
     // tick if there is none (startGlide)
-    if abs g.velocity < MIN_SPEED then glide <- None
+    if late || abs g.velocity < MIN_SPEED then glide <- None
 
 let private tick () =
     try
