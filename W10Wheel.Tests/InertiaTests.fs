@@ -395,3 +395,19 @@ let ``the moves of the next flick are kept when the one going on ends`` () =
         glideTicks ()
         roll 1 0 30
         Assert.True(not (List.isEmpty (coast 6)), sprintf "after %d ticks" ticks)
+
+// The moves before a stop are not of the next flick
+
+[<Fact>]
+let ``moves long apart are not one flick`` () =
+    start ()
+    roll 1 100 0
+    advanceTime 100.0
+    roll 3 20 0
+    Assert.Empty(coastH 100)
+
+    start ()
+    roll 2 0 30
+    advanceTime 40.0
+    roll 1 0 1
+    Assert.Empty(coast 100)

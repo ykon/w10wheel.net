@@ -180,10 +180,13 @@ let private stopTimer () =
         ticking <- false
         Host.stopGlideTimer ()
 
-let private clear () =
-    glide <- None
+let private clearMoves () =
     vertical.Clear()
     horizontal.Clear()
+
+let private clear () =
+    glide <- None
+    clearMoves ()
     stopTimer ()
 
 // The axes flicked, but those nothing was sent of
@@ -202,8 +205,7 @@ let private startGlide (now: float) =
         let axis = flicked |> List.maxBy (speedOf >> abs)
         let v = speedOf axis
         let direction = (trackOf axis).Direction
-        vertical.Clear()
-        horizontal.Clear()
+        clearMoves ()
         Debug.WriteLine(sprintf "inertia: %A, %.0f a second" axis v)
         glide <- Some { axis = axis; direction = direction; velocity = v; rest = 0.0; tickAt = now }
 
@@ -273,6 +275,8 @@ let private moveOf (now: float) (axis: Axis) (count: int) =
 let moved (x: int) (y: int) =
     if active then
         let now = Host.milliseconds ()
+        // Those long before are not of the same flick (the timer may not have seen the stop)
+        if now - movedAt >= GAP_MS then clearMoves ()
         moveOf now Vertical y
         moveOf now Horizontal x
         movedAt <- now
