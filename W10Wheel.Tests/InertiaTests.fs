@@ -267,3 +267,31 @@ let ``a flick just after the switch of VH Adjuster goes on`` () =
     flick ()
     roll 3 60 0
     Assert.NotEmpty(coastH 6)
+
+// Flicked again while it goes on, the last move of the flick too small to scroll
+
+[<Fact>]
+let ``a flick the other axis takes over also if it ends in small moves`` () =
+    start ()
+    flick ()
+    Assert.NotEmpty(coast 6)
+    roll 2 100 0
+    roll 1 20 0
+    takeAll () |> ignore
+    for _ in 1 .. 5 do
+        advanceTime TICK_MS
+        glideTicks ()
+    let sent = takeAll ()
+    Assert.Empty(deltasOf WinAPI.Event.MOUSEEVENTF_WHEEL sent)
+    Assert.NotEmpty(deltasOf WinAPI.Event.MOUSEEVENTF_HWHEEL sent)
+
+[<Fact>]
+let ``a flick the same way takes over also if it ends in small moves`` () =
+    start ()
+    roll 15 100 0
+    let slowed = coastH 30 |> List.last
+    roll 2 100 0
+    roll 1 20 0
+    // The one going on only gets slower: the last faster than before the flick is a new one
+    let again = coastH 6 |> List.last
+    Assert.True(abs again > abs slowed, sprintf "%d after %d" again slowed)

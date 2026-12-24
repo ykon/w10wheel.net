@@ -187,17 +187,19 @@ let private clear () =
     horizontal.Clear()
     stopTimer ()
 
+// The axes flicked, but those nothing was sent of
+let private flickedAxes () =
+    [ Vertical; Horizontal ]
+    |> List.filter (fun a ->
+        let struct (_, peak) = (trackOf a).Peak(movedAt)
+        (trackOf a).Flicked movedAt && peak <> 0.0)
+
 // The ball has stopped after a flick: the scroll goes on, at the speed it had then (less what it
-// would have lost since), of the axis flicked faster. Not of an axis nothing was sent of.
+// would have lost since), of the axis flicked faster
 let private startGlide (now: float) =
-    let flicked =
-        [ Vertical; Horizontal ]
-        |> List.filter (fun a ->
-            let struct (_, peak) = (trackOf a).Peak(movedAt)
-            (trackOf a).Flicked movedAt && peak <> 0.0)
-    match flicked with
+    match flickedAxes () with
     | [] -> clear ()
-    | _ ->
+    | flicked ->
         let axis = flicked |> List.maxBy (fun a -> (trackOf a).FlickSpeed)
         let struct (t, v) = (trackOf axis).Peak(movedAt)
         let v = v * exp (-(now - t) / 1000.0 / decayTime strength)
@@ -221,6 +223,9 @@ let private tick () =
     try
         let now = Host.milliseconds ()
         match glide with
+        // Flicked again (the moves were cleared as it started): again from the new moves. A slower
+        // move leaves it going on (e.g. the ball coming to rest).
+        | Some _ when not (flickedAxes ()).IsEmpty -> glide <- None
         | Some g -> tickGlide g now
         | None -> if now - movedAt >= GAP_MS then startGlide now
     with e ->
@@ -278,8 +283,4 @@ let moved (x: int) (y: int) =
 // The wheel delta (not 0) of an axis sent for the move
 let record (axis: Axis) (delta: int) =
     if active then
-        let track = trackOf axis
-        track.Sent(Host.milliseconds (), delta)
-        // Flicked again: from the moves again. A slower move the same way (e.g. the ball coming
-        // to rest) leaves it going on.
-        if track.Fast then glide <- None
+        (trackOf axis).Sent(Host.milliseconds (), delta)
