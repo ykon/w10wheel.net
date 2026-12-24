@@ -237,3 +237,12 @@ let ``the switch of VH Adjuster ends the scroll going on`` () =
     Assert.NotEmpty(coast 6)
     roll 1 60 0
     Assert.Empty(coast 100)
+
+[<Fact>]
+let ``the speed of long before is not what goes on`` () =
+    start ()
+    roll 1 100 0
+    advanceTime 300.0
+    // Flicked, the horizontal moves too small to scroll: only the vertical ones were sent of late
+    roll 10 40 20
+    Assert.Empty(coastH 100)

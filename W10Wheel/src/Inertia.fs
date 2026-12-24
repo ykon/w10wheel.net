@@ -145,12 +145,13 @@ type private Track() =
     member _.Flicked (last: float) = last - fastAt <= FAST_AGE_MS
     member _.FlickSpeed = fastSpeed
 
-    // The highest wheel delta a second of the last PEAK_MS, and its time
-    member _.Peak () =
+    // The highest wheel delta a second of PEAK_MS before the move at last, and its time (0:
+    // nothing was sent then). Older ones are still kept: they are dropped at the next one sent.
+    member _.Peak (last: float) =
         let mutable best = struct (0.0, 0.0)
         for struct (t, v) in speeds do
             let struct (_, bv) = best
-            if abs v > abs bv then best <- struct (t, v)
+            if last - t <= PEAK_MS && abs v > abs bv then best <- struct (t, v)
         best
 
 type private Glide =
@@ -192,13 +193,13 @@ let private startGlide (now: float) =
     let flicked =
         [ Vertical; Horizontal ]
         |> List.filter (fun a ->
-            let struct (_, peak) = (trackOf a).Peak()
+            let struct (_, peak) = (trackOf a).Peak(movedAt)
             (trackOf a).Flicked movedAt && peak <> 0.0)
     match flicked with
     | [] -> clear ()
     | _ ->
         let axis = flicked |> List.maxBy (fun a -> (trackOf a).FlickSpeed)
-        let struct (t, v) = (trackOf axis).Peak()
+        let struct (t, v) = (trackOf axis).Peak(movedAt)
         let v = v * exp (-(now - t) / 1000.0 / decayTime strength)
         let direction = (trackOf axis).Direction
         vertical.Clear()
