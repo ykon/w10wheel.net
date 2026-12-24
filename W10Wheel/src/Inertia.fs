@@ -197,13 +197,14 @@ let private flickedAxes () =
     |> List.filter (fun a -> (trackOf a).Flicked movedAt && (trackOf a).Peak(movedAt, movedAt) <> 0.0)
 
 // The ball has stopped after a flick: the scroll goes on, at the speed it had then (less what it
-// would have lost since), of the axis flicked that was sent faster: not by the speed of the ball,
+// would have lost until it is taken for stopped, GAP_MS after the last move, whenever the timer
+// sees it), of the axis flicked that was sent faster: not by the speed of the ball,
 // one as fast may have been sent little of (below its threshold)
 let private startGlide (now: float) =
     match flickedAxes () with
     | [] -> clear ()
     | flicked ->
-        let speedOf a = (trackOf a).Peak(movedAt, now)
+        let speedOf a = (trackOf a).Peak(movedAt, movedAt + GAP_MS)
         let axis = flicked |> List.maxBy (speedOf >> abs)
         let v = speedOf axis
         let direction = (trackOf axis).Direction
@@ -216,8 +217,11 @@ let private tickGlide (g: Glide) (now: float) =
     let dt = (now - g.tickAt) / 1000.0
     g.tickAt <- now
     if not late then
-        g.velocity <- g.velocity * exp (-dt / decayTime (getStrength ()))
-        g.rest <- g.rest + g.velocity * dt
+        // The way gone as the speed falls (its integral): the same however the ticks come
+        let tau = decayTime (getStrength ())
+        let factor = exp (-dt / tau)
+        g.rest <- g.rest + g.velocity * tau * (1.0 - factor)
+        g.velocity <- g.velocity * factor
         let whole = int g.rest
         g.rest <- g.rest - float whole
         // No more than the 16 bits of a wheel message: a larger one could turn the other way

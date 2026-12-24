@@ -455,3 +455,23 @@ let ``no wheel delta more than a wheel message holds`` () =
     let sent = coast 1000
     Assert.NotEmpty(sent)
     Assert.All(sent, fun d -> Assert.InRange(abs d, 0, 32767))
+
+// When the timer sees the stop of the ball and how often it ticks do not change how far it goes
+[<Fact>]
+let ``it goes as far whenever the timer ticks`` () =
+    let total (wait: float) (tick: float) =
+        start ()
+        Inertia.setStrength Inertia.Weak
+        flick ()
+        takeAll () |> ignore
+        advanceTime wait
+        let mutable n = 0
+        while n < 200 && glideTimerRunning () do
+            glideTicks ()
+            advanceTime tick
+            n <- n + 1
+        takeV () |> List.sumBy abs
+    let usual = total 40.0 16.0
+    let later = total 55.0 16.0
+    let oftener = total 40.0 10.0
+    Assert.True(abs (usual - later) <= 3 && abs (usual - oftener) <= 3, sprintf "%d, later %d, oftener %d" usual later oftener)
