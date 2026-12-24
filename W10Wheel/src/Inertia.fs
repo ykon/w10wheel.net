@@ -255,7 +255,10 @@ let private moveOf (now: float) (axis: Axis) (count: int) =
             glide <- None
         | _ -> ()
 
-        (trackOf axis).Move(now, count)
+        let track = trackOf axis
+        track.Move(now, count)
+        // Also if this move scrolls nothing (the timer: whether anything was sent, startGlide)
+        if track.Fast then startTimer ()
 
 // A move of the ball (counts of RawInput by the axis they scroll), before it scrolls
 let moved (x: int) (y: int) =
@@ -272,6 +275,4 @@ let record (axis: Axis) (delta: int) =
         track.Sent(Host.milliseconds (), delta)
         // Flicked again: from the moves again. A slower move the same way (e.g. the ball coming
         // to rest) leaves it going on.
-        if track.Fast then
-            glide <- None
-            startTimer ()
+        if track.Fast then glide <- None

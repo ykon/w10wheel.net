@@ -246,3 +246,11 @@ let ``the speed of long before is not what goes on`` () =
     // Flicked, the horizontal moves too small to scroll: only the vertical ones were sent of late
     roll 10 40 20
     Assert.Empty(coastH 100)
+
+[<Fact>]
+let ``a flick whose last move is too small to scroll goes on`` () =
+    start ()
+    // The third move makes it a flick
+    roll 2 100 0
+    roll 1 20 0
+    Assert.NotEmpty(coastH 6)
