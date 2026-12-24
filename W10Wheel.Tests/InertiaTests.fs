@@ -166,32 +166,6 @@ let ``a slow move the same way leaves it going on`` () =
     Assert.NotEmpty(coast 5)
 
 [<Fact>]
-let ``the wheel turned stops it and passes`` () =
-    start ()
-    flick ()
-    Assert.NotEmpty(coast 6)
-    Assert.Equal(Pass, wheel 100 100 120 500)
-    Assert.Empty(coast 100)
-
-[<Fact>]
-let ``a modifier key or Escape pressed stops it`` () =
-    for vk in [ WinAPI.VKey.VK_CONTROL; WinAPI.VKey.VK_SHIFT; WinAPI.VKey.VK_ESCAPE ] do
-        start ()
-        flick ()
-        Assert.NotEmpty(coast 6)
-        setKeyDown vk true
-        Assert.Empty(coast 100)
-        Assert.False(glideTimerRunning ())
-        setKeyDown vk false
-
-[<Fact>]
-let ``a key held since before it does not stop it`` () =
-    start ()
-    setKeyDown WinAPI.VKey.VK_CONTROL true
-    flick ()
-    Assert.NotEmpty(coast 5)
-
-[<Fact>]
 let ``Pause and the reset of the state end it`` () =
     for stop in [ (fun () -> setPaused true); (fun () -> Ctx.initState ()) ] do
         start ()

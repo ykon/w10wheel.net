@@ -8,7 +8,7 @@
 // Inertial scroll (an option): in scroll mode, not in Real Wheel Mode, the scroll goes on after a
 // flick of the ball, slower and slower. It only fills the time after the ball has stopped: the
 // wheel events of the moves are sent as without it. It ends with the scroll mode (reset), at a
-// button or wheel (stop), at a move of the ball back, or when a modifier key or Escape is pressed.
+// button (stop) or at a move of the ball back.
 //
 // All on the input thread (InputThread): the moves (record), the timer (Host.startGlideTimer) and
 // the stops, but the settings, written by it too (Ctx).
@@ -140,9 +140,7 @@ type private Glide =
       mutable velocity: float
       // The delta not sent yet (less than 1)
       mutable rest: float
-      mutable tickAt: float
-      // The modifier keys and Escape down when it started (keyBits)
-      keys: int }
+      mutable tickAt: float }
 
 // Whether the scroll mode in progress has it (begin')
 let mutable private active = false
@@ -155,15 +153,6 @@ let mutable private ticking = false
 let private trackOf = function
     | Vertical -> vertical
     | Horizontal -> horizontal
-
-let private KEYS =
-    [| WinAPI.VKey.VK_SHIFT; WinAPI.VKey.VK_CONTROL; WinAPI.VKey.VK_MENU
-       WinAPI.VKey.VK_LWIN; WinAPI.VKey.VK_RWIN; WinAPI.VKey.VK_ESCAPE |]
-
-let private keyBits (): int =
-    KEYS
-    |> Array.mapi (fun i vk -> if Host.getAsyncKeyState vk &&& 0x8000s <> 0s then 1 <<< i else 0)
-    |> Array.sum
 
 let private stopTimer () =
     if ticking then
@@ -191,21 +180,17 @@ let private startGlide (now: float) =
         vertical.Clear()
         horizontal.Clear()
         Debug.WriteLine(sprintf "inertia: %A, %.0f a second" axis v)
-        glide <- Some { axis = axis; velocity = v; rest = 0.0; tickAt = now; keys = keyBits () }
+        glide <- Some { axis = axis; velocity = v; rest = 0.0; tickAt = now }
 
 let private tickGlide (g: Glide) (now: float) =
     let dt = min MAX_TICK_MS (now - g.tickAt) / 1000.0
     g.tickAt <- now
-    if keyBits () &&& ~~~g.keys <> 0 then
-        Debug.WriteLine("inertia: stopped by a key")
-        clear ()
-    else
-        g.velocity <- g.velocity * exp (-dt / decayTime strength)
-        g.rest <- g.rest + g.velocity * dt
-        let delta = int g.rest
-        g.rest <- g.rest - float delta
-        if delta <> 0 then send g.axis delta
-        if abs g.velocity < MIN_SPEED then clear ()
+    g.velocity <- g.velocity * exp (-dt / decayTime strength)
+    g.rest <- g.rest + g.velocity * dt
+    let delta = int g.rest
+    g.rest <- g.rest - float delta
+    if delta <> 0 then send g.axis delta
+    if abs g.velocity < MIN_SPEED then clear ()
 
 let private tick () =
     try
@@ -232,7 +217,7 @@ let reset () =
     clear ()
     active <- false
 
-// A button or a wheel: what goes on is stopped, and what has been flicked does not go on
+// A button: what goes on is stopped, and what has been flicked does not go on
 let stop () =
     if active then clear ()
 

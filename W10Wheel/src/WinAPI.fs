@@ -96,10 +96,6 @@ module Message =
     let WM_XBUTTONDOWN = 0x020B
     [<Literal>]
     let WM_XBUTTONUP = 0x020C
-    [<Literal>]
-    let WM_MOUSEWHEEL = 0x020A
-    [<Literal>]
-    let WM_MOUSEHWHEEL = 0x020E
 
 let WH_KEYBOARD_LL = 13
 let WH_MOUSE_LL = 14

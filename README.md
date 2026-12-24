@@ -199,7 +199,6 @@ It stops when you:
 - release the trigger (unless scroll mode is locked)
 - click (in locked scroll mode the click also ends the mode, as usual)
 - roll the ball the other way
-- turn a wheel, or press Shift, Ctrl, Alt, Win or Esc
 
 Stopping the ball with your fingers does not stop it. It is not used in Real Wheel Mode.
 

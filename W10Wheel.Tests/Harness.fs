@@ -509,9 +509,6 @@ let move (x: int) (y: int) (time: int) = mouse WM_MOUSEMOVE (mouseInfo x y 0u 0u
 // An X button of a number (mouseData), down or up
 let xButtonOf (number: int) (isDown: bool) (time: int) =
     mouse (if isDown then WM_XBUTTONDOWN else WM_XBUTTONUP) (mouseInfo 10 10 (uint32 number <<< 16) 0u (uint32 time) 0UL)
-// The wheel turned (physical)
-let wheel (x: int) (y: int) (delta: int) (time: int) =
-    mouse WM_MOUSEWHEEL (mouseInfo x y (uint32 delta <<< 16) 0u (uint32 time) 0UL)
 // A move of other software (injected)
 let moveInjected (x: int) (y: int) (time: int) = mouse WM_MOUSEMOVE (mouseInfo x y 0u 1u (uint32 time) 0UL)
 
