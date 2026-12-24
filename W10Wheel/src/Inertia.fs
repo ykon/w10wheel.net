@@ -38,9 +38,9 @@ let getStrengthOfName (name: string): Strength =
 // The time in which the speed falls to 1/e (seconds): the scroll that goes on is the speed times it
 let private decayTime (strength: Strength): float =
     match strength with
-    | Weak -> 0.15
-    | Medium -> 0.3
-    | Strong -> 0.6
+    | Weak -> 0.075
+    | Medium -> 0.15
+    | Strong -> 0.3
 
 type Axis =
     | Vertical
