@@ -10,6 +10,10 @@
 // wheel events of the moves are sent as without it. It ends with the scroll mode (reset), at a
 // button (stop) or at a move of the ball back.
 //
+// What the ball does is told by all its moves (moved), before the thresholds and the accel table
+// decide what they scroll: a move too small to scroll is the ball moving too. The speed it goes on
+// at is that of what was sent (record).
+//
 // All on the input thread (InputThread): the moves (record), the timer (Host.startGlideTimer) and
 // the stops, but the settings, written by it too (Ctx).
 
@@ -78,49 +82,64 @@ let setSend f = send <- f
 
 // The recent moves of an axis, all of one direction, and what they tell
 type private Track() =
-    // (time, counts, wheel delta) of the moves of the last WINDOW_MS
-    let moves = Queue<struct (float * int * int)>()
+    // (time, counts) of the moves of the last WINDOW_MS
+    let moves = Queue<struct (float * int)>()
+    // (time, wheel delta) of what was sent in the last WINDOW_MS
+    let sent = Queue<struct (float * int)>()
     // (time, wheel delta a second) of the last PEAK_MS
     let speeds = Queue<struct (float * float)>()
     let mutable counts = 0
     let mutable deltas = 0
     let mutable direction = 0
+    let mutable fast = false
     let mutable fastAt = Double.NegativeInfinity
     let mutable fastSpeed = 0.0
 
     member _.Clear () =
         moves.Clear()
+        sent.Clear()
         speeds.Clear()
         counts <- 0
         deltas <- 0
         direction <- 0
+        fast <- false
         fastAt <- Double.NegativeInfinity
         fastSpeed <- 0.0
 
-    // A move of the ball (count of RawInput) sent as a wheel delta: whether it is as fast as a flick
-    member self.Add (now: float, count: int, delta: int): bool =
-        if direction <> sign delta then
-            self.Clear()
-            direction <- sign delta
+    // The sign of the counts of the moves (0: no move yet)
+    member _.Direction = direction
+    // Whether the move at last was as fast as a flick
+    member _.Fast = fast
 
-        moves.Enqueue(struct (now, abs count, delta))
+    // A move of the ball (count of RawInput)
+    member self.Move (now: float, count: int) =
+        if direction <> sign count then
+            self.Clear()
+            direction <- sign count
+
+        moves.Enqueue(struct (now, abs count))
         counts <- counts + abs count
-        deltas <- deltas + delta
-        while (let struct (t, _, _) = moves.Peek() in now - t > WINDOW_MS) do
-            let struct (_, c, d) = moves.Dequeue()
+        while (let struct (t, _) = moves.Peek() in now - t > WINDOW_MS) do
+            let struct (_, c) = moves.Dequeue()
             counts <- counts - c
+
+        let speed = float counts * 1000.0 / WINDOW_MS
+        fast <- speed >= FLICK_SPEED && moves.Count >= FLICK_MOVES
+        if fast then
+            fastAt <- now
+            fastSpeed <- speed
+
+    // The wheel delta sent for the move
+    member _.Sent (now: float, delta: int) =
+        sent.Enqueue(struct (now, delta))
+        deltas <- deltas + delta
+        while (let struct (t, _) = sent.Peek() in now - t > WINDOW_MS) do
+            let struct (_, d) = sent.Dequeue()
             deltas <- deltas - d
 
         speeds.Enqueue(struct (now, float deltas * 1000.0 / WINDOW_MS))
         while (let struct (t, _) = speeds.Peek() in now - t > PEAK_MS) do
             speeds.Dequeue() |> ignore
-
-        let speed = float counts * 1000.0 / WINDOW_MS
-        let fast = speed >= FLICK_SPEED && moves.Count >= FLICK_MOVES
-        if fast then
-            fastAt <- now
-            fastSpeed <- speed
-        fast
 
     // Whether the ball was flicked, if it has stopped after the move at last
     member _.Flicked (last: float) = last - fastAt <= FAST_AGE_MS
@@ -136,6 +155,8 @@ type private Track() =
 
 type private Glide =
     { axis: Axis
+      // The sign of the counts of the flick
+      direction: int
       // Wheel delta a second
       mutable velocity: float
       // The delta not sent yet (less than 1)
@@ -166,21 +187,24 @@ let private clear () =
     stopTimer ()
 
 // The ball has stopped after a flick: the scroll goes on, at the speed it had then (less what it
-// would have lost since), of the axis flicked faster
+// would have lost since), of the axis flicked faster. Not of an axis nothing was sent of.
 let private startGlide (now: float) =
     let flicked =
         [ Vertical; Horizontal ]
-        |> List.filter (fun a -> (trackOf a).Flicked movedAt)
+        |> List.filter (fun a ->
+            let struct (_, peak) = (trackOf a).Peak()
+            (trackOf a).Flicked movedAt && peak <> 0.0)
     match flicked with
     | [] -> clear ()
     | _ ->
         let axis = flicked |> List.maxBy (fun a -> (trackOf a).FlickSpeed)
         let struct (t, v) = (trackOf axis).Peak()
         let v = v * exp (-(now - t) / 1000.0 / decayTime strength)
+        let direction = (trackOf axis).Direction
         vertical.Clear()
         horizontal.Clear()
         Debug.WriteLine(sprintf "inertia: %A, %.0f a second" axis v)
-        glide <- Some { axis = axis; velocity = v; rest = 0.0; tickAt = now }
+        glide <- Some { axis = axis; direction = direction; velocity = v; rest = 0.0; tickAt = now }
 
 let private tickGlide (g: Glide) (now: float) =
     let dt = min MAX_TICK_MS (now - g.tickAt) / 1000.0
@@ -221,22 +245,31 @@ let reset () =
 let stop () =
     if active then clear ()
 
-// A move of the ball (count) sent as a wheel delta (not 0) of an axis
-let record (axis: Axis) (count: int) (delta: int) =
+let private moveOf (now: float) (axis: Axis) (count: int) =
+    if count <> 0 then
+        match glide with
+        | Some g when g.axis = axis && sign count <> g.direction ->
+            Debug.WriteLine("inertia: stopped by a move back")
+            glide <- None
+        | _ -> ()
+
+        (trackOf axis).Move(now, count)
+
+// A move of the ball (counts of RawInput by the axis they scroll), before it scrolls
+let moved (x: int) (y: int) =
     if active then
         let now = Host.milliseconds ()
-        let fast =
-            match glide with
-            | Some g when g.axis = axis && sign delta <> sign g.velocity ->
-                Debug.WriteLine("inertia: stopped by a move back")
-                glide <- None
-                (trackOf axis).Add(now, count, delta) |> ignore
-                false
-            | _ ->
-                let fast = (trackOf axis).Add(now, count, delta)
-                // Flicked again: from the moves again. A slower move the same way (e.g. the ball
-                // coming to rest) leaves it going on.
-                if fast then glide <- None
-                fast
+        moveOf now Vertical y
+        moveOf now Horizontal x
         movedAt <- now
-        if fast then startTimer ()
+
+// The wheel delta (not 0) of an axis sent for the move
+let record (axis: Axis) (delta: int) =
+    if active then
+        let track = trackOf axis
+        track.Sent(Host.milliseconds (), delta)
+        // Flicked again: from the moves again. A slower move the same way (e.g. the ball coming
+        // to rest) leaves it going on.
+        if track.Fast then
+            glide <- None
+            startTimer ()

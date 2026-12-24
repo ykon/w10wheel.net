@@ -37,15 +37,18 @@ let private deltasOf (flag: int) (inputs: WinAPI.MINPUT list): int list =
 let private takeAll () = takeSent Int32.MaxValue 100
 let private takeV () = takeAll () |> deltasOf WinAPI.Event.MOUSEEVENTF_WHEEL
 
-// The timer ticks until it is stopped (at most count times): the vertical deltas sent then
-let private coast (count: int): int list =
+// The timer ticks until it is stopped (at most count times): the deltas of a wheel sent then
+let private coastOf (flag: int) (count: int): int list =
     takeAll () |> ignore
     let mutable n = 0
     while n < count && glideTimerRunning () do
         advanceTime TICK_MS
         glideTicks ()
         n <- n + 1
-    takeV ()
+    takeAll () |> deltasOf flag
+
+let private coast = coastOf WinAPI.Event.MOUSEEVENTF_WHEEL
+let private coastH = coastOf WinAPI.Event.MOUSEEVENTF_HWHEEL
 
 [<Fact>]
 let ``after a flick the scroll goes on, slower and slower, then ends`` () =
@@ -186,3 +189,28 @@ let ``a horizontal flick goes on horizontally`` () =
     let sent = takeAll ()
     Assert.NotEmpty(deltasOf WinAPI.Event.MOUSEEVENTF_HWHEEL sent)
     Assert.Empty(deltasOf WinAPI.Event.MOUSEEVENTF_WHEEL sent)
+
+// The thresholds decide what is scrolled, not what the ball does (here the horizontal one, 75)
+
+[<Fact>]
+let ``a move back below the threshold stops it`` () =
+    start ()
+    roll 15 100 0
+    Assert.NotEmpty(coastH 6)
+    roll 5 -20 0
+    Assert.Empty(coastH 100)
+    Assert.False(glideTimerRunning ())
+
+[<Fact>]
+let ``a ball moved back below the threshold before it stops does not go on`` () =
+    start ()
+    roll 15 100 0
+    roll 1 -20 0
+    Assert.Empty(coastH 100)
+
+[<Fact>]
+let ``a ball slowed down below the threshold does not go on`` () =
+    start ()
+    roll 15 100 0
+    roll 30 2 0
+    Assert.Empty(coastH 100)

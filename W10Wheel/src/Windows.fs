@@ -1026,7 +1026,7 @@ let private sendDirectVWheel (pt:WinAPI.POINT) (d:int) =
     let delta = reverseIfV (addAccelIf d)
     if delta <> 0 then
         sendInput pt delta MOUSEEVENTF_WHEEL 0u 0u
-        Inertia.record Inertia.Vertical d delta
+        Inertia.record Inertia.Vertical delta
 
 // The notches of a move sent together: each an input of the horizontal wheel, to the scroll bar of
 // H-Scroll Compatibility as one (its lines no more than HSCROLL_LINES_MAX a move, one SB_ENDSCROLL)
@@ -1047,7 +1047,7 @@ let private sendDirectHWheel (pt:WinAPI.POINT) (d:int) =
     let delta = reverseIfH (addAccelIf d)
     if delta <> 0 then
         sendHWheelInput pt delta
-        Inertia.record Inertia.Horizontal d delta
+        Inertia.record Inertia.Horizontal delta
 
 let mutable private sendVWheel = sendDirectVWheel
 let mutable private sendHWheel = sendDirectHWheel
@@ -1176,6 +1176,7 @@ let private sendWheelRaw (time: uint32) (x: int) (y: int): unit =
         let cut (d: int) = max -MOVE_MAX (min MOVE_MAX d)
         let dx, dy = swapIf (cut x) (cut y)
         let wspt = WinAPI.POINT(sx, sy)
+        Inertia.moved dx dy
         sendWheelIf wspt dx dy
 
 let setSendWheelRaw (): unit =
