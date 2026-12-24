@@ -446,3 +446,12 @@ let ``a tick of the timer long after the last one ends it`` () =
     advanceTime 2000.0
     Assert.Empty(coast 100)
     Assert.False(glideTimerRunning ())
+
+[<Fact>]
+let ``no wheel delta more than a wheel message holds`` () =
+    start ()
+    // As with a large multiplier of the accel table
+    roll 15 0 20000
+    let sent = coast 1000
+    Assert.NotEmpty(sent)
+    Assert.All(sent, fun d -> Assert.InRange(abs d, 0, 32767))

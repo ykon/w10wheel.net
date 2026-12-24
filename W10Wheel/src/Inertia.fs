@@ -218,8 +218,10 @@ let private tickGlide (g: Glide) (now: float) =
     if not late then
         g.velocity <- g.velocity * exp (-dt / decayTime (getStrength ()))
         g.rest <- g.rest + g.velocity * dt
-        let delta = int g.rest
-        g.rest <- g.rest - float delta
+        let whole = int g.rest
+        g.rest <- g.rest - float whole
+        // No more than the 16 bits of a wheel message: a larger one could turn the other way
+        let delta = max -32767 (min 32767 whole)
         if delta <> 0 then send g.axis delta
     // The moves since it started are kept, those of the next flick: the timer stops at a later
     // tick if there is none (startGlide)
