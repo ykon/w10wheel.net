@@ -309,3 +309,19 @@ let ``a ball moved back right after a flick again stops it, before a tick too`` 
         advanceTime TICK_MS
         glideTicks ()
     Assert.Empty(takeAll ())
+
+// A diagonal flick: the ball about as fast both ways, the horizontal moves too small to scroll
+// (threshold 75) but one
+
+[<Fact>]
+let ``a diagonal flick goes on the way that was scrolled`` () =
+    start ()
+    roll 14 70 55
+    roll 1 78 55
+    takeAll () |> ignore
+    for _ in 1 .. 6 do
+        advanceTime TICK_MS
+        glideTicks ()
+    let sent = takeAll ()
+    Assert.NotEmpty(deltasOf WinAPI.Event.MOUSEEVENTF_WHEEL sent)
+    Assert.Empty(deltasOf WinAPI.Event.MOUSEEVENTF_HWHEEL sent)
