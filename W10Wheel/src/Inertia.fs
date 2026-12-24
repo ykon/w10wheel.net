@@ -305,7 +305,7 @@ let private moveOf (at: float) (axis: Axis) (count: int) =
 // before it scrolls
 let moved (time: uint32) (x: int) (y: int) =
     // Not one made before the button that stopped it, handled after it (the hook comes first)
-    if active && stoppedAt |> Option.forall (fun stopped -> int (time - stopped) > 0) then
+    if active && stoppedAt |> Option.forall (fun button -> int (time - button) > 0) then
         if since time >= GAP_MS then stopped ()
         movedTime <- time
         moveOf (float time) Vertical y
