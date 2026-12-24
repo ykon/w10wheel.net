@@ -380,3 +380,18 @@ let ``the settings are loaded, an invalid one is its default, and Reset sets the
 
     Ctx.ForTests.resetToDefaults ()
     Assert.Equal((false, Inertia.Medium), settings ())
+
+[<Fact>]
+let ``the moves of the next flick are kept when the one going on ends`` () =
+    // Around the tick that ends it (the shortest strength, so that there are few)
+    for ticks in 15 .. 35 do
+        start ()
+        Inertia.setStrength Inertia.Weak
+        flick ()
+        coast ticks |> ignore
+        // The next flick: two moves, a tick, the third move
+        roll 2 0 30
+        advanceTime TICK_MS
+        glideTicks ()
+        roll 1 0 30
+        Assert.True(not (List.isEmpty (coast 6)), sprintf "after %d ticks" ticks)

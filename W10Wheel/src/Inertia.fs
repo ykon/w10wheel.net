@@ -215,7 +215,9 @@ let private tickGlide (g: Glide) (now: float) =
     let delta = int g.rest
     g.rest <- g.rest - float delta
     if delta <> 0 then send g.axis delta
-    if abs g.velocity < MIN_SPEED then clear ()
+    // The moves since it started are kept, those of the next flick: the timer stops at a later
+    // tick if there is none (startGlide)
+    if abs g.velocity < MIN_SPEED then glide <- None
 
 let private tick () =
     try
