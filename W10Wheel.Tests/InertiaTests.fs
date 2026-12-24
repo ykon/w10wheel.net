@@ -514,3 +514,18 @@ let ``a timer long late to see the stop does not start it`` () =
     advanceTime 2000.0
     Assert.Empty(coast 100)
     Assert.False(glideTimerRunning ())
+
+[<Fact>]
+let ``the time of the messages wrapping around changes nothing`` () =
+    let glided (startAt: float) =
+        reset DataID.Middle DataID.None
+        Ctx.ForTests.setBoolean DataID.inertialScroll true
+        advanceTime (startAt - 100.0)
+        down Middle 100 100 (clockTime ()) |> ignore
+        flick ()
+        coast 1000
+    let usual = glided 100.0
+    Assert.NotEmpty(usual)
+    // Back to 0 in the middle of the flick
+    let wrapped = glided (4294967296.0 - 60.0)
+    Assert.Equal<int list>(usual, wrapped)

@@ -207,7 +207,7 @@ let mutable private glideTimer: (unit -> unit) option = None
 
 let private installHost () =
     Host.milliseconds <- (fun () -> now)
-    Host.tickCount <- (fun () -> uint32 now)
+    Host.tickCount <- (fun () -> uint32 (int64 now))
     Host.startGlideTimer <- (fun tick -> glideTimer <- Some tick)
     Host.stopGlideTimer <- (fun () -> glideTimer <- None)
     Host.startWaitTimer <- (fun _ tick -> waitTimer <- Some tick)
@@ -386,8 +386,8 @@ let waitTimesOut (): bool =
 let isScrolling () = Ctx.isScrollMode ()
 
 let advanceTime (ms: float) = now <- now + ms
-// The time of the messages now
-let clockTime () = int now
+// The time of the messages now (wrapping around, as theirs)
+let clockTime () = int (int64 now)
 let glideTimerRunning () = glideTimer.IsSome
 // A tick of the timer of the inertial scroll, if it is running
 let glideTicks () = glideTimer |> Option.iter (fun tick -> tick ())

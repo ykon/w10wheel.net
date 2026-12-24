@@ -170,8 +170,10 @@ type private Glide =
 let mutable private active = false
 let private vertical = Track()
 let private horizontal = Track()
-// The time the move at last was made
+// The time the move at last was made: of its message, which wraps around (every 49.7 days), and
+// counted on from it without wrapping, for the moves kept (Track)
 let mutable private movedTime = 0u
+let mutable private movedAt = 0.0
 let mutable private glide: Glide option = None
 let mutable private ticking = false
 // The time of the button that stopped it in this scroll mode
@@ -198,9 +200,7 @@ let private clear () =
 // The axes flicked, but those nothing was sent of
 let private flickedAxes () =
     [ Vertical; Horizontal ]
-    |> List.filter (fun a ->
-        let last = float movedTime
-        (trackOf a).Flicked last && (trackOf a).Peak(last, last) <> 0.0)
+    |> List.filter (fun a -> (trackOf a).Flicked movedAt && (trackOf a).Peak(movedAt, movedAt) <> 0.0)
 
 // The time since the move at last was made, at time (of the messages, which may wrap around)
 let private since (time: uint32) = float (int (time - movedTime))
@@ -215,8 +215,7 @@ let private startGlide (now: float) =
     match (if late then [] else flickedAxes ()) with
     | [] -> clear ()
     | flicked ->
-        let last = float movedTime
-        let speedOf a = (trackOf a).Peak(last, last + GAP_MS)
+        let speedOf a = (trackOf a).Peak(movedAt, movedAt + GAP_MS)
         let axis = flicked |> List.maxBy (speedOf >> abs)
         let v = speedOf axis
         let direction = (trackOf axis).Direction
@@ -307,14 +306,15 @@ let moved (time: uint32) (x: int) (y: int) =
     // Not one made before the button that stopped it, handled after it (the hook comes first)
     if active && stoppedAt |> Option.forall (fun button -> int (time - button) > 0) then
         if since time >= GAP_MS then stopped ()
+        movedAt <- movedAt + since time
         movedTime <- time
-        moveOf (float time) Vertical y
-        moveOf (float time) Horizontal x
+        moveOf movedAt Vertical y
+        moveOf movedAt Horizontal x
 
 // The wheel delta (not 0) of an axis sent for the move
 let record (axis: Axis) (delta: int) =
     if active then
-        (trackOf axis).Sent(float movedTime, delta)
+        (trackOf axis).Sent(movedAt, delta)
 
 // The move has scrolled, or not. Flicked again while it goes on (the moves were cleared as it
 // started): again from the new moves. A slower move leaves it going on (e.g. the ball coming to
