@@ -204,13 +204,10 @@ let mutable private waitTimer: (unit -> unit) option = None
 // The clock of the inertial scroll (advanceTime), and its timer running (glideTicks)
 let mutable private now = 0.0
 let mutable private glideTimer: (unit -> unit) option = None
-// The time of the messages now (setTickCount): none set, the moves are handled as made
-let mutable private tickCount: int option = None
 
 let private installHost () =
     Host.milliseconds <- (fun () -> now)
-    Host.tickCount <- (fun () ->
-        match tickCount with Some t -> uint32 t | None -> Ctx.getScrollStartTime())
+    Host.tickCount <- (fun () -> uint32 now)
     Host.startGlideTimer <- (fun tick -> glideTimer <- Some tick)
     Host.stopGlideTimer <- (fun () -> glideTimer <- None)
     Host.startWaitTimer <- (fun _ tick -> waitTimer <- Some tick)
@@ -389,7 +386,8 @@ let waitTimesOut (): bool =
 let isScrolling () = Ctx.isScrollMode ()
 
 let advanceTime (ms: float) = now <- now + ms
-let setTickCount (t: int) = tickCount <- Some t
+// The time of the messages now
+let clockTime () = int now
 let glideTimerRunning () = glideTimer.IsSome
 // A tick of the timer of the inertial scroll, if it is running
 let glideTicks () = glideTimer |> Option.iter (fun tick -> tick ())
@@ -443,7 +441,7 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setNumber DataID.hWheelMove 60
     Ctx.ForTests.setBoolean DataID.notchSound false
     NotchSound.setKind NotchSound.Ratchet
-    tickCount <- None
+    now <- 100.0
     Ctx.ForTests.setBoolean DataID.inertialScroll false
     Inertia.setStrength Inertia.Medium
     Ctx.ForTests.setNumber DataID.notchSoundVolume 50

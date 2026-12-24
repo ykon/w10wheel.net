@@ -14,6 +14,9 @@
 // decide what they scroll: a move too small to scroll is the ball moving too. The speed it goes on
 // at is that of what was sent (record).
 //
+// The speeds and the stops of the ball are told by the times the moves were made (their messages'),
+// not when they are handled, which may be later and together. The timer of the glide has its own.
+//
 // All on the input thread (InputThread): the moves (record), the timer (Host.startGlideTimer) and
 // the stops, but the settings, written by it too (Ctx).
 
@@ -167,7 +170,8 @@ type private Glide =
 let mutable private active = false
 let private vertical = Track()
 let private horizontal = Track()
-let mutable private movedAt = 0.0
+// The time the move at last was made
+let mutable private movedTime = 0u
 let mutable private glide: Glide option = None
 let mutable private ticking = false
 // The time of the button that stopped it in this scroll mode
@@ -194,7 +198,12 @@ let private clear () =
 // The axes flicked, but those nothing was sent of
 let private flickedAxes () =
     [ Vertical; Horizontal ]
-    |> List.filter (fun a -> (trackOf a).Flicked movedAt && (trackOf a).Peak(movedAt, movedAt) <> 0.0)
+    |> List.filter (fun a ->
+        let last = float movedTime
+        (trackOf a).Flicked last && (trackOf a).Peak(last, last) <> 0.0)
+
+// The time since the move at last was made, at time (of the messages, which may wrap around)
+let private since (time: uint32) = float (int (time - movedTime))
 
 // The ball has stopped after a flick: the scroll goes on, at the speed it had then (less what it
 // would have lost until it is taken for stopped, GAP_MS after the last move, whenever the timer
@@ -204,7 +213,8 @@ let private startGlide (now: float) =
     match flickedAxes () with
     | [] -> clear ()
     | flicked ->
-        let speedOf a = (trackOf a).Peak(movedAt, movedAt + GAP_MS)
+        let last = float movedTime
+        let speedOf a = (trackOf a).Peak(last, last + GAP_MS)
         let axis = flicked |> List.maxBy (speedOf >> abs)
         let v = speedOf axis
         let direction = (trackOf axis).Direction
@@ -236,7 +246,7 @@ let private tick () =
         let now = Host.milliseconds ()
         match glide with
         | Some g -> tickGlide g now
-        | None -> if now - movedAt >= GAP_MS then startGlide now
+        | None -> if since (Host.tickCount ()) >= GAP_MS then startGlide now
     with e ->
         Debug.WriteLine("inertia: " + e.ToString())
         clear ()
@@ -271,7 +281,7 @@ let switchTo (axis: Axis) =
     | Vertical -> horizontal.Clear()
     | Horizontal -> vertical.Clear()
 
-let private moveOf (now: float) (axis: Axis) (count: int) =
+let private moveOf (at: float) (axis: Axis) (count: int) =
     if count <> 0 then
         match glide with
         | Some g when g.axis = axis && sign count <> g.direction ->
@@ -280,7 +290,7 @@ let private moveOf (now: float) (axis: Axis) (count: int) =
         | _ -> ()
 
         let track = trackOf axis
-        track.Move(now, count)
+        track.Move(at, count)
         // Also if this move scrolls nothing (the timer: whether anything was sent, startGlide)
         if track.Fast then startTimer ()
 
@@ -289,21 +299,16 @@ let private moveOf (now: float) (axis: Axis) (count: int) =
 let moved (time: uint32) (x: int) (y: int) =
     // Not one made before the button that stopped it, handled after it (the hook comes first)
     if active && stoppedAt |> Option.forall (fun stopped -> int (time - stopped) > 0) then
-        let now = Host.milliseconds ()
         // Those long before are not of the same flick (the timer may not have seen the stop)
-        if now - movedAt >= GAP_MS then clearMoves ()
-        moveOf now Vertical y
-        moveOf now Horizontal x
-        movedAt <- now
-        // Handled late, maybe together with others, which would look faster than they were: none
-        // of them counts for a flick
-        if int (Host.tickCount () - time) > int WINDOW_MS then clearMoves ()
+        if since time >= GAP_MS then clearMoves ()
+        movedTime <- time
+        moveOf (float time) Vertical y
+        moveOf (float time) Horizontal x
 
 // The wheel delta (not 0) of an axis sent for the move
 let record (axis: Axis) (delta: int) =
     if active then
-        // The time of the move (moved), not read again
-        (trackOf axis).Sent(movedAt, delta)
+        (trackOf axis).Sent(float movedTime, delta)
 
 // The move has scrolled, or not. Flicked again while it goes on (the moves were cleared as it
 // started): again from the new moves. A slower move leaves it going on (e.g. the ball coming to

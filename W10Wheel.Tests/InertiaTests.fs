@@ -6,7 +6,7 @@
  *)
 
 // The inertial scroll (Inertia): the harness has its clock and its timer (Host.milliseconds,
-// startGlideTimer), so a flick is moves a given time apart
+// tickCount, startGlideTimer), so a flick is moves made a given time apart
 
 open System
 open Xunit
@@ -22,11 +22,14 @@ let private start () =
     down Middle 100 100 100 |> ignore
     Assert.True(isScrolling ())
 
+// A move made at time (of its message), handled now
+let private moveAt (time: int) (dx: int) (dy: int) = Windows.ForTests.sendWheelRawAt time dx dy
+
 // Moves a report apart, as RawInput gives them
 let private roll (count: int) (dx: int) (dy: int) =
     for _ in 1 .. count do
         advanceTime REPORT_MS
-        Windows.ForTests.sendWheelRaw dx dy
+        moveAt (clockTime ()) dx dy
 
 let private flick () = roll 15 0 30
 
@@ -83,10 +86,9 @@ let ``a ball slowed down before it stops does not go on`` () =
 
 [<Fact>]
 let ``off, nothing goes on`` () =
-    start ()
-    up Middle 100 100 1000 |> ignore
+    reset DataID.Middle DataID.None
     Ctx.ForTests.setBoolean DataID.inertialScroll false
-    down Middle 100 100 2000 |> ignore
+    down Middle 100 100 100 |> ignore
     flick ()
     Assert.False(glideTimerRunning ())
 
@@ -103,9 +105,7 @@ let ``not in Real Wheel Mode`` () =
 let ``a stronger setting goes on longer`` () =
     let total strength =
         start ()
-        up Middle 100 100 1000 |> ignore
         Inertia.setStrength strength
-        down Middle 100 100 2000 |> ignore
         flick ()
         coast 1000 |> List.sumBy abs
     let weak = total Inertia.Weak
@@ -416,26 +416,25 @@ let ``moves long apart are not one flick`` () =
 let ``moves handled late together are not a flick`` () =
     start ()
     // A slow roll (5 counts each 8 ms), all of it handled at 300 ms
-    setTickCount 300
+    advanceTime 200.0
     for i in 1 .. 25 do
-        advanceTime 0.1
-        Windows.ForTests.sendWheelRawAt (100 + 8 * i) 0 5
+        moveAt (100 + 8 * i) 0 5
     Assert.Empty(coast 100)
 
 [<Fact>]
 let ``moves made before the click that stops it do not go on`` () =
     start ()
+    advanceTime 400.0
     down Left 100 100 500 |> ignore
     up Left 100 100 550 |> ignore
-    // Handled after the click, made before it (at the start of the scroll)
-    flick ()
+    // Handled after the click, made before it
+    for i in 1 .. 15 do
+        moveAt (100 + 8 * i) 0 30
     Assert.Empty(coast 100)
 
     // Those made after it do
-    setTickCount 600
-    for _ in 1 .. 15 do
-        advanceTime REPORT_MS
-        Windows.ForTests.sendWheelRawAt 600 0 30
+    advanceTime 100.0
+    flick ()
     Assert.NotEmpty(coast 6)
 
 [<Fact>]
@@ -475,3 +474,25 @@ let ``it goes as far whenever the timer ticks`` () =
     let later = total 55.0 16.0
     let oftener = total 40.0 10.0
     Assert.True(abs (usual - later) <= 3 && abs (usual - oftener) <= 3, sprintf "%d, later %d, oftener %d" usual later oftener)
+
+// How the moves were made tells their speed and what is one flick, not when they are handled
+
+[<Fact>]
+let ``moves handled a little late together are not a flick`` () =
+    start ()
+    // 5 counts each 8 ms (625 a second), the first five handled together as the fifth is made
+    advanceTime 40.0
+    for i in 1 .. 5 do
+        moveAt (100 + 8 * i) 0 5
+    for i in 6 .. 12 do
+        advanceTime REPORT_MS
+        moveAt (100 + 8 * i) 0 5
+    Assert.Empty(coast 100)
+
+    // The last 48 ms after the others, handled with them
+    start ()
+    advanceTime 64.0
+    moveAt 108 0 30
+    moveAt 116 0 30
+    moveAt 164 0 1
+    Assert.Empty(coast 100)
