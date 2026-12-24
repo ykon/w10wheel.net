@@ -20,6 +20,7 @@
 open System
 open System.Collections.Generic
 open System.Diagnostics
+open System.Threading
 
 type Strength =
     | Weak
@@ -68,13 +69,14 @@ let private MIN_SPEED = 60.0
 // A tick longer after the last one (e.g. the thread was busy) counts as this (ms): no jump
 let private MAX_TICK_MS = 100.0
 
-let mutable private enabled = false
-let mutable private strength = Medium
+// Written by the input thread, read by the UI thread too (InputThread)
+let private enabled = ref false
+let private strength = ref Medium
 
-let isEnabled () = enabled
-let setEnabled (b: bool) = enabled <- b
-let getStrength () = strength
-let setStrength (s: Strength) = strength <- s
+let isEnabled () = Volatile.Read(&enabled.contents)
+let setEnabled (b: bool) = Volatile.Write(&enabled.contents, b)
+let getStrength () = Volatile.Read(&strength.contents)
+let setStrength (s: Strength) = Volatile.Write(&strength.contents, s)
 
 // Sends a wheel delta (as the wheel events of scroll mode): set by Windows
 let mutable private send: Axis -> int -> unit = (fun _ _ -> ())
@@ -147,7 +149,7 @@ type private Track() =
         let mutable best = 0.0
         for struct (t, v) in speeds do
             if last - t <= PEAK_MS then
-                let left = v * exp (-(now - t) / 1000.0 / decayTime strength)
+                let left = v * exp (-(now - t) / 1000.0 / decayTime (getStrength ()))
                 if abs left > abs best then best <- left
         best
 
@@ -208,7 +210,7 @@ let private startGlide (now: float) =
 let private tickGlide (g: Glide) (now: float) =
     let dt = min MAX_TICK_MS (now - g.tickAt) / 1000.0
     g.tickAt <- now
-    g.velocity <- g.velocity * exp (-dt / decayTime strength)
+    g.velocity <- g.velocity * exp (-dt / decayTime (getStrength ()))
     g.rest <- g.rest + g.velocity * dt
     let delta = int g.rest
     g.rest <- g.rest - float delta
@@ -233,7 +235,7 @@ let private startTimer () =
 // Scroll mode starts (Windows.initScroll): with inertia if available (not in Real Wheel Mode)
 let begin' (available: bool) =
     clear ()
-    active <- available && enabled
+    active <- available && isEnabled ()
 
 // Scroll mode has ended (Ctx.Scroll)
 let reset () =
