@@ -280,7 +280,8 @@ let moved (x: int) (y: int) =
 // The wheel delta (not 0) of an axis sent for the move
 let record (axis: Axis) (delta: int) =
     if active then
-        (trackOf axis).Sent(Host.milliseconds (), delta)
+        // The time of the move (moved), not read again
+        (trackOf axis).Sent(movedAt, delta)
 
 // The move has scrolled, or not. Flicked again while it goes on (the moves were cleared as it
 // started): again from the new moves. A slower move leaves it going on (e.g. the ball coming to
