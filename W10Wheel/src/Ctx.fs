@@ -2652,7 +2652,9 @@ let private createSettingsDialog () =
                             enabled = inertiaUsed,
                             tip = "Keeps scrolling after a flick of the ball",
                             key = "inertialScroll, inertialScrollStrength")
-    scroll.AddNote "Inertial Scroll is not used while Real Wheel Mode is enabled"
+    // Of the setting above it: the search shows it with it only
+    scroll.AddStatus(fun () ->
+        Some(DialogParts.NoteKind.Info, convLang "Inertial Scroll is not used while Real Wheel Mode is enabled"))
     scroll.AddGap()
     // The thresholds of the standard scroll: not with VH Adjuster (Windows.initStdMode)
     addNumberIf scroll DataID.verticalThreshold 0 500 always (fun () -> not (isVhAdjusterMode()))
