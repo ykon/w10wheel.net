@@ -271,8 +271,9 @@ let private moveOf (now: float) (axis: Axis) (count: int) =
         // Also if this move scrolls nothing (the timer: whether anything was sent, startGlide)
         if track.Fast then startTimer ()
 
-// A move of the ball (counts of RawInput by the axis they scroll), before it scrolls
-let moved (x: int) (y: int) =
+// A move of the ball (counts of RawInput by the axis they scroll) made at time (of its message),
+// before it scrolls
+let moved (time: uint32) (x: int) (y: int) =
     if active then
         let now = Host.milliseconds ()
         // Those long before are not of the same flick (the timer may not have seen the stop)
@@ -280,6 +281,9 @@ let moved (x: int) (y: int) =
         moveOf now Vertical y
         moveOf now Horizontal x
         movedAt <- now
+        // Handled late, maybe together with others, which would look faster than they were: none
+        // of them counts for a flick
+        if int (Host.tickCount () - time) > int WINDOW_MS then clearMoves ()
 
 // The wheel delta (not 0) of an axis sent for the move
 let record (axis: Axis) (delta: int) =

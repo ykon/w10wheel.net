@@ -249,6 +249,10 @@ let mutable startWaitTimer: int -> (unit -> unit) -> unit =
 let mutable stopWaitTimer: unit -> unit =
     fun () -> if waitTimer.IsValueCreated then waitTimer.Value.Stop()
 
+// The time now of the messages (GetMessageTime, the time of a move), in ms
+let mutable tickCount: unit -> uint32 =
+    fun () -> uint32 Environment.TickCount
+
 // The clock of the inertial scroll (Inertia), in ms from any point
 let mutable milliseconds: unit -> float =
     fun () -> float (Diagnostics.Stopwatch.GetTimestamp()) * 1000.0 / float Diagnostics.Stopwatch.Frequency

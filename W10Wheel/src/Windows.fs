@@ -1177,7 +1177,7 @@ let private sendWheelRaw (time: uint32) (x: int) (y: int): unit =
         let cut (d: int) = max -MOVE_MAX (min MOVE_MAX d)
         let dx, dy = swapIf (cut x) (cut y)
         let wspt = WinAPI.POINT(sx, sy)
-        Inertia.moved dx dy
+        Inertia.moved time dx dy
         sendWheelIf wspt dx dy
         Inertia.afterMove ()
 

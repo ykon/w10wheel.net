@@ -411,3 +411,13 @@ let ``moves long apart are not one flick`` () =
     advanceTime 40.0
     roll 1 0 1
     Assert.Empty(coast 100)
+
+[<Fact>]
+let ``moves handled late together are not a flick`` () =
+    start ()
+    // A slow roll (5 counts each 8 ms), all of it handled at 300 ms
+    setTickCount 300
+    for i in 1 .. 25 do
+        advanceTime 0.1
+        Windows.ForTests.sendWheelRawAt (100 + 8 * i) 0 5
+    Assert.Empty(coast 100)
