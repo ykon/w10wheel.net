@@ -31,12 +31,18 @@ let private TBS_DOWNISLEFT = 0x0400
 // The middle of the thumb at both ends, in from the edges
 let private inset (c: Control) = c.LogicalToDeviceUnits(THUMB_RADIUS) + 1
 
-// From low to up, by 1. Its size is that at 96 DPI, scaled with the dialog. Without "as this": its
+// From low to up, by step (1 if none): the keys and the wheel move it by a step, the mouse to the
+// steps from low. A value between them (e.g. set in the file) is shown as it is. Its size is that
+// at 96 DPI, scaled with the dialog. Without "as this": its
 // CreateParams is asked for by the constructor of its base.
-type SliderBox(low: int, up: int) =
+type SliderBox(low: int, up: int, ?step: int) =
     inherit TrackBar(AutoSize = false, TickStyle = TickStyle.None, Minimum = low, Maximum = up,
-                     // Page Up and Page Down: a tenth of the way, not less than 2
-                     SmallChange = 1, LargeChange = max 2 ((up - low + 1) / 10), Size = Size(200, 24))
+                     // Page Up and Page Down: a tenth of the steps, not less than 2
+                     SmallChange = defaultArg step 1,
+                     LargeChange = defaultArg step 1 * max 2 (((up - low) / defaultArg step 1 + 1) / 10),
+                     Size = Size(200, 24))
+
+    let step = defaultArg step 1
 
     // The value drawn. Not Value, which must not be read while painting: a key moves the control,
     // which paints before it tells its new value, and once read it is not told (no ValueChanged).
@@ -46,6 +52,8 @@ type SliderBox(low: int, up: int) =
     let mutable dragging = false
     // Where on the thumb it is held: from its middle
     let mutable held = 0
+    // Pressed on the thumb at this place, the mouse not moved from there yet
+    let mutable still: int option = None
     let dragEnded = Event<unit>()
     // The wheel turned since the last step (less than a notch)
     let mutable turned = 0
@@ -55,10 +63,11 @@ type SliderBox(low: int, up: int) =
         let range = max 1 (up - low)
         inset c + (2 * (c.ClientSize.Width - 2 * inset c) * (value - low) + range) / (2 * range)
 
-    // The nearest value to the place of the mouse
+    // The nearest step to the place of the mouse
     let valueAt (c: Control) (x: int) =
         let way = max 1 (c.ClientSize.Width - 2 * inset c)
-        low + Math.Clamp((2 * (x - inset c) * (up - low) + way) / (2 * way), 0, up - low)
+        let steps = (up - low) / step
+        low + step * Math.Clamp((2 * (x - inset c) * steps + way) / (2 * way), 0, steps)
 
     // Pressed by the mouse, until DragEnded: released (also where it was pressed), or the mouse taken
     // by another window
@@ -113,7 +122,8 @@ type SliderBox(low: int, up: int) =
         if not this.Visible then hovered <- false
 
     // The thumb goes to the mouse at once, as in Windows 11 (the control's own goes a page toward it);
-    // pressed on it, it is held there: a click on it does not change the value.
+    // pressed on it, it is held there: a click on it does not change the value, nor does a move at the
+    // same place (e.g. up or down), or a value between the steps would go to one.
     // The wheel only with the focus, a step a notch (the control's own: the lines of a notch): without
     // it, the page is scrolled as anywhere else on it, and the setting is not changed in passing.
     override this.WndProc(m: Message byref) =
@@ -123,11 +133,18 @@ type SliderBox(low: int, up: int) =
             dragging <- true
             this.Capture <- true
             let from = x - xOf this shown
-            held <- if abs from <= this.LogicalToDeviceUnits(THUMB_RADIUS) then from else 0
-            this.Value <- valueAt this (x - held)
+            if abs from <= this.LogicalToDeviceUnits(THUMB_RADIUS) then
+                held <- from
+                still <- Some x
+            else
+                held <- 0
+                still <- None
+                this.Value <- valueAt this x
             this.Invalidate()
         elif m.Msg = WM_MOUSEMOVE && dragging then
-            this.Value <- valueAt this (x - held)
+            if still <> Some x then
+                still <- None
+                this.Value <- valueAt this (x - held)
         elif m.Msg = WM_LBUTTONUP && dragging then
             // WM_CAPTURECHANGED ends the drag
             this.Capture <- false
@@ -142,7 +159,7 @@ type SliderBox(low: int, up: int) =
                 turned <- turned + int (int16 ((m.WParam.ToInt64() >>> 16) &&& 0xFFFFL))
                 let steps = turned / WinAPI.WHEEL_DELTA
                 turned <- turned - steps * WinAPI.WHEEL_DELTA
-                this.Value <- Math.Clamp(this.Value + steps, low, up)
+                this.Value <- Math.Clamp(this.Value + steps * step, low, up)
             elif not (isNull this.Parent) then
                 m.Result <- WinAPI.SendMessage(this.Parent.Handle, uint32 m.Msg, m.WParam, m.LParam)
         else

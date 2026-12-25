@@ -2549,6 +2549,8 @@ let private createSettingsDialog () =
         | DataID.scrollLocktime -> "Scroll mode lock time"
         | DataID.verticalThreshold -> "Vertical scroll threshold"
         | DataID.horizontalThreshold -> "Horizontal scroll threshold"
+        | DataID.verticalScrollSpeed -> "Vertical scroll speed"
+        | DataID.horizontalScrollSpeed -> "Horizontal scroll speed"
         | DataID.wheelDelta -> "Wheel delta"
         | DataID.vWheelMove -> "Vertical move per notch"
         | DataID.hWheelMove -> "Horizontal move per notch"
@@ -2677,20 +2679,30 @@ let private createSettingsDialog () =
     let scroll = dialog.AddPage "Scroll"
     addBool scroll "Cursor Change" DataID.cursorChange "Changes the cursor in scroll mode"
     addBool scroll "Horizontal Scroll" DataID.horizontalScroll "Scrolls horizontally too\nDisable it if you do not use it"
-    addBool scroll "Reverse Scroll (Flip)" DataID.reverseScroll "Reverses the direction of the scroll"
+    addBool scroll "Reverse Vertical Scroll" DataID.reverseScroll "Reverses the direction of the vertical scroll"
+    addBoolIf scroll "Reverse Horizontal Scroll" DataID.reverseHorizontalScroll isHorizontalScroll
+        "Reverses the direction of the horizontal scroll"
     addBool scroll "Swap Scroll (V.H)" DataID.swapScroll "Swaps the vertical and the horizontal scroll"
+    scroll.AddGap()
     // Not with Real Wheel Mode (Windows.initScroll): a setting of another page, told by the note
-    let inertiaUsed () = not (isRealWheelMode())
+    let directUsed () = not (isRealWheelMode())
+    let addSpeed id shownIf tip =
+        scroll.AddSlider(numberLabel id, 10, 300, (fun () -> getNumberOfName id), setNumberOfName id,
+                         step = 10, unit = "%", enabled = directUsed, shownIf = shownIf, tip = tip, key = id)
+    addSpeed DataID.verticalScrollSpeed always "Changes the speed of the vertical scroll"
+    addSpeed DataID.horizontalScrollSpeed isHorizontalScroll "Changes the speed of the horizontal scroll"
     scroll.AddCheckSlider("Inertial Scroll", (fun () -> getBooleanOfName DataID.inertialScroll),
                           setBooleanOfName DataID.inertialScroll,
                           "Strength", 1, 10, (fun () -> getNumberOfName DataID.inertialScrollStrength),
                           setNumberOfName DataID.inertialScrollStrength,
-                          enabled = inertiaUsed,
+                          enabled = directUsed,
                           tip = "Keeps scrolling after a flick of the ball",
                           key = "inertialScroll, inertialScrollStrength")
-    // Of the setting above it: the search shows it with it only
-    scroll.AddStatus(fun () ->
-        Some(DialogParts.NoteKind.Info, convLang "Inertial Scroll is not used while Real Wheel Mode is enabled"))
+    // Of the speeds and the inertial scroll: the search shows it with them only
+    scroll.AddStatus((fun () ->
+        Some(DialogParts.NoteKind.Info,
+             convLang "The scroll speed and Inertial Scroll are not used while Real Wheel Mode is enabled")),
+        settings = 3)
     scroll.AddGap()
     // The thresholds of the standard scroll: not with VH Adjuster (Windows.initStdMode)
     addNumberIf scroll DataID.verticalThreshold 0 500 always (fun () -> not (isVhAdjusterMode()))
@@ -2747,7 +2759,7 @@ let private createSettingsDialog () =
 
     let realWheel = dialog.AddPage "Real Wheel Mode"
     addBool realWheel "Enabled" DataID.realWheelMode
-        "Scrolls as a real wheel does, a notch at a time\nThe accel table is not used"
+        "Scrolls as a real wheel does, a notch at a time\nThe accel table, the scroll speed and Inertial Scroll are not used"
     realWheel.AddGap()
     addNumberIf realWheel DataID.wheelDelta 10 500 isRealWheelMode always
         "The wheel value of a notch (a usual mouse sends 120)"
@@ -3091,6 +3103,8 @@ module internal ForTests =
     let reloadProperties () = (tryReloadProperties ()).IsNone
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()
+    // A settings dialog of its own (not that of the menu, kept once made)
+    let newSettingsDialog () = createSettingsDialog ()
     // The remap dialog of the menu (made on first use, as when it is opened)
     let remapDialog () = remapDialog.Value
     let storeStatus () = storeStatus ()

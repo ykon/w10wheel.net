@@ -1203,3 +1203,172 @@ let ``the number of a slider does not move what is beside it`` () =
             Assert.Equal(SystemColors.GrayText, (number ()).ForeColor)
         finally
             form.Dispose())
+
+// The slider of a speed: from 10 to 300 by 10, in percent. A speed between the steps (set in the
+// file) is kept until it is moved.
+let private withSpeedSlider (first: int) (test: Form -> SliderBox.SliderBox -> ResizeArray<int> -> int ref -> unit) =
+    let numbers = ResizeArray<int>()
+    let number = ref first
+    let chosen = ref 0
+    withDialog (fun d ->
+        (d.AddPage "Page").AddSlider("Speed", 10, 300, (fun () -> number.Value), (fun n -> number.Value <- n; numbers.Add n),
+                                     step = 10, unit = "%", chosen = (fun () -> chosen.Value <- chosen.Value + 1), tip = LONG))
+        (fun form -> test form (sliderOf form) numbers chosen)
+
+[<Fact>]
+let ``the keys and the wheel move a slider by its step, also from between two`` () =
+    for key, expected in [ Keys.Right, 85; Keys.Up, 85; Keys.Left, 65; Keys.Down, 65; Keys.PageUp, 105; Keys.PageDown, 45
+                           Keys.Home, 10; Keys.End, 300 ] do
+        withSpeedSlider 75 (fun form slider numbers _ ->
+            form.ActiveControl <- slider
+            press slider key
+            Assert.Equal<int list>([ expected ], List.ofSeq numbers))
+    withSpeedSlider 75 (fun form slider numbers _ ->
+        slider.Focus() |> ignore
+        for delta in [ 120; -240; 3000; -6000 ] do sendWheel slider delta
+        Assert.Equal<int list>([ 85; 65; 300; 10 ], List.ofSeq numbers))
+
+[<Fact>]
+let ``the mouse sets a slider to its steps, a click on the thumb leaves a number between two`` () =
+    withSpeedSlider 75 (fun form slider numbers chosen ->
+        let last = slider.ClientSize.Width - 1
+        // The places of the ends: found by going out of it, then the thumb at 75
+        let inset = slider.LogicalToDeviceUnits 11
+        let at (n: int) = inset + (slider.ClientSize.Width - 2 * inset) * (n - 10) / 290
+        // Pressed on the thumb and released, the mouse moved up or down only: nothing set
+        for x in [ at 75; at 75 + 2; at 75 - 2 ] do
+            sendMouse slider WM_LBUTTONDOWN x
+            sendMouse slider WM_MOUSEMOVE x
+            sendMouse slider WM_MOUSEMOVE x
+            sendMouse slider WM_LBUTTONUP x
+        Assert.Empty(numbers)
+        Assert.Equal(75, slider.Value)
+        Assert.Equal(3, chosen.Value)
+        // Pressed beside the thumb: to the nearest step
+        sendMouse slider WM_LBUTTONDOWN (at 203)
+        Assert.Equal(200, slider.Value)
+        sendMouse slider WM_MOUSEMOVE last
+        sendMouse slider WM_MOUSEMOVE (last + 500)
+        sendMouse slider WM_MOUSEMOVE -500
+        sendMouse slider WM_LBUTTONUP -500
+        Assert.Equal(10, slider.Value)
+        Assert.Contains(300, numbers)
+        Assert.All(numbers, fun n -> Assert.Equal(0, n % 10)))
+    // Dragged by the thumb: to the steps, back at the place of the press too
+    withSpeedSlider 75 (fun form slider numbers _ ->
+        let inset = slider.LogicalToDeviceUnits 11
+        let x = inset + (slider.ClientSize.Width - 2 * inset) * 65 / 290
+        sendMouse slider WM_LBUTTONDOWN x
+        sendMouse slider WM_MOUSEMOVE (x + 40)
+        Assert.True(slider.Value > 100 && slider.Value % 10 = 0, string slider.Value)
+        sendMouse slider WM_MOUSEMOVE x
+        Assert.True(List.contains slider.Value [ 70; 80 ], string slider.Value)
+        sendMouse slider WM_LBUTTONUP x)
+
+[<Fact>]
+let ``the number of a slider is shown with its unit, as wide with any number`` () =
+    withSpeedSlider 10 (fun form slider _ _ ->
+        let label () = all form |> Seq.pick (function :? Label as l when l.Text = sprintf "%d%%" slider.Value -> Some l | _ -> None)
+        let widths = [ for key in [ Keys.Right; Keys.End; Keys.Home ] ->
+                         press slider key
+                         pump ()
+                         let l = label ()
+                         Assert.True(l.Width >= l.PreferredWidth)
+                         l.Width ]
+        Assert.Single(List.distinct widths) |> ignore)
+
+// The note under several settings (AddStatus): shown with any of them
+[<Fact>]
+let ``the note of several settings is shown with any of them`` () =
+    let mutable used = true
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddCheck("Before", (fun () -> true), ignore)
+        page.AddCheck("One", (fun () -> true), ignore)
+        page.AddCheck("Two", (fun () -> true), ignore, shownIf = (fun () -> used))
+        page.AddCheck("Three", (fun () -> true), ignore)
+        page.AddStatus((fun () -> Some(DialogParts.NoteKind.Plain, "The note")), settings = 3)
+        page.AddCheck("After", (fun () -> true), ignore)) (fun form ->
+        let texts = [ "Before"; "One"; "Two"; "Three"; "The note"; "After" ]
+        let shown () = List.filter (isShown form) texts
+        Assert.Equal<string list>(texts, shown ())
+        for search, expected in [ "one", [ "One"; "The note" ]; "two", [ "Two"; "The note" ]; "three", [ "Three"; "The note" ]
+                                  "before", [ "Before" ]; "after", [ "After" ]; "", texts ] do
+            (searchBoxOf form).Text <- search
+            pump ()
+            Assert.Equal<string list>(expected, shown ()))
+
+// The settings dialog of W10Wheel itself: its Scroll page
+[<Fact>]
+let ``the speeds and the reverse scrolls in the Scroll page`` () =
+    // First: it sets the folder of the tests, or the file written would be the user's
+    Harness.reset DataID.Middle DataID.None
+    // In English
+    IO.File.WriteAllText(Properties.getPath Properties.DEFAULT_DEF, "uiLanguage=" + DataID.English)
+    Ctx.setSelectedProperties Properties.DEFAULT_DEF
+    Ctx.loadProperties ()
+    Harness.reset DataID.Middle DataID.None
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = Ctx.ForTests.newSettingsDialog ()
+        d.SelectPage "Scroll"
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let note = "The scroll speed and Inertial Scroll are not used while Real Wheel Mode is enabled"
+            let texts = [ "Horizontal Scroll"; "Reverse Vertical Scroll"; "Reverse Horizontal Scroll"; "Swap Scroll (V.H)"
+                          "Vertical scroll speed"; "Horizontal scroll speed"; "Inertial Scroll"; note ]
+            let shown () = List.filter (isShown form) texts
+            let refresh () =
+                d.RefreshValues()
+                pump ()
+            let sliderNamed name =
+                all form |> Seq.pick (function :? SliderBox.SliderBox as s when s.AccessibleName = name -> Some s | _ -> None)
+            let speeds = [ "Vertical scroll speed"; "Horizontal scroll speed" ] |> List.map sliderNamed
+            // In this order
+            let top text = all form |> Seq.pick (function :? Label as l when l.Visible && textOf l = text -> Some(l.PointToScreen(Point.Empty).Y) | _ -> None)
+            Assert.Equal<string list>(texts, shown ())
+            Assert.Equal<string list>(texts, List.sortBy top texts)
+
+            // Each its own
+            for slider, id in List.zip speeds [ DataID.verticalScrollSpeed; DataID.horizontalScrollSpeed ] do
+                Assert.True(slider.Enabled)
+                Assert.Equal(100, slider.Value)
+                press slider Keys.PageUp
+                Assert.Equal(130, slider.Value)
+                Assert.Contains((id, 130), [ DataID.verticalScrollSpeed, Ctx.getVerticalScrollSpeed ()
+                                             DataID.horizontalScrollSpeed, Ctx.getHorizontalScrollSpeed () ])
+                press slider Keys.PageDown
+            Assert.Equal((100, 100), (Ctx.getVerticalScrollSpeed (), Ctx.getHorizontalScrollSpeed ()))
+
+            // Without the horizontal scroll: not its settings, but found by the search, disabled
+            Ctx.ForTests.setBoolean DataID.horizontalScroll false
+            refresh ()
+            let without = [ "Reverse Horizontal Scroll"; "Horizontal scroll speed" ]
+            Assert.Equal<string list>(texts |> List.filter (fun t -> not (List.contains t without)), shown ())
+            for search, expected in [ "horizontalScrollSpeed", [ "Horizontal scroll speed"; note ]
+                                      "reverseHorizontalScroll", [ "Reverse Horizontal Scroll" ]
+                                      "verticalScrollSpeed", [ "Vertical scroll speed"; note ]
+                                      "inertialScroll", [ "Inertial Scroll"; note ] ] do
+                (searchBoxOf form).Text <- search
+                pump ()
+                Assert.Equal<string list>(expected, shown ())
+            (searchBoxOf form).Text <- "horizontalScrollSpeed"
+            pump ()
+            Assert.False(speeds.[1].Enabled)
+            (searchBoxOf form).Text <- ""
+            pump ()
+            Ctx.ForTests.setBoolean DataID.horizontalScroll true
+
+            // In Real Wheel Mode: shown, the speeds disabled
+            Ctx.ForTests.setBoolean DataID.realWheelMode true
+            refresh ()
+            Assert.Equal<string list>(texts, shown ())
+            for slider in speeds do Assert.False(slider.Enabled)
+            Ctx.ForTests.setBoolean DataID.realWheelMode false
+            refresh ()
+            for slider in speeds do Assert.True(slider.Enabled)
+        finally
+            form.Dispose()
+            Harness.reset DataID.Middle DataID.None)

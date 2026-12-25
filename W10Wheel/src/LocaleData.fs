@@ -162,10 +162,14 @@ let private JapaneseMessage =
             "Drag のトリガーでこの値以下の移動ではスクロールせず、ボタンを離すとクリックを送ります";
         "Changes the cursor in scroll mode", "スクロールモードのカーソルを変更します";
         "Scrolls horizontally too\nDisable it if you do not use it", "横にもスクロールします\n使わない場合は無効にしてください";
-        "Reverses the direction of the scroll", "スクロールの方向を逆にします";
+        "Reverses the direction of the vertical scroll", "縦スクロールの方向を逆にします";
+        "Reverses the direction of the horizontal scroll", "横スクロールの方向を逆にします";
         "Swaps the vertical and the horizontal scroll", "縦スクロールと横スクロールを入れ替えます";
+        "Changes the speed of the vertical scroll", "縦スクロールの速さを変えます";
+        "Changes the speed of the horizontal scroll", "横スクロールの速さを変えます";
         "Keeps scrolling after a flick of the ball", "ボールをはじくとスクロールが続きます";
-        "Inertial Scroll is not used while Real Wheel Mode is enabled", "リアルホイールモードが有効な場合は慣性スクロールは使われません";
+        "The scroll speed and Inertial Scroll are not used while Real Wheel Mode is enabled",
+            "リアルホイールモードが有効な場合はスクロール速度と慣性スクロールは使われません";
         "A vertical move up to this does not scroll", "この値以下の縦の移動ではスクロールしません";
         "A horizontal move up to this does not scroll\nToo small, the vertical scroll becomes hard to use",
             "この値以下の横の移動ではスクロールしません\n小さすぎると縦スクロールが使いづらくなります";
@@ -175,8 +179,8 @@ let private JapaneseMessage =
         "The table made with Edit... (only when it is valid)", "「編集...」で作成したテーブルです (正しい値の場合だけ選択可能)";
         "Makes the custom table: the multiplier of each threshold of the move",
             "カスタムテーブルを作成します (移動量の閾値ごとの倍率)";
-        "Scrolls as a real wheel does, a notch at a time\nThe accel table is not used",
-            "実際のホイールのように一回分ずつスクロールします\nアクセルテーブルは使われません";
+        "Scrolls as a real wheel does, a notch at a time\nThe accel table, the scroll speed and Inertial Scroll are not used",
+            "実際のホイールのように一回分ずつスクロールします\nアクセルテーブル、スクロール速度、慣性スクロールは使われません";
         "The wheel value of a notch (a usual mouse sends 120)", "一回分のホイール値です (通常のマウスは 120)";
         "The vertical move made into a notch", "一回分の縦スクロールに変換する移動量です";
         "The horizontal move made into a notch\nUsed when Horizontal Scroll is enabled", "一回分の横スクロールに変換する移動量です\n横スクロールが有効な場合に使われます";
@@ -251,6 +255,8 @@ let private JapaneseMessage =
         "Drag threshold", "ドラッグ閾値";
         "Vertical scroll threshold", "縦スクロール閾値";
         "Horizontal scroll threshold", "横スクロール閾値";
+        "Vertical scroll speed", "縦スクロール速度";
+        "Horizontal scroll speed", "横スクロール速度";
 
         "Real Wheel Mode", "リアルホイールモード";
         "Wheel delta", "ホイール回転値";
@@ -317,7 +323,8 @@ let private JapaneseMessage =
         
         "Cursor Change", "カーソル変更";
         "Horizontal Scroll", "横スクロール";
-        "Reverse Scroll (Flip)", "スクロール反転";
+        "Reverse Vertical Scroll", "縦スクロール反転";
+        "Reverse Horizontal Scroll", "横スクロール反転";
         "Swap Scroll (V.H)", "縦/横スクロール入れ替え";
         "Pause", "一時停止";
         
