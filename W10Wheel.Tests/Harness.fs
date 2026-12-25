@@ -440,12 +440,22 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setBoolean DataID.reinstallHooks true
     Ctx.ForTests.setNumber DataID.scrollLocktime 200
     Ctx.ForTests.setNumber DataID.pollTimeout 200
+    Ctx.ForTests.setNumber DataID.verticalThreshold 0
     Ctx.ForTests.setNumber DataID.horizontalThreshold 75
+    Ctx.ForTests.setNumber DataID.verticalScrollSpeed 100
+    Ctx.ForTests.setNumber DataID.horizontalScrollSpeed 100
+    Ctx.ForTests.setBoolean DataID.horizontalScroll true
+    Ctx.ForTests.setBoolean DataID.reverseScroll false
+    Ctx.ForTests.setBoolean DataID.swapScroll false
+    Ctx.ForTests.setBoolean DataID.accelTable true
+    Ctx.ForTests.setBoolean DataID.customAccelTable false
     Ctx.ForTests.setBoolean DataID.vhAdjusterMode false
     Ctx.ForTests.setBoolean DataID.realWheelMode false
     Ctx.ForTests.setNumber DataID.wheelDelta 120
     Ctx.ForTests.setNumber DataID.vWheelMove 60
     Ctx.ForTests.setNumber DataID.hWheelMove 60
+    Ctx.ForTests.setBoolean DataID.quickFirst false
+    Ctx.ForTests.setBoolean DataID.quickTurn false
     Ctx.ForTests.setBoolean DataID.notchSound false
     NotchSound.setKind NotchSound.Ratchet
     now <- 100.0

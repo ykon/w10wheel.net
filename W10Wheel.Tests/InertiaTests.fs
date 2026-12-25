@@ -118,6 +118,30 @@ let ``a stronger setting goes on longer`` () =
         Assert.True(float longer > float shorter * 1.1, sprintf "%A" totals)
 
 [<Fact>]
+let ``it goes on at the speed of its direction, not taken twice`` () =
+    let total coastOf dx dy strength speeds =
+        reset DataID.Middle DataID.None
+        // Read when scroll mode starts
+        Ctx.ForTests.setNumber DataID.horizontalThreshold 0
+        Ctx.ForTests.setNumber DataID.verticalScrollSpeed (fst speeds)
+        Ctx.ForTests.setNumber DataID.horizontalScrollSpeed (snd speeds)
+        Ctx.ForTests.setBoolean DataID.accelTable false
+        Ctx.ForTests.setBoolean DataID.inertialScroll true
+        Inertia.setStrength strength
+        down Middle 100 100 (clockTime ()) |> ignore
+        roll 3 dx dy
+        coastOf 1000 |> List.sumBy abs
+    let vertical = total coast 0 20
+    let horizontal = total coastH 20 0
+    // A little less than the proportion at a low speed: it ends at the same speed. None at all if it
+    // starts below that.
+    for strength, ways in [ 1, [ 0; 11; 27; 88 ]; 5, [ 2; 48; 106; 335 ] ] do
+        for speed, way in List.zip [ 10; 50; 100; 300 ] ways do
+            Assert.InRange(vertical strength (speed, 100), way - 1, way + 1)
+            Assert.InRange(horizontal strength (100, speed), way - 1, way + 1)
+            Assert.False(glideTimerRunning ())
+
+[<Fact>]
 let ``the release of the trigger ends it`` () =
     start ()
     flick ()

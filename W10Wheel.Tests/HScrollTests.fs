@@ -58,6 +58,20 @@ let ``the horizontal scroll in a program of the list is posted to the ScrollBar 
     Assert.Equal<(nativeint * nativeint * nativeint) list>(expected, takePosted ())
 
 [<Fact>]
+let ``the lines are of the delta at the horizontal scroll speed`` () =
+    let linesAt speed =
+        reset DataID.Middle DataID.None
+        addHScrollPoint 100 100 LIST_VIEW
+        Ctx.ForTests.setBoolean DataID.accelTable false
+        Ctx.ForTests.setNumber DataID.verticalScrollSpeed 10
+        Ctx.ForTests.setNumber DataID.horizontalScrollSpeed speed
+        Ctx.setHScrollPrograms [| HSCROLL_PROGRAM |]
+        // A notch: 3 characters
+        scroll 100 100 [ 120; 120 ]
+        requests WinAPI.SB_LINERIGHT (takePosted ())
+    Assert.Equal<int list>([ 3; 6; 18 ], [ for speed in [ 50; 100; 300 ] -> linesAt speed ])
+
+[<Fact>]
 let ``the keyboard trigger takes the window under the cursor, none if its position cannot be read`` () =
     for fails in [ false; true ] do
         reset DataID.None DataID.VK_LMENU

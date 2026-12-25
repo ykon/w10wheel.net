@@ -398,6 +398,21 @@ type private Threshold() =
 let getVerticalThreshold () = Threshold.Vertical
 let getHorizontalThreshold () = Threshold.Horizontal
 
+// The speed of the scroll in percent (not in Real Wheel Mode, see Windows.bySpeed)
+type private Speed() =
+    [<VolatileField>] static let mutable vertical = 100
+    [<VolatileField>] static let mutable horizontal = 100
+
+    static member Vertical
+        with get() = vertical
+        and set n = vertical <- n
+    static member Horizontal
+        with get() = horizontal
+        and set n = horizontal <- n
+
+let getVerticalScrollSpeed () = Speed.Vertical
+let getHorizontalScrollSpeed () = Speed.Horizontal
+
 type private RealWheel() =
     [<VolatileField>] static let mutable mode = false
     [<VolatileField>] static let mutable wheelDelta = 120
@@ -1042,6 +1057,8 @@ let private getNumberOfName (name: string): int =
     | DataID.scrollLocktime -> Scroll.LockTime
     | DataID.verticalThreshold -> Threshold.Vertical
     | DataID.horizontalThreshold -> Threshold.Horizontal
+    | DataID.verticalScrollSpeed -> Speed.Vertical
+    | DataID.horizontalScrollSpeed -> Speed.Horizontal
     | DataID.wheelDelta -> RealWheel.WheelDelta
     | DataID.vWheelMove -> RealWheel.VWheelMove
     | DataID.hWheelMove -> RealWheel.HWheelMove
@@ -1061,6 +1078,8 @@ let private setNumberOfName (name: string) (n: int): unit =
         | DataID.scrollLocktime -> Scroll.LockTime <- n
         | DataID.verticalThreshold -> Threshold.Vertical <- n
         | DataID.horizontalThreshold -> Threshold.Horizontal <- n
+        | DataID.verticalScrollSpeed -> Speed.Vertical <- n
+        | DataID.horizontalScrollSpeed -> Speed.Horizontal <- n
         | DataID.wheelDelta -> RealWheel.WheelDelta <- n
         | DataID.vWheelMove -> RealWheel.VWheelMove <- n
         | DataID.hWheelMove -> RealWheel.HWheelMove <- n
@@ -1243,6 +1262,7 @@ let private createExitMenuItem (): ToolStripMenuItem =
 let private NumberNames: string[] =
     [|DataID.pollTimeout; DataID.scrollLocktime;
       DataID.verticalThreshold; DataID.horizontalThreshold;
+      DataID.verticalScrollSpeed; DataID.horizontalScrollSpeed;
       DataID.wheelDelta; DataID.vWheelMove; DataID.hWheelMove;
       DataID.firstMinThreshold; DataID.switchingThreshold;
       DataID.notchSoundVolume; DataID.inertialScrollStrength; DataID.dragThreshold|]
@@ -1612,6 +1632,8 @@ let private applyProperties () =
     setNum DataID.scrollLocktime 150 500
     setNum DataID.verticalThreshold 0 500
     setNum DataID.horizontalThreshold 0 500
+    setNum DataID.verticalScrollSpeed 10 300
+    setNum DataID.horizontalScrollSpeed 10 300
 
     setNum DataID.wheelDelta 10 500
     setNum DataID.vWheelMove 10 500

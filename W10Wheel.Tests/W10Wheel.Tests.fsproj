@@ -13,6 +13,7 @@
     <Compile Include="TriggerTests.fs" />
     <Compile Include="XPairTriggerTests.fs" />
     <Compile Include="ExclusionTests.fs" />
+    <Compile Include="ScrollTests.fs" />
     <Compile Include="HScrollTests.fs" />
     <Compile Include="NotchSoundTests.fs" />
     <Compile Include="InertiaTests.fs" />
