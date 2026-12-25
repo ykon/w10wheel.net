@@ -421,6 +421,8 @@ The values of `targetVKCode`: `VK_TAB`, `VK_PAUSE`, `VK_CAPITAL` (Caps Lock), `V
 | Vertical scroll threshold | `verticalThreshold` | 0-500 | `0` | A vertical move up to this does not scroll |
 | Horizontal scroll threshold | `horizontalThreshold` | 0-500 | `75` | A horizontal move up to this does not scroll. If it is too small, the vertical scroll becomes hard to use |
 
+If `reverseHorizontalScroll` is not in the file, or its value is not valid, it is the same as `reverseScroll`.
+
 The thresholds are compared with each move that the mouse reports, not with the total. A slow move is reported in small steps, so it is less likely to exceed them. These two thresholds are not used while VH Adjuster is on.
 
 ### Accel Table
