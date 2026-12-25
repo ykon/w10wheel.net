@@ -142,6 +142,22 @@ let ``it goes on at the speed of its direction, not taken twice`` () =
             Assert.False(glideTimerRunning ())
 
 [<Fact>]
+let ``it goes on the way of the moves reversed, and a move back stops it still`` () =
+    for reversedId, coastOf, dx, dy, way in
+        [ DataID.reverseScroll, coast, 0, 30, 1; DataID.reverseHorizontalScroll, coastH, 30, 0, -1 ] do
+        reset DataID.Middle DataID.None
+        Ctx.ForTests.setNumber DataID.horizontalThreshold 0
+        Ctx.ForTests.setBoolean reversedId true
+        Ctx.ForTests.setBoolean DataID.inertialScroll true
+        down Middle 100 100 (clockTime ()) |> ignore
+        roll 15 dx dy
+        let glided = coastOf 6
+        Assert.NotEmpty(glided)
+        Assert.All(glided, fun d -> Assert.Equal(way, sign d))
+        roll 1 (-dx / 10) (-dy / 10)
+        Assert.Empty(coastOf 100)
+
+[<Fact>]
 let ``the release of the trigger ends it`` () =
     start ()
     flick ()

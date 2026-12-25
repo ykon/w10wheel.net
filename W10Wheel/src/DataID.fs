@@ -39,6 +39,8 @@
     [<Literal>]
     let reverseScroll = "reverseScroll"
     [<Literal>]
+    let reverseHorizontalScroll = "reverseHorizontalScroll"
+    [<Literal>]
     let quickFirst = "quickFirst"
     [<Literal>]
     let quickTurn = "quickTurn"

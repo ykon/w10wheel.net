@@ -471,7 +471,8 @@ type private Scroll() =
     [<VolatileField>] static let mutable sy = 0
     [<VolatileField>] static let mutable locktime = 200
     [<VolatileField>] static let mutable cursorChange = true
-    [<VolatileField>] static let mutable reverse = false
+    [<VolatileField>] static let mutable reverse = false // of the vertical scroll
+    [<VolatileField>] static let mutable reverseHorizontal = false
     [<VolatileField>] static let mutable horizontal = true
     [<VolatileField>] static let mutable draggedLock = false
     [<VolatileField>] static let mutable swap = false
@@ -587,6 +588,9 @@ type private Scroll() =
     static member Reverse
         with get() = reverse
         and set b = reverse <- b
+    static member ReverseHorizontal
+        with get() = reverseHorizontal
+        and set b = reverseHorizontal <- b
     static member Horizontal
         with get() = horizontal
         and set b = horizontal <- b
@@ -631,7 +635,8 @@ let getScrollStartTime () = Scroll.StartTime
 let isBeforeScrollStart (time: uint32) = int (time - Scroll.StartTime) < 0
 let getScrollLockTime () = Scroll.LockTime
 let isCursorChange () = Scroll.CursorChange
-let isReverseScroll () = Scroll.Reverse
+let isReverseVerticalScroll () = Scroll.Reverse
+let isReverseHorizontalScroll () = Scroll.ReverseHorizontal
 let isHorizontalScroll () = Scroll.Horizontal
 let isDraggedLock () = Scroll.DraggedLock
 let isSwapScroll () = Scroll.Swap
@@ -925,6 +930,7 @@ let private getBooleanOfName (name: string): bool =
     | DataID.cursorChange -> Scroll.CursorChange
     | DataID.horizontalScroll -> Scroll.Horizontal
     | DataID.reverseScroll -> Scroll.Reverse
+    | DataID.reverseHorizontalScroll -> Scroll.ReverseHorizontal
     | DataID.quickFirst -> RealWheel.QuickFirst
     | DataID.quickTurn -> RealWheel.QuickTurn
     | DataID.accelTable -> Accel.Table
@@ -960,6 +966,7 @@ let private setBooleanOfName (name:string) (b:bool) =
             | DataID.cursorChange -> Scroll.CursorChange <- b
             | DataID.horizontalScroll -> Scroll.Horizontal <- b
             | DataID.reverseScroll -> Scroll.Reverse <- b
+            | DataID.reverseHorizontalScroll -> Scroll.ReverseHorizontal <- b
             | DataID.quickFirst -> RealWheel.QuickFirst <- b
             | DataID.quickTurn -> RealWheel.QuickTurn <- b
             | DataID.accelTable -> Accel.Table <- b
@@ -1269,7 +1276,7 @@ let private NumberNames: string[] =
 
 let private BooleanNames: string[] =
     [|DataID.realWheelMode; DataID.cursorChange;
-     DataID.horizontalScroll; DataID.reverseScroll;
+     DataID.horizontalScroll; DataID.reverseScroll; DataID.reverseHorizontalScroll;
      DataID.quickFirst; DataID.quickTurn;
      DataID.accelTable; DataID.customAccelTable;
      DataID.draggedLock; DataID.swapScroll;
@@ -1312,6 +1319,9 @@ let mutable private customTableState = CustomNotWritten
 
 // The keys of the custom table in the properties
 let private CustomTableKeys = [DataID.customAccelThreshold; DataID.customAccelMultiplier]
+// reverseScroll was of both directions before reverseHorizontalScroll: a file without the horizontal
+// one has it as the vertical one (setReverseHorizontalOfProperty)
+let private ReverseKeys = [DataID.reverseScroll; DataID.reverseHorizontalScroll]
 
 // Why a custom table cannot be used, as its lines are checked: the thresholds are looked up in
 // ascending order (Windows.getNearestIndex), and a multiplier that is not a number (NaN, Infinity:
@@ -1460,6 +1470,14 @@ let private setUILanguageOfProperty (): unit =
 
 let private setBooleanOfProperty (name: string): unit =
     setOrDefault name (fun p -> setBooleanOfName name (p.GetBool name))
+
+// Missing or invalid: as reverseScroll, set before (ReverseKeys)
+let private setReverseHorizontalOfProperty (): unit =
+    let name = DataID.reverseHorizontalScroll
+    let b =
+        try prop.GetBool name
+        with e when isInvalidValue e -> isReverseVerticalScroll ()
+    setBooleanOfName name b
 
 let private setNumberOfProperty (name:string) (low:int) (up:int) =
     setOrDefault name (fun p ->
@@ -1623,7 +1641,8 @@ let private applyProperties () =
     setUILanguageOfProperty()
     setNotchSoundTypeOfProperty()
 
-    BooleanNames |> Array.iter (fun n -> setBooleanOfProperty n)
+    BooleanNames |> Array.filter (fun n -> n <> DataID.reverseHorizontalScroll) |> Array.iter setBooleanOfProperty
+    setReverseHorizontalOfProperty()
     setKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
 
     Debug.WriteLine("setNumberOfProperties")
@@ -1864,16 +1883,19 @@ let private tryLoadProperties (name: string): exn option =
     | Ok p -> loadRead name p; None
     | Error e -> Some e
 
-// The settings changed since they were loaded or stored (current: as running). The thresholds and
-// the multipliers of the custom table together: one written alone could be of another length than
-// the other in the file (e.g. a row added there, and the multipliers changed in W10Wheel).
+// The settings changed since they were loaded or stored (current: as running). Some together, also
+// if only one has changed: the thresholds and the multipliers of the custom table, one written alone
+// could be of another length than the other in the file (e.g. a row added there, and the multipliers
+// changed in W10Wheel); the two reverse scrolls, the vertical one written alone would change the
+// horizontal one too in a file without it.
 let private changedSettings (current: Properties.Properties) =
     let changed = current.Keys |> List.filter (fun k -> current.GetPropertyOption k <> storedSettings.GetPropertyOption k)
-    if CustomTableKeys |> List.exists (fun k -> List.contains k changed) then
-        let others = CustomTableKeys |> List.filter (fun k -> not (List.contains k changed) && (current.GetPropertyOption k).IsSome)
-        changed @ others
-    else
-        changed
+    let others =
+        [ CustomTableKeys; ReverseKeys ]
+        |> List.filter (List.exists (fun k -> List.contains k changed))
+        |> List.concat
+        |> List.filter (fun k -> not (List.contains k changed) && (current.GetPropertyOption k).IsSome)
+    changed @ others
 
 // Only the settings changed since they were loaded (or stored) are written, in the file as it is
 // now: what was edited in it meanwhile (other settings too), its other keys (e.g.

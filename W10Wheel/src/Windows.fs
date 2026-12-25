@@ -924,7 +924,6 @@ let mutable private addAccelIf = passInt
 let private reverseIfFlip (d: int) = -d
 let mutable private reverseIfV = passInt
 let mutable private reverseIfH = reverseIfFlip
-let mutable private reverseIfDelta = reverseIfFlip
 
 let private swapIfOn (x: int) (y: int) = (y, x)
 let private swapIfOff (x: int) (y: int) = (x, y)
@@ -977,14 +976,11 @@ let startWheelCount () =
 
 let mutable private wheelDelta = 0
 
-let private getVWheelDelta input =
-    let delta = wheelDelta
-    let res = if input > 0 then -delta else delta
+// The delta of a notch, in the direction of the move
+let private notchOf input = if input > 0 then wheelDelta else -wheelDelta
 
-    reverseIfDelta res
-
-let private getHWheelDelta input =
-    -(getVWheelDelta input)
+let private getVWheelDelta input = reverseIfV (notchOf input)
+let private getHWheelDelta input = reverseIfH (notchOf input)
 
 let private isTurnMove last d =
     match last with
@@ -1314,8 +1310,8 @@ let private initFuncs () =
     addAccelIf <- if Ctx.isAccelTable() then addAccel else passInt
     swapIf <- if Ctx.isSwapScroll() then swapIfOn else swapIfOff
 
-    reverseIfV <- if Ctx.isReverseScroll() then passInt else reverseIfFlip
-    reverseIfH <- if Ctx.isReverseScroll() then reverseIfFlip else passInt
+    reverseIfV <- if Ctx.isReverseVerticalScroll() then passInt else reverseIfFlip
+    reverseIfH <- if Ctx.isReverseHorizontalScroll() then reverseIfFlip else passInt
 
     sendVWheel <- if Ctx.isRealWheelMode() then sendRealVWheel else sendDirectVWheel
     sendHWheel <- if Ctx.isRealWheelMode() then sendRealHWheel else sendDirectHWheel
@@ -1337,7 +1333,6 @@ let private initRealWheelMode () =
     hWheelMove <- Ctx.getHWheelMove()
     quickTurn <- Ctx.isQuickTurn()
     wheelDelta <- Ctx.getWheelDelta()
-    reverseIfDelta <- if Ctx.isReverseScroll() then reverseIfFlip else passInt
 
     startWheelCount()
 

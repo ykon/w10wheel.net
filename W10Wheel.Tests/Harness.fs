@@ -446,6 +446,7 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setNumber DataID.horizontalScrollSpeed 100
     Ctx.ForTests.setBoolean DataID.horizontalScroll true
     Ctx.ForTests.setBoolean DataID.reverseScroll false
+    Ctx.ForTests.setBoolean DataID.reverseHorizontalScroll false
     Ctx.ForTests.setBoolean DataID.swapScroll false
     Ctx.ForTests.setBoolean DataID.accelTable true
     Ctx.ForTests.setBoolean DataID.customAccelTable false

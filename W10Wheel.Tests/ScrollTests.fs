@@ -5,7 +5,8 @@
  * Licensed under the MIT License.
  *)
 
-// The deltas sent for the moves (Windows.sendDirectVWheel, sendDirectHWheel): the scroll speeds
+// The deltas sent for the moves (Windows.sendVWheel, sendHWheel): the scroll speeds, and the reverse
+// scrolls
 
 open System
 open Xunit
@@ -36,6 +37,10 @@ let private start () =
 let private setSpeeds (vertical: int) (horizontal: int) =
     Ctx.ForTests.setNumber DataID.verticalScrollSpeed vertical
     Ctx.ForTests.setNumber DataID.horizontalScrollSpeed horizontal
+
+let private setReverse (vertical: bool) (horizontal: bool) =
+    Ctx.ForTests.setBoolean DataID.reverseScroll vertical
+    Ctx.ForTests.setBoolean DataID.reverseHorizontalScroll horizontal
 
 let private setAccel (b: bool) = Ctx.ForTests.setBoolean DataID.accelTable b
 
@@ -135,7 +140,7 @@ let ``no delta more than a wheel message holds, and the rest of it is not sent l
     let largest = 32767
     for reversed in [ false; true ] do
         start ()
-        Ctx.ForTests.setBoolean DataID.reverseScroll reversed
+        setReverse reversed reversed
         let side = if reversed then -1 else 1
         for d in [ 1; -1 ] do
             // M5: 12000, 36000 at 300
@@ -158,6 +163,31 @@ let ``a custom table with large multipliers keeps the direction`` () =
     for d in [ 1; -1 ] do
         for sent in [ scrollDown [ d; d * 5 ]; scrollRight [ d; d * 5 ] ] do
             Assert.Equal<int list>([ d * 300; d * 32767 ], sent)
+
+// The settings of a scroll in each of its ways, with the moves to give to it
+let private ways: (string * (unit -> unit) * (int * int) list) list =
+    let on id = fun () -> Ctx.ForTests.setBoolean id true
+    [ "usual", ignore, [ 20, 0; 0, 20 ]
+      "Real Wheel Mode", on DataID.realWheelMode, [ 60, 0; 0, 60 ]
+      "VH Adjuster", on DataID.vhAdjusterMode, [ 60, 0; 0, 60 ]
+      "swapped", on DataID.swapScroll, [ 0, 20; 20, 0 ]
+      "swapped in Real Wheel Mode", (fun () -> on DataID.swapScroll (); on DataID.realWheelMode ()), [ 0, 60; 60, 0 ] ]
+
+[<Fact>]
+let ``each reverse scroll is of its own direction, that of the scroll when they are swapped`` () =
+    for name, set, moves in ways do
+        for vertical in [ false; true ] do
+            for horizontal in [ false; true ] do
+                for turned in [ 1; -1 ] do
+                    start ()
+                    setReverse vertical horizontal
+                    set ()
+                    // The first scrolls to the right (turned: left), the second down (turned: up)
+                    let v, h = scroll [ for x, y in moves -> turned * x, turned * y ]
+                    let signs = List.map sign >> List.distinct
+                    let case = sprintf "%s, reversed: %b %b, turned: %d, sent %A %A" name vertical horizontal turned v h
+                    Assert.True((signs v = [ if vertical then turned else -turned ]), case)
+                    Assert.True((signs h = [ if horizontal then -turned else turned ]), case)
 
 // The settings: the Default properties of the folder of the tests emptied (see StoreTests)
 
@@ -202,3 +232,53 @@ let ``the speeds are loaded, an invalid one is its default, and Reset sets them 
 
     Ctx.ForTests.resetToDefaults ()
     Assert.Equal((100, 100), speeds ())
+
+let private reverses () = Ctx.isReverseVerticalScroll (), Ctx.isReverseHorizontalScroll ()
+
+[<Fact>]
+let ``a file with reverseScroll only reverses both, as before there were two`` () =
+    loadEmpty ()
+    for id in [ DataID.reverseScroll; DataID.reverseHorizontalScroll ] do
+        Assert.Equal(Some "False", Ctx.ForTests.defaultSetting id)
+    Assert.Equal((false, false), reverses ())
+
+    reloadLines [ "reverseScroll=true" ]
+    Assert.Equal((true, true), reverses ())
+    // An invalid one too
+    reloadLines [ "reverseHorizontalScroll=yes"; "reverseScroll=true" ]
+    Assert.Equal((true, true), reverses ())
+    reloadLines [ "reverseHorizontalScroll=" ]
+    Assert.Equal((false, false), reverses ())
+    // Whatever their order
+    reloadLines [ "reverseHorizontalScroll=false"; "reverseScroll=true" ]
+    Assert.Equal((true, false), reverses ())
+    reloadLines [ "reverseHorizontalScroll=true" ]
+    Assert.Equal((false, true), reverses ())
+
+[<Fact>]
+let ``one of them changed in a file with reverseScroll only stays so when it is read again`` () =
+    for before in [ true; false ] do
+        for vertical, horizontal in [ not before, before; before, not before; not before, not before ] do
+            loadEmpty ()
+            reloadLines [ "# mine"; sprintf "reverseScroll=%b # both" before ]
+            // Nothing written for the one not in the file as long as they are not changed
+            Ctx.storeProperties ()
+            Assert.DoesNotContain("reverseHorizontalScroll", fileText ())
+
+            setReverse vertical horizontal
+            Ctx.storeProperties ()
+            Assert.Contains(sprintf "reverseScroll=%O # both" vertical, fileText ())
+            Assert.Contains(sprintf "reverseHorizontalScroll=%O" horizontal, fileText ())
+            // Set to others meanwhile: read from the file
+            setReverse (not vertical) (not horizontal)
+            Assert.True(Ctx.ForTests.reloadProperties ())
+            Assert.Equal((vertical, horizontal), reverses ())
+
+[<Fact>]
+let ``Reset sets back both reverse scrolls of a file with reverseScroll only`` () =
+    loadEmpty ()
+    reloadLines [ "reverseScroll=true" ]
+    Ctx.ForTests.resetToDefaults ()
+    Assert.Equal((false, false), reverses ())
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.Equal((false, false), reverses ())
