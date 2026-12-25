@@ -21,7 +21,7 @@ let private startInSteps (step: float) =
     reset DataID.Middle DataID.None
     Ctx.ForTests.setBoolean DataID.inertialScroll true
     setTickStep step
-    down Middle (clockTime ()) 100 100 |> ignore
+    down Middle 100 100 (clockTime ()) |> ignore
     Assert.True(isScrolling ())
 
 let private start () = startInSteps 1.0
