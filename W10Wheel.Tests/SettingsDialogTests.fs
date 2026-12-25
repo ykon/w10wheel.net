@@ -946,6 +946,43 @@ let ``the thumb of a slider goes to the mouse`` () =
         // Each number set once, at once
         Assert.Equal<int list>([ 9; 3; 10; 1 ], List.ofSeq numbers))
 
+// Pressed on its thumb, it is held where it was pressed: a click to hear the volume does not change it
+[<Fact>]
+let ``a click on the thumb of a slider keeps its number`` () =
+    let mutable volume = 50
+    let mutable played = 0
+    withDialog (fun d ->
+        d.AddPage("Page").AddSlider("Volume", 1, 100, (fun () -> volume), (fun n -> volume <- n),
+                                    chosen = (fun () -> played <- played + 1))) (fun form ->
+        let slider = sliderOf form
+        let last = slider.ClientSize.Width - 22
+        // The middle of the thumb (to the nearest pixel), and a place on it from there
+        let at (n: int) = 11 + int (Math.Round(float (last * (n - 1)) / 99.0))
+        for n in 1 .. 100 do
+            for on in [ -9; -5; 0; 5; 9 ] do
+                slider.Value <- n
+                played <- 0
+                sendMouse slider WM_LBUTTONDOWN (at n + on)
+                sendMouse slider WM_MOUSEMOVE (at n + on)
+                sendMouse slider WM_LBUTTONUP (at n + on)
+                Assert.True((volume = n), sprintf "%d clicked %d from its middle: %d" n on volume)
+                Assert.Equal(1, played)
+        // Dragged from there: as far as the mouse
+        for on in [ -9; 9 ] do
+            slider.Value <- 30
+            sendMouse slider WM_LBUTTONDOWN (at 30 + on)
+            for n in [ 31; 60; 30; 1; 100 ] do
+                sendMouse slider WM_MOUSEMOVE (at n + on)
+                Assert.Equal(n, volume)
+            sendMouse slider WM_LBUTTONUP (at 100 + on)
+        // Beside the thumb: to the mouse
+        slider.Value <- 50
+        sendMouse slider WM_LBUTTONDOWN (at 50 + 12)
+        Assert.InRange(volume, 56, 57)
+        sendMouse slider WM_MOUSEMOVE (at 80)
+        Assert.Equal(80, volume)
+        sendMouse slider WM_LBUTTONUP (at 80))
+
 // Each key tells its number (drawing the slider must not read its value: SliderBox.shown)
 [<Fact>]
 let ``the keys of a slider set its number`` () =
@@ -1044,7 +1081,7 @@ let ``a slider is drawn inside its size, its thumb at its value`` () =
             // The dot of the thumb is higher than the rail
             let high = [ for x in 0 .. s.Width - 1 do if not (white x (s.Height / 2 - 4)) && not (white x (s.Height / 2)) then x ]
             let middle = (List.min high + List.max high) / 2
-            let expected = 11 + (s.Width - 22) * (value - 1) / 9
+            let expected = 11 + int (Math.Round(float ((s.Width - 22) * (value - 1)) / 9.0))
             Assert.True(abs (middle - expected) <= 1, sprintf "%d: %d, expected %d" value middle expected)
 
 // A volume from 1 to 100 set with a slider, that plays a sound when it is chosen: not all along a drag

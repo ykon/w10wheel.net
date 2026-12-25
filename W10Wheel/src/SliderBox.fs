@@ -44,9 +44,16 @@ type SliderBox(low: int, up: int) =
     let mutable shown = Math.Clamp(0, low, up)
     let mutable hovered = false
     let mutable dragging = false
+    // Where on the thumb it is held: from its middle
+    let mutable held = 0
     let dragEnded = Event<unit>()
     // The wheel turned since the last step (less than a notch)
     let mutable turned = 0
+
+    // The middle of the thumb at a value, to the nearest pixel: valueAt gives the value back
+    let xOf (c: Control) (value: int) =
+        let range = max 1 (up - low)
+        inset c + (2 * (c.ClientSize.Width - 2 * inset c) * (value - low) + range) / (2 * range)
 
     // The nearest value to the place of the mouse
     let valueAt (c: Control) (x: int) =
@@ -105,7 +112,8 @@ type SliderBox(low: int, up: int) =
         // No MouseLeave comes to a control hidden under the mouse
         if not this.Visible then hovered <- false
 
-    // The thumb goes to the mouse at once, as in Windows 11 (the control's own goes a page toward it).
+    // The thumb goes to the mouse at once, as in Windows 11 (the control's own goes a page toward it);
+    // pressed on it, it is held there: a click on it does not change the value.
     // The wheel only with the focus, a step a notch (the control's own: the lines of a notch): without
     // it, the page is scrolled as anywhere else on it, and the setting is not changed in passing.
     override this.WndProc(m: Message byref) =
@@ -114,10 +122,12 @@ type SliderBox(low: int, up: int) =
             this.Focus() |> ignore
             dragging <- true
             this.Capture <- true
-            this.Value <- valueAt this x
+            let from = x - xOf this shown
+            held <- if abs from <= this.LogicalToDeviceUnits(THUMB_RADIUS) then from else 0
+            this.Value <- valueAt this (x - held)
             this.Invalidate()
         elif m.Msg = WM_MOUSEMOVE && dragging then
-            this.Value <- valueAt this x
+            this.Value <- valueAt this (x - held)
         elif m.Msg = WM_LBUTTONUP && dragging then
             // WM_CAPTURECHANGED ends the drag
             this.Capture <- false
@@ -158,8 +168,7 @@ type SliderBox(low: int, up: int) =
                     (if dark then Color.FromArgb(0x9E, 0x9E, 0x9E) else Color.FromArgb(0x89, 0x89, 0x89)), thumb, ring
                 else
                     SystemColors.GrayText, ring, thumb, ring
-        let way = this.ClientSize.Width - 2 * inset this
-        let cx = float32 (inset this + way * (shown - low) / max 1 (up - low))
+        let cx = float32 (xOf this shown)
         let cy = float32 this.ClientSize.Height / 2f
         let state = g.Save()
         g.SmoothingMode <- SmoothingMode.AntiAlias
