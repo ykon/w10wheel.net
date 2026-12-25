@@ -204,7 +204,7 @@ Stopping the ball with your fingers does not stop it. It is not used in Real Whe
 
 ### Real Wheel Mode
 
-Scrolls a notch at a time, as a real wheel does. Use it for programs that do not respond well to small wheel values, or if you prefer to scroll step by step. The acceleration and the scroll speed are not used in this mode.
+Scrolls a notch at a time, as a real wheel does. Use it for programs that do not respond well to small wheel values, or if you prefer to scroll step by step. The acceleration, the scroll speed and Inertial Scroll are not used in this mode.
 
 **Notch Sound** plays a click for each notch of the vertical scroll. Choose Ratchet, Click or Plastic, and the volume. Some of the clicks are skipped when you scroll fast.
 
