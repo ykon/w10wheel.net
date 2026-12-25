@@ -54,6 +54,8 @@ let private MIN_SPEED = 60.0
 let private TICK_STEP_MS = 16.0
 // How long the place of the steps is kept (ms): their clock and that of the speeds go slowly apart
 let private STEP_AGE_MS = 10000.0
+// Moves handled within this (ms) of each other came together: they had waited
+let private TOGETHER_MS = 2.0
 // A tick longer after the last one (ms, e.g. the thread was busy) ends it: no jump
 let private MAX_TICK_MS = 100.0
 
@@ -160,6 +162,8 @@ let mutable private movedAt = 0.0
 // The start of a step of the tick count: the time (Host.milliseconds), and the count. The nearest to
 // it of the times seen in this scroll mode (madeAt).
 let mutable private stepAt = struct (0.0, 0u)
+// The time the move at last was handled (Host.milliseconds)
+let mutable private handledAt = 0.0
 let mutable private glide: Glide option = None
 let mutable private ticking = false
 // The time of the button that stopped it in this scroll mode
@@ -251,6 +255,7 @@ let begin' (available: bool) =
     clear ()
     movedAt <- 0.0
     stepAt <- struct (Host.milliseconds (), Host.tickCount ())
+    handledAt <- 0.0
     stoppedAt <- None
     active <- available && isEnabled ()
 
@@ -288,16 +293,21 @@ let private moveOf (at: float) (axis: Axis) (count: int) =
 
 // The time a move handled now was made (Host.milliseconds), by the time of its message. That is the
 // tick count, which goes in steps of about 16 ms: a move of the step in progress is made now, so
-// that the speeds are those of the fine clock; one of a step before in the middle of it.
+// that the speeds are those of the fine clock; one of a step before in the middle of it. A step may
+// end between a move and its handling on time: not late by more than a step, it is so taken only if it
+// came together with the move before.
 let private madeAt (time: uint32) =
     let now = Host.milliseconds ()
     let count = Host.tickCount ()
     let since (struct (at, start)) (count: uint32) = now - at - float (int (count - start))
     let struct (at, _) = stepAt
     if now - at > STEP_AGE_MS || since stepAt count < 0.0 then stepAt <- struct (now, count)
+    let together = now - handledAt < TOGETHER_MS
+    handledAt <- now
     // From the start of the step of the message (1 ms more than a step on time: the counts are whole)
     let late = since stepAt time
-    if late <= TICK_STEP_MS + 1.0 then now else now - late + TICK_STEP_MS / 2.0
+    if int (count - time) <= 0 || (late <= TICK_STEP_MS + 1.0 && not together) then now
+    else min now (now - late + TICK_STEP_MS / 2.0)
 
 // A move of the ball (counts of RawInput by the axis they scroll) made at time (of its message),
 // before it scrolls

@@ -15,12 +15,16 @@ open Harness
 let private REPORT_MS = 8.0
 let private TICK_MS = 16.0
 
-// A scroll of the middle trigger with inertia, its button held
-let private start () =
+// A scroll of the middle trigger with inertia, its button held; the times of the messages in steps
+// (ms) from before it
+let private startInSteps (step: float) =
     reset DataID.Middle DataID.None
     Ctx.ForTests.setBoolean DataID.inertialScroll true
-    down Middle 100 100 100 |> ignore
+    setTickStep step
+    down Middle (clockTime ()) 100 100 |> ignore
     Assert.True(isScrolling ())
+
+let private start () = startInSteps 1.0
 
 // A move made at time (of its message), handled now
 let private moveAt (time: int) (dx: int) (dy: int) = Windows.ForTests.sendWheelRawAt time dx dy
@@ -568,6 +572,44 @@ let ``a flick handled late goes on as if on time`` () =
         let totals = handledLate count interval dy late
         Assert.True(totals |> List.forall (fun t -> abs (t - onTime) <= onTime / 5),
                     sprintf "%d moves %.0f ms apart, %d late: on time %d, late %A" count interval late onTime totals)
+
+// The scroll started in the steps too: its start is not that of a step
+[<Fact>]
+let ``a flick handled late after a start within a step goes on as if on time`` () =
+    let total (late: bool) (phase: int) =
+        startInSteps 15.625
+        advanceTime (float (16 + phase))
+        let times = ResizeArray<int>()
+        for _ in 1 .. 3 do
+            advanceTime 20.0
+            times.Add(clockTime ())
+            if not late then moveAt (clockTime ()) 0 40
+        if late then
+            for time in times do moveAt time 0 40
+        coast 1000 |> List.sumBy abs
+    let onTime = total false 0
+    Assert.NotEqual(0, onTime)
+    let totals = [ for phase in 0 .. 15 -> total true phase ]
+    Assert.True(totals |> List.forall (fun t -> abs (t - onTime) <= onTime / 5),
+                sprintf "on time %d, late %A" onTime totals)
+
+// Each move handled 1 ms after it was made, at times in the next step: not taken for late, as it did
+// not come together with the one before
+[<Fact>]
+let ``a step ending before a move is handled changes nothing`` () =
+    let total (step: float) (phase: int) =
+        startInSteps step
+        advanceTime (float (16 + phase))
+        for _ in 1 .. 15 do
+            advanceTime (REPORT_MS - 1.0)
+            let time = clockTime ()
+            advanceTime 1.0
+            moveAt time 0 20
+        coast 1000 |> List.sumBy abs
+    let exact = total 1.0 0
+    Assert.NotEqual(0, exact)
+    let stepped = [ for phase in 0 .. 15 -> total 15.625 phase ]
+    Assert.True(stepped |> List.forall ((=) exact), sprintf "exact %d, stepped %A" exact stepped)
 
 // A scroll mode a minute long, the time of the messages slower than the clock of the speeds: a move
 // on time is not taken for late
