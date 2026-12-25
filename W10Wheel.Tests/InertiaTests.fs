@@ -544,6 +544,49 @@ let ``the steps of the time of the messages do not change how far it goes`` () =
     let stepped = [ for phase in 0 .. 15 -> total 15.625 phase ]
     Assert.True(stepped |> List.forall ((=) exact), sprintf "exact %d, stepped %A" exact stepped)
 
+// The thread busy while the ball is flicked: its moves are handled together at the last of them, their
+// times in steps of about 16 ms. How far it goes, by the place of the flick in a step.
+let private PHASES = [ 0 .. 3 .. 15 ]
+let private handledLate (count: int) (interval: float) (dy: int) (late: int) =
+    [ for phase in PHASES ->
+        start ()
+        setTickStep 15.625
+        advanceTime (float (16 + phase))
+        let times = ResizeArray<int>()
+        for i in 1 .. count do
+            advanceTime interval
+            times.Add(clockTime ())
+            if i <= count - late then moveAt times.[i - 1] 0 dy
+        for i in count - late .. count - 1 do moveAt times.[i] 0 dy
+        coast 1000 |> List.sumBy abs ]
+
+[<Fact>]
+let ``a flick handled late goes on as if on time`` () =
+    for count, interval, dy, late in [ 3, 20.0, 40, 3; 15, 8.0, 20, 6; 12, 15.0, 40, 5 ] do
+        let onTime = (handledLate count interval dy 0).Head
+        Assert.NotEqual(0, onTime)
+        let totals = handledLate count interval dy late
+        Assert.True(totals |> List.forall (fun t -> abs (t - onTime) <= onTime / 5),
+                    sprintf "%d moves %.0f ms apart, %d late: on time %d, late %A" count interval late onTime totals)
+
+// A scroll mode a minute long, the time of the messages slower than the clock of the speeds: a move
+// on time is not taken for late
+[<Fact>]
+let ``the clocks going apart change nothing`` () =
+    let total (rate: float) (phase: int) =
+        start ()
+        setTickStep 15.625
+        setTickRate rate
+        roll 1 0 1
+        advanceTime (60000.0 + float phase)
+        roll 15 0 20
+        coast 1000 |> List.sumBy abs
+    let usual = total 1.0 0
+    Assert.NotEqual(0, usual)
+    for rate in [ 0.9997; 1.0003 ] do
+        let totals = PHASES |> List.map (total rate)
+        Assert.True(totals |> List.forall ((=) usual), sprintf "%f: usual %d, %A" rate usual totals)
+
 // It goes on from the tick that sees the stop, not from the one after
 
 [<Fact>]

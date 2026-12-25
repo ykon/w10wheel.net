@@ -206,7 +206,9 @@ let mutable private now = 0.0
 let mutable private glideTimer: (unit -> unit) option = None
 // The step of the time of the messages (setTickStep)
 let mutable private tickStep = 1.0
-let private tickTime () = int64 (floor (now / tickStep) * tickStep)
+// How fast it goes, to the clock of the inertial scroll (setTickRate)
+let mutable private tickRate = 1.0
+let private tickTime () = int64 (floor (now * tickRate / tickStep) * tickStep)
 
 let private installHost () =
     Host.milliseconds <- (fun () -> now)
@@ -392,6 +394,7 @@ let advanceTime (ms: float) = now <- now + ms
 // The time of the messages now (wrapping around, as theirs)
 let clockTime () = int (tickTime ())
 let setTickStep (ms: float) = tickStep <- ms
+let setTickRate (rate: float) = tickRate <- rate
 let glideTimerRunning () = glideTimer.IsSome
 // A tick of the timer of the inertial scroll, if it is running
 let glideTicks () = glideTimer |> Option.iter (fun tick -> tick ())
@@ -447,6 +450,7 @@ let reset (trigger: string) (targetVK: string) =
     NotchSound.setKind NotchSound.Ratchet
     now <- 100.0
     tickStep <- 1.0
+    tickRate <- 1.0
     Ctx.ForTests.setBoolean DataID.inertialScroll false
     Ctx.ForTests.setNumber DataID.inertialScrollStrength 5
     Ctx.ForTests.setNumber DataID.notchSoundVolume 50
