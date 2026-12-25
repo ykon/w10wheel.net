@@ -1046,3 +1046,99 @@ let ``a slider is drawn inside its size, its thumb at its value`` () =
             let middle = (List.min high + List.max high) / 2
             let expected = 11 + (s.Width - 22) * (value - 1) / 9
             Assert.True(abs (middle - expected) <= 1, sprintf "%d: %d, expected %d" value middle expected)
+
+// A volume from 1 to 100 set with a slider, that plays a sound when it is chosen: not all along a drag
+[<Fact>]
+let ``a slider tells the number chosen once at the end of a drag`` () =
+    let mutable volume = 50
+    let mutable played: int list = []
+    withDialog (fun d ->
+        d.AddPage("Page").AddSlider("Volume", 1, 100, (fun () -> volume), (fun n -> volume <- n),
+                                    chosen = (fun () -> played <- volume :: played), tip = LONG, key = "volume")) (fun form ->
+        let slider = sliderOf form
+        let sounds () =
+            let p = List.rev played
+            played <- []
+            p
+        let right = slider.ClientSize.Width - 11
+        // Shown and refreshed: nothing chosen
+        Assert.Equal<int list>([], sounds ())
+        sendMouse slider WM_LBUTTONDOWN (slider.Width / 4)
+        let first = volume
+        Assert.InRange(first, 15, 35)
+        for x in slider.Width / 4 .. right do sendMouse slider WM_MOUSEMOVE x
+        // Set at once, not played yet
+        Assert.Equal(100, volume)
+        Assert.Equal<int list>([], sounds ())
+        sendMouse slider WM_LBUTTONUP right
+        Assert.Equal<int list>([ 100 ], sounds ())
+        // Clicked where it is: played too
+        sendMouse slider WM_LBUTTONDOWN right
+        sendMouse slider WM_LBUTTONUP right
+        Assert.Equal<int list>([ 100 ], sounds ())
+        // The mouse taken by another window: the end of the drag
+        sendMouse slider WM_LBUTTONDOWN 11
+        slider.Capture <- false
+        Assert.Equal<int list>([ 1 ], sounds ())
+        sendMouse slider WM_MOUSEMOVE right
+        sendMouse slider WM_LBUTTONUP right
+        Assert.Equal(1, volume)
+        Assert.Equal<int list>([], sounds ())
+        // The keys and the wheel: at each change
+        form.ActiveControl <- slider
+        for key in [ Keys.Right; Keys.PageUp; Keys.PageUp; Keys.PageDown; Keys.End; Keys.End ] do press slider key
+        Assert.Equal<int list>([ 2; 12; 22; 12; 100 ], sounds ())
+        slider.Focus() |> ignore
+        sendWheel slider -120
+        Assert.Equal<int list>([ 99 ], sounds ()))
+
+// Its number is as wide with a digit as with three: the slider and the texts beside it do not move
+[<Fact>]
+let ``the number of a slider does not move what is beside it`` () =
+    let mutable volume = 1
+    let mutable used = true
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        let page = d.AddPage "Page"
+        page.AddSlider("Volume", 1, 100, (fun () -> volume), (fun n -> volume <- n), tip = LONG, key = "volume",
+                       shownIf = (fun () -> used))
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            form.Width <- 100
+            pump ()
+            let slider = sliderOf form
+            let texts = all form |> Seq.pick (function :? Label as l when textOf l = LONG -> Some l | _ -> None)
+            let number () = all form |> Seq.pick (function :? Label as l when l.Text = string volume -> Some l | _ -> None)
+            let bounds () =
+                [ for c in [ slider :> Control; texts; number () ] -> form.RectangleToClient(c.RectangleToScreen(c.ClientRectangle)) ]
+            let before = bounds ()
+            for v in [ 10; 100 ] do
+                volume <- v
+                d.RefreshValues()
+                pump ()
+                Assert.Equal<Rectangle list>(before, bounds ())
+            // The texts, the number, the slider: from left to right, in the card
+            let card = slider.Parent.Parent
+            Assert.True(card :? SettingsForm.Card)
+            match before with
+            | [ s; t; n ] ->
+                Assert.True(t.Right <= n.Left && n.Right <= s.Left, sprintf "%A" before)
+                Assert.True(s.Right <= form.RectangleToClient(card.RectangleToScreen(card.ClientRectangle)).Right)
+            | _ -> failwith "three"
+            Assert.Equal("Volume", slider.AccessibleName)
+            // Found by the search without a use: disabled, its number not (unreadable in the dark mode)
+            used <- false
+            d.RefreshValues()
+            pump ()
+            Assert.False(slider.Visible)
+            (searchBoxOf form).Text <- "volume"
+            pump ()
+            Assert.True(slider.Visible)
+            Assert.False(slider.Enabled)
+            Assert.True((number ()).Enabled)
+            Assert.Equal(SystemColors.GrayText, (number ()).ForeColor)
+        finally
+            form.Dispose())

@@ -1216,6 +1216,36 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             retext = ignore }
         keyTipOn [check; input; choice] key
 
+    // A slider (SliderBox) of a number from low to up, by its name engText, and its number, to be shown
+    // before it: for a number that means little by itself (e.g. a strength, a volume). For the others:
+    // AddNumber. chosen: called when the user has chosen a number, at each change by the keys or the
+    // wheel, but once at the end of a drag (e.g. to play it).
+    let slider (engText: string) (low: int) (up: int) (get: unit -> int) (set: int -> unit) (chosen: unit -> unit) =
+        let s = new SliderBox.SliderBox(low, up, Anchor = AnchorStyles.Right)
+        let value = new Label(AutoSize = true, Anchor = AnchorStyles.Right, TextAlign = ContentAlignment.MiddleRight)
+        let showValue () = value.Text <- string s.Value
+        s.ValueChanged.Add(fun _ ->
+            showValue ()
+            // Applied at once, stored a little later: a drag changes it many times (as AddNumber)
+            if not (isRefreshing()) then
+                set s.Value
+                changedLater ()
+                if not s.Dragging then chosen ())
+        s.DragEnded.Add chosen
+        register {
+            refresh = (fun () ->
+                s.Value <- Math.Clamp(get(), low, up)
+                showValue ())
+            retext = (fun () ->
+                // Else its name would be the label before it: the number
+                s.AccessibleName <- conv engText
+                // As wide as the widest number: the texts beside it keep their place
+                value.MinimumSize <- Size.Empty
+                value.Text <- string up
+                value.MinimumSize <- Size(value.GetPreferredSize(Size.Empty).Width, 0)
+                showValue ()) }
+        s, value
+
     member _.AddGap () =
         gap <- true
 
@@ -1288,27 +1318,23 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let cb = comboBox items isCurrent setItem
         switchWith engText get set choiceText (List.map snd items) None cb enabled shownIf tip key
 
-    // A switch with the slider of its number (switchWith), from low to up, shown before the slider: for
-    // a few steps, whose number means little (e.g. a strength). For the others: AddNumber.
+    // A switch with the slider of its number (switchWith, slider)
     member _.AddCheckSlider (engText: string, get: unit -> bool, set: bool -> unit, choiceText: string,
                              low: int, up: int, getNumber: unit -> int, setNumber: int -> unit,
                              ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
-        let slider = new SliderBox.SliderBox(low, up)
-        let value = new Label(AutoSize = true, Anchor = AnchorStyles.Right)
-        let showValue () = value.Text <- string slider.Value
-        slider.ValueChanged.Add(fun _ ->
-            showValue ()
-            // Applied at once, stored a little later: a drag changes it many times (as AddNumber)
-            if not (isRefreshing()) then
-                setNumber slider.Value
-                changedLater ())
-        register {
-            refresh = (fun () ->
-                slider.Value <- Math.Clamp(getNumber(), low, up)
-                showValue ())
-            // Else its name would be the label before it: the number
-            retext = (fun () -> slider.AccessibleName <- conv choiceText) }
-        switchWith engText get set choiceText [] (Some value) slider enabled shownIf tip key
+        let s, value = slider choiceText low up getNumber setNumber ignore
+        switchWith engText get set choiceText [] (Some value) s enabled shownIf tip key
+
+    // A number set with a slider in its card (slider). enabled, shownIf: as AddCheck.
+    member _.AddSlider (engText: string, low: int, up: int, get: unit -> int, set: int -> unit,
+                        ?chosen: unit -> unit, ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
+        let s, value = slider engText low up get set (defaultArg chosen ignore)
+        let c = card [ engText ] (Some(label engText)) None tip (Some(side [ value; s ])) None false key
+        // Not active: the slider disabled, its number grayed as the name
+        c.Inputs <- [ s ]
+        c.Names <- c.Names @ [ value ]
+        activeIf c shownIf enabled
+        keyTipOn [s] key
 
     // A button of an action (e.g. Restart as administrator) in a card, with its explanation (tip),
     // and an icon before its text (a stock icon of Windows, sized as the icons of the notes: also on

@@ -2719,7 +2719,7 @@ let private createSettingsDialog () =
         "Sends a notch at once when the move turns back, whatever the move"
     realWheel.AddGap()
     // The vertical wheel only (Windows.sendRealVWheel). Checking it, choosing a sound or changing the
-    // volume plays a click (NotchSound.preview).
+    // volume plays a click (NotchSound.preview), a drag of the volume at its end only.
     realWheel.AddCheckComboBox("Notch Sound", (fun () -> getBooleanOfName DataID.notchSound),
                                (fun b ->
                                    setBooleanOfName DataID.notchSound b
@@ -2731,10 +2731,8 @@ let private createSettingsDialog () =
                                    NotchSound.preview ()),
                                shownIf = isRealWheelMode,
                                tip = "Plays a click for each notch of the vertical wheel", key = "notchSound, notchSoundType")
-    realWheel.AddNumber(numberLabel DataID.notchSoundVolume, 1, 100, (fun () -> getNumberOfName DataID.notchSoundVolume),
-                        (fun n ->
-                            setNumberOfName DataID.notchSoundVolume n
-                            NotchSound.preview ()),
+    realWheel.AddSlider(numberLabel DataID.notchSoundVolume, 1, 100, (fun () -> getNumberOfName DataID.notchSoundVolume),
+                        setNumberOfName DataID.notchSoundVolume, chosen = NotchSound.preview,
                         shownIf = (fun () -> isRealWheelMode() && NotchSound.isEnabled()),
                         tip = "The volume of the notch sound (the volume mixer of Windows also sets it)",
                         key = DataID.notchSoundVolume)

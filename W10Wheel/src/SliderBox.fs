@@ -35,7 +35,8 @@ let private inset (c: Control) = c.LogicalToDeviceUnits(THUMB_RADIUS) + 1
 // CreateParams is asked for by the constructor of its base.
 type SliderBox(low: int, up: int) =
     inherit TrackBar(AutoSize = false, TickStyle = TickStyle.None, Minimum = low, Maximum = up,
-                     SmallChange = 1, LargeChange = 2, Size = Size(200, 24))
+                     // Page Up and Page Down: a tenth of the way, not less than 2
+                     SmallChange = 1, LargeChange = max 2 ((up - low + 1) / 10), Size = Size(200, 24))
 
     // The value drawn. Not Value, which must not be read while painting: a key moves the control,
     // which paints before it tells its new value, and once read it is not told (no ValueChanged).
@@ -43,6 +44,7 @@ type SliderBox(low: int, up: int) =
     let mutable shown = Math.Clamp(0, low, up)
     let mutable hovered = false
     let mutable dragging = false
+    let dragEnded = Event<unit>()
     // The wheel turned since the last step (less than a notch)
     let mutable turned = 0
 
@@ -50,6 +52,11 @@ type SliderBox(low: int, up: int) =
     let valueAt (c: Control) (x: int) =
         let way = max 1 (c.ClientSize.Width - 2 * inset c)
         low + Math.Clamp((2 * (x - inset c) * (up - low) + way) / (2 * way), 0, up - low)
+
+    // Pressed by the mouse, until DragEnded: released (also where it was pressed), or the mouse taken
+    // by another window
+    member _.Dragging = dragging
+    member _.DragEnded = dragEnded.Publish
 
     override _.CreateParams =
         let cp = base.CreateParams
@@ -115,9 +122,11 @@ type SliderBox(low: int, up: int) =
             // WM_CAPTURECHANGED ends the drag
             this.Capture <- false
         elif m.Msg = WM_CAPTURECHANGED then
-            dragging <- false
-            this.Invalidate()
             base.WndProc(&m)
+            if dragging then
+                dragging <- false
+                this.Invalidate()
+                dragEnded.Trigger()
         elif m.Msg = WM_MOUSEWHEEL then
             if this.Focused then
                 turned <- turned + int (int16 ((m.WParam.ToInt64() >>> 16) &&& 0xFFFFL))
