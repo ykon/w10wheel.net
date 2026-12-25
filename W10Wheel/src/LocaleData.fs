@@ -164,6 +164,8 @@ let private JapaneseMessage =
         "Scrolls horizontally too\nDisable it if you do not use it", "横にもスクロールします\n使わない場合は無効にしてください";
         "Reverses the direction of the scroll", "スクロールの方向を逆にします";
         "Swaps the vertical and the horizontal scroll", "縦スクロールと横スクロールを入れ替えます";
+        "Keeps scrolling after a flick of the ball", "ボールをはじくとスクロールが続きます";
+        "Inertial Scroll is not used while Real Wheel Mode is enabled", "リアルホイールモードが有効な場合は慣性スクロールは使われません";
         "A vertical move up to this does not scroll", "この値以下の縦の移動ではスクロールしません";
         "A horizontal move up to this does not scroll\nToo small, the vertical scroll becomes hard to use",
             "この値以下の横の移動ではスクロールしません\n小さすぎると縦スクロールが使いづらくなります";
@@ -258,6 +260,8 @@ let private JapaneseMessage =
         "Quick turn response", "折り返しの反応を速くする";
         "Notch Sound", "ノッチ音";
         "Sound", "音";
+        "Inertial Scroll", "慣性スクロール";
+        "Strength", "強さ";
         "Ratchet", "ラチェット";
         "Click", "クリック";
         "Plastic", "プラスチック";

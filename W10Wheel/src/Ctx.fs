@@ -486,6 +486,7 @@ type private Scroll() =
         mode <- false
         releasedMode <- false
         held <- false
+        Inertia.reset()
 
         WinCursor.restore() |> ignore
 
@@ -922,6 +923,7 @@ let private getBooleanOfName (name: string): bool =
     | DataID.pause -> Pause.Mode
     | DataID.adminCheck -> Volatile.Read(&adminCheck.contents)
     | DataID.notchSound -> NotchSound.isEnabled()
+    | DataID.inertialScroll -> Inertia.isEnabled()
     | DataID.ignoreDragWithShift -> isIgnoreDragWithShift()
     | DataID.ignoreDragWithCtrl -> isIgnoreDragWithCtrl()
     | DataID.ignoreDragWithAlt -> isIgnoreDragWithAlt()
@@ -955,6 +957,7 @@ let private setBooleanOfName (name:string) (b:bool) =
             | DataID.firstPreferVertical -> VHAdjuster.FirstPreferVertical <- b
             | DataID.adminCheck -> Volatile.Write(adminCheck, b)
             | DataID.notchSound -> NotchSound.setEnabled b
+            | DataID.inertialScroll -> Inertia.setEnabled b
             | DataID.ignoreDragWithShift -> Volatile.Write(ignoreDragWithShift, b)
             | DataID.ignoreDragWithCtrl -> Volatile.Write(ignoreDragWithCtrl, b)
             | DataID.ignoreDragWithAlt -> Volatile.Write(ignoreDragWithAlt, b)
@@ -1045,6 +1048,7 @@ let private getNumberOfName (name: string): int =
     | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold
     | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold
     | DataID.notchSoundVolume -> NotchSound.getVolume()
+    | DataID.inertialScrollStrength -> Inertia.getStrength()
     | DataID.dragThreshold -> Scroll.DragThreshold
     | e -> raise (ArgumentException(e))
 
@@ -1063,6 +1067,7 @@ let private setNumberOfName (name: string) (n: int): unit =
         | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold <- n
         | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold <- n
         | DataID.notchSoundVolume -> NotchSound.setVolume n
+        | DataID.inertialScrollStrength -> Inertia.setStrength n
         | DataID.dragThreshold -> Scroll.DragThreshold <- n
         | e -> raise (ArgumentException(e)))
 
@@ -1240,7 +1245,7 @@ let private NumberNames: string[] =
       DataID.verticalThreshold; DataID.horizontalThreshold;
       DataID.wheelDelta; DataID.vWheelMove; DataID.hWheelMove;
       DataID.firstMinThreshold; DataID.switchingThreshold;
-      DataID.notchSoundVolume; DataID.dragThreshold|]
+      DataID.notchSoundVolume; DataID.inertialScrollStrength; DataID.dragThreshold|]
 
 let private BooleanNames: string[] =
     [|DataID.realWheelMode; DataID.cursorChange;
@@ -1250,7 +1255,7 @@ let private BooleanNames: string[] =
      DataID.draggedLock; DataID.swapScroll;
      DataID.sendMiddleClick; DataID.keyboardHook;
      DataID.vhAdjusterMode; DataID.firstPreferVertical;
-     DataID.adminCheck; DataID.notchSound;
+     DataID.adminCheck; DataID.notchSound; DataID.inertialScroll;
      DataID.ignoreDragWithShift; DataID.ignoreDragWithCtrl;
      DataID.ignoreDragWithAlt; DataID.ignoreDragWithWin;
      DataID.reinstallHooks|]
@@ -1616,6 +1621,7 @@ let private applyProperties () =
     setNum DataID.switchingThreshold 10 500
 
     setNum DataID.notchSoundVolume 1 100
+    setNum DataID.inertialScrollStrength 1 10
     setNum DataID.dragThreshold 0 500
 
     // The scroll settings are read when scroll mode starts (Windows.initScroll): a scroll in
@@ -2629,6 +2635,18 @@ let private createSettingsDialog () =
     addBool scroll "Horizontal Scroll" DataID.horizontalScroll "Scrolls horizontally too\nDisable it if you do not use it"
     addBool scroll "Reverse Scroll (Flip)" DataID.reverseScroll "Reverses the direction of the scroll"
     addBool scroll "Swap Scroll (V.H)" DataID.swapScroll "Swaps the vertical and the horizontal scroll"
+    // Not with Real Wheel Mode (Windows.initScroll): a setting of another page, told by the note
+    let inertiaUsed () = not (isRealWheelMode())
+    scroll.AddCheckSlider("Inertial Scroll", (fun () -> getBooleanOfName DataID.inertialScroll),
+                          setBooleanOfName DataID.inertialScroll,
+                          "Strength", 1, 10, (fun () -> getNumberOfName DataID.inertialScrollStrength),
+                          setNumberOfName DataID.inertialScrollStrength,
+                          enabled = inertiaUsed,
+                          tip = "Keeps scrolling after a flick of the ball",
+                          key = "inertialScroll, inertialScrollStrength")
+    // Of the setting above it: the search shows it with it only
+    scroll.AddStatus(fun () ->
+        Some(DialogParts.NoteKind.Info, convLang "Inertial Scroll is not used while Real Wheel Mode is enabled"))
     scroll.AddGap()
     // The thresholds of the standard scroll: not with VH Adjuster (Windows.initStdMode)
     addNumberIf scroll DataID.verticalThreshold 0 500 always (fun () -> not (isVhAdjusterMode()))
@@ -2701,7 +2719,7 @@ let private createSettingsDialog () =
         "Sends a notch at once when the move turns back, whatever the move"
     realWheel.AddGap()
     // The vertical wheel only (Windows.sendRealVWheel). Checking it, choosing a sound or changing the
-    // volume plays a click (NotchSound.preview).
+    // volume plays a click (NotchSound.preview), a drag of the volume at its end only.
     realWheel.AddCheckComboBox("Notch Sound", (fun () -> getBooleanOfName DataID.notchSound),
                                (fun b ->
                                    setBooleanOfName DataID.notchSound b
@@ -2713,10 +2731,8 @@ let private createSettingsDialog () =
                                    NotchSound.preview ()),
                                shownIf = isRealWheelMode,
                                tip = "Plays a click for each notch of the vertical wheel", key = "notchSound, notchSoundType")
-    realWheel.AddNumber(numberLabel DataID.notchSoundVolume, 1, 100, (fun () -> getNumberOfName DataID.notchSoundVolume),
-                        (fun n ->
-                            setNumberOfName DataID.notchSoundVolume n
-                            NotchSound.preview ()),
+    realWheel.AddSlider(numberLabel DataID.notchSoundVolume, 1, 100, (fun () -> getNumberOfName DataID.notchSoundVolume),
+                        setNumberOfName DataID.notchSoundVolume, chosen = NotchSound.preview,
                         shownIf = (fun () -> isRealWheelMode() && NotchSound.isEnabled()),
                         tip = "The volume of the notch sound (the volume mixer of Windows also sets it)",
                         key = DataID.notchSoundVolume)

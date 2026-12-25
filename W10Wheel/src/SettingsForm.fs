@@ -1177,6 +1177,75 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addRow row
         row
 
+    // A switch with the control of its choice (input), shown while it is on (e.g. the keyboard trigger
+    // and its key): the switch on the right of the name and the explanation, the control on a line under
+    // them after choiceText, its name (as in the settings of Windows: the explanation as wide as the
+    // card, not beside the control). value: what it is set to, if it does not show it, before it.
+    // choices: their texts, for the search. enabled, shownIf: as AddCheck.
+    let switchWith (engText: string) (get: unit -> bool) (set: bool -> unit) (choiceText: string) (choices: string list)
+                   (value: Label option) (input: Control) (enabled: (unit -> bool) option)
+                   (shownIf: (unit -> bool) option) (tip: string option) (key: string option) =
+        let check = checkBox true engText get set
+        input.Anchor <- AnchorStyles.Right
+        let choice = label choiceText
+        let row = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3,
+                                       Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding(0, 6, 0, 0))
+        row.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+        row.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+        row.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+        row.Controls.Add(choice, 0, 0)
+        value |> Option.iter (fun v -> row.Controls.Add(v, 1, 0))
+        row.Controls.Add(input, 2, 0)
+        let words = engText :: choiceText :: choices
+        let c = card words (Some(label engText)) None tip (Some check) (Some row) false key
+        search.Entries.[search.Entries.Count - 1].Parts.Add((PageRow row, (fun () -> check.Checked)))
+        let usable = usedIf shownIf enabled
+        // The control enabled by refresh (while the switch is on: the search shows it also while it is
+        // off), its name grayed with it: the row not disabled (a disabled label is unreadable in the
+        // dark mode)
+        c.Inputs <- [ check ]
+        c.Rows <- [ row ]
+        watchTips row
+        register {
+            refresh = (fun () ->
+                let b = usable()
+                c.Active <- b
+                input.Enabled <- b && check.Checked
+                for l in choice :: Option.toList value do
+                    l.ForeColor <- (if input.Enabled then Color.Empty else SystemColors.GrayText))
+            retext = ignore }
+        keyTipOn ([ check; input; choice ] @ (Option.toList value |> List.map (fun v -> v :> Control))) key
+
+    // A slider (SliderBox) of a number from low to up, by its name engText, and its number, to be shown
+    // before it: for a number that means little by itself (e.g. a strength, a volume). For the others:
+    // AddNumber. chosen: called when the user has chosen a number, at each change by the keys or the
+    // wheel, but once at the end of a drag (e.g. to play it).
+    let slider (engText: string) (low: int) (up: int) (get: unit -> int) (set: int -> unit) (chosen: unit -> unit) =
+        let s = new SliderBox.SliderBox(low, up, Anchor = AnchorStyles.Right)
+        let value = new Label(AutoSize = true, Anchor = AnchorStyles.Right, TextAlign = ContentAlignment.MiddleRight)
+        let showValue () = value.Text <- string s.Value
+        s.ValueChanged.Add(fun _ ->
+            showValue ()
+            // Applied at once, stored a little later: a drag changes it many times (as AddNumber)
+            if not (isRefreshing()) then
+                set s.Value
+                changedLater ()
+                if not s.Dragging then chosen ())
+        s.DragEnded.Add chosen
+        register {
+            refresh = (fun () ->
+                s.Value <- Math.Clamp(get(), low, up)
+                showValue ())
+            retext = (fun () ->
+                // Else its name would be the label before it: the number
+                s.AccessibleName <- conv engText
+                // As wide as the widest number: the texts beside it keep their place
+                value.MinimumSize <- Size.Empty
+                value.Text <- string up
+                value.MinimumSize <- Size(value.GetPreferredSize(Size.Empty).Width, 0)
+                showValue ()) }
+        s, value
+
     member _.AddGap () =
         gap <- true
 
@@ -1242,41 +1311,30 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         activeIf c shownIf enabled
         keyTipOn made key
 
-    // A switch with the ComboBox of its choice, shown while it is on (e.g. the keyboard trigger
-    // and its key): the switch on the right of the name and the explanation, the box on a line under
-    // them after choiceText, its name (as in the settings of Windows: the explanation as wide as the
-    // card, not beside the box). enabled, shownIf: as AddCheck.
+    // A switch with the ComboBox of its choice (switchWith)
     member _.AddCheckComboBox (engText: string, get: unit -> bool, set: bool -> unit, choiceText: string,
                                items: (string * string) list, isCurrent: string -> bool, setItem: string -> unit,
                                ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
-        let check = checkBox true engText get set
         let cb = comboBox items isCurrent setItem
-        cb.Anchor <- AnchorStyles.Right
-        let choice = label choiceText
-        let row = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
-                                       Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding(0, 6, 0, 0))
-        row.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
-        row.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
-        row.Controls.Add(choice, 0, 0)
-        row.Controls.Add(cb, 1, 0)
-        let words = engText :: choiceText :: List.map snd items
-        let c = card words (Some(label engText)) None tip (Some check) (Some row) false key
-        search.Entries.[search.Entries.Count - 1].Parts.Add((PageRow row, (fun () -> check.Checked)))
-        let usable = usedIf shownIf enabled
-        // The box enabled by refresh (while the switch is on: the search shows it also while it is
-        // off), its name grayed with it: the row not disabled (a disabled label is unreadable in the
-        // dark mode)
-        c.Inputs <- [ check ]
-        c.Rows <- [ row ]
-        watchTips row
-        register {
-            refresh = (fun () ->
-                let b = usable()
-                c.Active <- b
-                cb.Enabled <- b && check.Checked
-                choice.ForeColor <- (if cb.Enabled then Color.Empty else SystemColors.GrayText))
-            retext = ignore }
-        keyTipOn [check; cb; choice] key
+        switchWith engText get set choiceText (List.map snd items) None cb enabled shownIf tip key
+
+    // A switch with the slider of its number (switchWith, slider)
+    member _.AddCheckSlider (engText: string, get: unit -> bool, set: bool -> unit, choiceText: string,
+                             low: int, up: int, getNumber: unit -> int, setNumber: int -> unit,
+                             ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
+        let s, value = slider choiceText low up getNumber setNumber ignore
+        switchWith engText get set choiceText [] (Some value) s enabled shownIf tip key
+
+    // A number set with a slider in its card (slider). enabled, shownIf: as AddCheck.
+    member _.AddSlider (engText: string, low: int, up: int, get: unit -> int, set: int -> unit,
+                        ?chosen: unit -> unit, ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
+        let s, value = slider engText low up get set (defaultArg chosen ignore)
+        let c = card [ engText ] (Some(label engText)) None tip (Some(side [ value; s ])) None false key
+        // Not active: the slider disabled, its number grayed as the name
+        c.Inputs <- [ s ]
+        c.Names <- c.Names @ [ value ]
+        activeIf c shownIf enabled
+        keyTipOn [ s; value ] key
 
     // A button of an action (e.g. Restart as administrator) in a card, with its explanation (tip),
     // and an icon before its text (a stock icon of Windows, sized as the icons of the notes: also on

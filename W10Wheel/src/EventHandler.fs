@@ -666,6 +666,9 @@ let private procDown (d: MouseEvent): nativeint =
         // that was missed would make the up of the next middle click suppressed)
         Ctx.LastFlags.ResetFor d
 
+        // A button pressed stops the inertial scroll, and acts as always
+        Inertia.stop d.Info.time
+
     let down, _ = Volatile.Read(&handlers.contents).[i]
     down d
 

@@ -201,7 +201,20 @@ let mutable pathLookups = 0
 // The timer of the LR trigger's wait running (what its tick calls): ticked by waitTimesOut
 let mutable private waitTimer: (unit -> unit) option = None
 
+// The clock of the inertial scroll (advanceTime), and its timer running (glideTicks)
+let mutable private now = 0.0
+let mutable private glideTimer: (unit -> unit) option = None
+// The step of the time of the messages (setTickStep)
+let mutable private tickStep = 1.0
+// How fast it goes, to the clock of the inertial scroll (setTickRate)
+let mutable private tickRate = 1.0
+let private tickTime () = int64 (floor (now * tickRate / tickStep) * tickStep)
+
 let private installHost () =
+    Host.milliseconds <- (fun () -> now)
+    Host.tickCount <- (fun () -> uint32 (tickTime ()))
+    Host.startGlideTimer <- (fun tick -> glideTimer <- Some tick)
+    Host.stopGlideTimer <- (fun () -> glideTimer <- None)
     Host.startWaitTimer <- (fun _ tick -> waitTimer <- Some tick)
     Host.stopWaitTimer <- (fun () -> waitTimer <- None)
     Host.sendInput <- (fun input ->
@@ -377,6 +390,15 @@ let waitTimesOut (): bool =
 
 let isScrolling () = Ctx.isScrollMode ()
 
+let advanceTime (ms: float) = now <- now + ms
+// The time of the messages now (wrapping around, as theirs)
+let clockTime () = int (tickTime ())
+let setTickStep (ms: float) = tickStep <- ms
+let setTickRate (rate: float) = tickRate <- rate
+let glideTimerRunning () = glideTimer.IsSome
+// A tick of the timer of the inertial scroll, if it is running
+let glideTicks () = glideTimer |> Option.iter (fun tick -> tick ())
+
 let setAdmin (b: bool) = Host.isAdmin <- (fun () -> b)
 let setPaused (b: bool) = Ctx.ForTests.setPaused b
 let setFailSendInput (f: WinAPI.MINPUT -> bool) = failSendInput <- f
@@ -419,12 +441,18 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setNumber DataID.scrollLocktime 200
     Ctx.ForTests.setNumber DataID.pollTimeout 200
     Ctx.ForTests.setNumber DataID.horizontalThreshold 75
+    Ctx.ForTests.setBoolean DataID.vhAdjusterMode false
     Ctx.ForTests.setBoolean DataID.realWheelMode false
     Ctx.ForTests.setNumber DataID.wheelDelta 120
     Ctx.ForTests.setNumber DataID.vWheelMove 60
     Ctx.ForTests.setNumber DataID.hWheelMove 60
     Ctx.ForTests.setBoolean DataID.notchSound false
     NotchSound.setKind NotchSound.Ratchet
+    now <- 100.0
+    tickStep <- 1.0
+    tickRate <- 1.0
+    Ctx.ForTests.setBoolean DataID.inertialScroll false
+    Ctx.ForTests.setNumber DataID.inertialScrollStrength 5
     Ctx.ForTests.setNumber DataID.notchSoundVolume 50
     Ctx.ForTests.setNumber DataID.dragThreshold 0
     Ctx.ForTests.setTrigger trigger
