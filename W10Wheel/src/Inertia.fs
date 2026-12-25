@@ -25,30 +25,11 @@ open System.Collections.Generic
 open System.Diagnostics
 open System.Threading
 
-type Strength =
-    | Weak
-    | Medium
-    | Strong
-
-    member self.Name =
-        match self with
-        | Weak -> DataID.Weak
-        | Medium -> DataID.Medium
-        | Strong -> DataID.Strong
-
-let getStrengthOfName (name: string): Strength =
-    match name with
-    | DataID.Weak -> Weak
-    | DataID.Medium -> Medium
-    | DataID.Strong -> Strong
-    | _ -> raise (ArgumentException("Unknown strength: " + name))
-
-// The time in which the speed falls to 1/e (seconds): the scroll that goes on is the speed times it
-let private decayTime (strength: Strength): float =
-    match strength with
-    | Weak -> 0.075
-    | Medium -> 0.15
-    | Strong -> 0.3
+// The time in which the speed falls to 1/e (seconds): the scroll that goes on is the speed times it.
+// Of the strength (1 to 10): 0.15 for 5, twice as long each 3 more, so each step is the same
+// proportion (about 1.26 times).
+let private decayTime (strength: int): float =
+    0.15 * 2.0 ** (float (strength - 5) / 3.0)
 
 type Axis =
     | Vertical
@@ -76,12 +57,12 @@ let private MAX_TICK_MS = 100.0
 
 // Written by the input thread, read by the UI thread too (InputThread)
 let private enabled = ref false
-let private strength = ref Medium
+let private strength = ref 5
 
 let isEnabled () = Volatile.Read(&enabled.contents)
 let setEnabled (b: bool) = Volatile.Write(&enabled.contents, b)
 let getStrength () = Volatile.Read(&strength.contents)
-let setStrength (s: Strength) = Volatile.Write(&strength.contents, s)
+let setStrength (s: int) = Volatile.Write(&strength.contents, s)
 
 // Sends a wheel delta (as the wheel events of scroll mode): set by Windows
 let mutable private send: Axis -> int -> unit = (fun _ _ -> ())

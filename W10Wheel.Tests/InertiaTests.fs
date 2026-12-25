@@ -108,11 +108,10 @@ let ``a stronger setting goes on longer`` () =
         Inertia.setStrength strength
         flick ()
         coast 1000 |> List.sumBy abs
-    let weak = total Inertia.Weak
-    let medium = total Inertia.Medium
-    let strong = total Inertia.Strong
-    Assert.True(weak < medium)
-    Assert.True(medium < strong)
+    // Each step goes at least a tenth farther than the one before
+    let totals = [ for s in 1 .. 10 -> total s ]
+    for shorter, longer in List.pairwise totals do
+        Assert.True(float longer > float shorter * 1.1, sprintf "%A" totals)
 
 [<Fact>]
 let ``the release of the trigger ends it`` () =
@@ -360,33 +359,35 @@ let private settings () = Inertia.isEnabled (), Inertia.getStrength ()
 let ``the settings are loaded, an invalid one is its default, and Reset sets them back`` () =
     loadEmpty ()
     Assert.Equal(Some "False", Ctx.ForTests.defaultSetting DataID.inertialScroll)
-    Assert.Equal(Some DataID.Medium, Ctx.ForTests.defaultSetting DataID.inertialScrollStrength)
-    Assert.Equal((false, Inertia.Medium), settings ())
+    Assert.Equal(Some "5", Ctx.ForTests.defaultSetting DataID.inertialScrollStrength)
+    Assert.Equal((false, 5), settings ())
 
-    reloadLines [ "inertialScroll=true"; "inertialScrollStrength=Strong" ]
-    Assert.Equal((true, Inertia.Strong), settings ())
-    reloadLines [ "inertialScroll=yes"; "inertialScrollStrength=Bold" ]
-    Assert.Equal((false, Inertia.Medium), settings ())
+    for s in [ 1; 10 ] do
+        reloadLines [ "inertialScroll=true"; sprintf "inertialScrollStrength=%d" s ]
+        Assert.Equal((true, s), settings ())
+    for s in [ "0"; "11"; "Strong" ] do
+        reloadLines [ "inertialScroll=yes"; "inertialScrollStrength=" + s ]
+        Assert.Equal((false, 5), settings ())
 
     // Stored as set, read back
     Ctx.ForTests.setBoolean DataID.inertialScroll true
-    Inertia.setStrength Inertia.Weak
+    Ctx.ForTests.setNumber DataID.inertialScrollStrength 2
     Ctx.storeProperties ()
     let text = IO.File.ReadAllText(Properties.getPath Properties.DEFAULT_DEF)
     Assert.Contains("inertialScroll=True", text)
-    Assert.Contains("inertialScrollStrength=Weak", text)
+    Assert.Contains("inertialScrollStrength=2", text)
     Assert.True(Ctx.ForTests.reloadProperties ())
-    Assert.Equal((true, Inertia.Weak), settings ())
+    Assert.Equal((true, 2), settings ())
 
     Ctx.ForTests.resetToDefaults ()
-    Assert.Equal((false, Inertia.Medium), settings ())
+    Assert.Equal((false, 5), settings ())
 
 [<Fact>]
 let ``the moves of the next flick are kept when the one going on ends`` () =
-    // Around the tick that ends it (the shortest strength, so that there are few)
+    // Around the tick that ends it (a small strength, so that there are few)
     for ticks in 15 .. 35 do
         start ()
-        Inertia.setStrength Inertia.Weak
+        Inertia.setStrength 2
         flick ()
         coast ticks |> ignore
         // The next flick: two moves, a tick, the third move
@@ -460,7 +461,7 @@ let ``no wheel delta more than a wheel message holds`` () =
 let ``it goes as far whenever the timer ticks`` () =
     let total (wait: float) (tick: float) =
         start ()
-        Inertia.setStrength Inertia.Weak
+        Inertia.setStrength 2
         flick ()
         takeAll () |> ignore
         advanceTime wait

@@ -262,9 +262,6 @@ let private JapaneseMessage =
         "Sound", "音";
         "Inertial Scroll", "慣性スクロール";
         "Strength", "強さ";
-        "Weak", "弱";
-        "Medium", "中";
-        "Strong", "強";
         "Ratchet", "ラチェット";
         "Click", "クリック";
         "Plastic", "プラスチック";

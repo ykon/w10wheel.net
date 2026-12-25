@@ -1048,6 +1048,7 @@ let private getNumberOfName (name: string): int =
     | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold
     | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold
     | DataID.notchSoundVolume -> NotchSound.getVolume()
+    | DataID.inertialScrollStrength -> Inertia.getStrength()
     | DataID.dragThreshold -> Scroll.DragThreshold
     | e -> raise (ArgumentException(e))
 
@@ -1066,6 +1067,7 @@ let private setNumberOfName (name: string) (n: int): unit =
         | DataID.firstMinThreshold -> VHAdjuster.FirstMinThreshold <- n
         | DataID.switchingThreshold -> VHAdjuster.SwitchingThreshold <- n
         | DataID.notchSoundVolume -> NotchSound.setVolume n
+        | DataID.inertialScrollStrength -> Inertia.setStrength n
         | DataID.dragThreshold -> Scroll.DragThreshold <- n
         | e -> raise (ArgumentException(e)))
 
@@ -1083,11 +1085,6 @@ let private setVhAdjusterMethod name =
 let private setNotchSoundType name =
     Debug.WriteLine("setNotchSoundType: " + name)
     NotchSound.setKind (NotchSound.getKindOfName name)
-
-let private setInertialScrollStrength name =
-    Debug.WriteLine("setInertialScrollStrength: " + name)
-    let s = Inertia.getStrengthOfName name
-    InputThread.invoke (fun () -> Inertia.setStrength s)
 
 // Called with the old trigger key when the key changes (true), or when the keyboard hook is
 // removed (false): see KEventHandler.changeTrigger
@@ -1248,7 +1245,7 @@ let private NumberNames: string[] =
       DataID.verticalThreshold; DataID.horizontalThreshold;
       DataID.wheelDelta; DataID.vWheelMove; DataID.hWheelMove;
       DataID.firstMinThreshold; DataID.switchingThreshold;
-      DataID.notchSoundVolume; DataID.dragThreshold|]
+      DataID.notchSoundVolume; DataID.inertialScrollStrength; DataID.dragThreshold|]
 
 let private BooleanNames: string[] =
     [|DataID.realWheelMode; DataID.cursorChange;
@@ -1331,7 +1328,6 @@ let private setSettings (p: Properties.Properties) =
     set DataID.vhAdjusterMethod (getVhAdjusterMethod().Name)
     set DataID.uiLanguage (getUILanguage())
     set DataID.notchSoundType (NotchSound.getKind().Name)
-    set DataID.inertialScrollStrength (Inertia.getStrength().Name)
 
     BooleanNames |> Array.iter (fun n -> p.SetBool(n, (getBooleanOfName n)))
     NumberNames |> Array.iter (fun n -> p.SetInt(n, (getNumberOfName n)))
@@ -1433,9 +1429,6 @@ let private setVhAdjusterMethodOfProperty (): unit =
 
 let private setNotchSoundTypeOfProperty (): unit =
     setStringOfProperty DataID.notchSoundType setNotchSoundType
-
-let private setInertialScrollStrengthOfProperty (): unit =
-    setStringOfProperty DataID.inertialScrollStrength setInertialScrollStrength
 
 let private setUILanguageOfProperty (): unit =
     setStringOfProperty DataID.uiLanguage (fun lang ->
@@ -1609,7 +1602,6 @@ let private applyProperties () =
     setVhAdjusterMethodOfProperty()
     setUILanguageOfProperty()
     setNotchSoundTypeOfProperty()
-    setInertialScrollStrengthOfProperty()
 
     BooleanNames |> Array.iter (fun n -> setBooleanOfProperty n)
     setKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
@@ -1629,6 +1621,7 @@ let private applyProperties () =
     setNum DataID.switchingThreshold 10 500
 
     setNum DataID.notchSoundVolume 1 100
+    setNum DataID.inertialScrollStrength 1 10
     setNum DataID.dragThreshold 0 500
 
     // The scroll settings are read when scroll mode starts (Windows.initScroll): a scroll in
@@ -2339,7 +2332,7 @@ let private resetToDefaults () =
     setSettings prop
     let keys =
         [DataID.firstTrigger; DataID.accelMultiplier; DataID.processPriority;
-         DataID.targetVKCode; DataID.vhAdjusterMethod; DataID.notchSoundType; DataID.inertialScrollStrength]
+         DataID.targetVKCode; DataID.vhAdjusterMethod; DataID.notchSoundType]
         @ List.ofArray BooleanNames @ List.ofArray NumberNames
     keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
 
@@ -2646,9 +2639,9 @@ let private createSettingsDialog () =
     let inertiaUsed () = not (isRealWheelMode())
     scroll.AddCheckComboBox("Inertial Scroll", (fun () -> getBooleanOfName DataID.inertialScroll),
                             setBooleanOfName DataID.inertialScroll,
-                            "Strength", [DataID.Weak, "Weak"; DataID.Medium, "Medium"; DataID.Strong, "Strong"],
-                            (fun id -> Inertia.getStrengthOfName id = Inertia.getStrength()),
-                            setInertialScrollStrength,
+                            "Strength", [ for n in 1 .. 10 -> string n, string n ],
+                            (fun id -> int id = getNumberOfName DataID.inertialScrollStrength),
+                            (fun id -> setNumberOfName DataID.inertialScrollStrength (int id)),
                             enabled = inertiaUsed,
                             tip = "Keeps scrolling after a flick of the ball",
                             key = "inertialScroll, inertialScrollStrength")

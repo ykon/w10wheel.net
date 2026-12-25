@@ -448,7 +448,7 @@ let reset (trigger: string) (targetVK: string) =
     now <- 100.0
     tickStep <- 1.0
     Ctx.ForTests.setBoolean DataID.inertialScroll false
-    Inertia.setStrength Inertia.Medium
+    Ctx.ForTests.setNumber DataID.inertialScrollStrength 5
     Ctx.ForTests.setNumber DataID.notchSoundVolume 50
     Ctx.ForTests.setNumber DataID.dragThreshold 0
     Ctx.ForTests.setTrigger trigger

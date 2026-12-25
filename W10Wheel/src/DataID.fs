@@ -21,6 +21,8 @@
     [<Literal>]
     let notchSoundVolume = "notchSoundVolume"
     [<Literal>]
+    let inertialScrollStrength = "inertialScrollStrength"
+    [<Literal>]
     let dragThreshold = "dragThreshold"
         
     // Boolean
@@ -86,17 +88,7 @@
     let uiLanguage = "uiLanguage"
     [<Literal>]
     let notchSoundType = "notchSoundType"
-    [<Literal>]
-    let inertialScrollStrength = "inertialScrollStrength"
     
-    // Strength of the inertial scroll
-    [<Literal>]
-    let Weak = "Weak"
-    [<Literal>]
-    let Medium = "Medium"
-    [<Literal>]
-    let Strong = "Strong"
-
     // Trigger
     [<Literal>]
     let LR = "LR"
