@@ -1303,12 +1303,16 @@ let ``the note of several settings is shown with any of them`` () =
 let ``the speeds and the reverse scrolls in the Scroll page`` () =
     // First: it sets the folder of the tests, or the file written would be the user's
     Harness.reset DataID.Middle DataID.None
-    // In English
-    IO.File.WriteAllText(Properties.getPath Properties.DEFAULT_DEF, "uiLanguage=" + DataID.English)
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
-    Harness.reset DataID.Middle DataID.None
-    runOnSta (fun () ->
+    let path = Properties.getPath Properties.DEFAULT_DEF
+    let language = Ctx.getUILanguage ()
+    let load (language: string) =
+        IO.File.WriteAllText(path, "uiLanguage=" + language)
+        Ctx.setSelectedProperties Properties.DEFAULT_DEF
+        Ctx.loadProperties ()
+        Harness.reset DataID.Middle DataID.None
+    load DataID.English
+    try
+      runOnSta (fun () ->
         SettingsForm.showHiddenForTests <- true
         let d = Ctx.ForTests.newSettingsDialog ()
         d.SelectPage "Scroll"
@@ -1370,5 +1374,9 @@ let ``the speeds and the reverse scrolls in the Scroll page`` () =
             refresh ()
             for slider in speeds do Assert.True(slider.Enabled)
         finally
-            form.Dispose()
-            Harness.reset DataID.Middle DataID.None)
+            form.Dispose())
+    finally
+        // The language as before for the other tests, and no file left: the dialog has stored the
+        // settings of this test in it (e.g. the trigger), which another test would load
+        load language
+        IO.File.Delete(path)
