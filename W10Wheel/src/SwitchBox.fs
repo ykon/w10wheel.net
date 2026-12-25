@@ -18,7 +18,8 @@
 // color of Windows (kept readable with the thumb), a gap between the thumb and the border, the
 // thumb a little larger under the mouse, the moves animated.
 // To go back once the runtime is fixed: remove this file, and make the switches a CheckBox with
-// Appearance.ToggleSwitch again (SettingsForm.makeCheckBox).
+// Appearance.ToggleSwitch again (SettingsForm.makeCheckBox). SliderBox takes its color from here
+// (onTrackColor): kept there then.
 
 open System
 open System.Diagnostics

@@ -21,6 +21,8 @@
     [<Literal>]
     let notchSoundVolume = "notchSoundVolume"
     [<Literal>]
+    let inertialScrollStrength = "inertialScrollStrength"
+    [<Literal>]
     let dragThreshold = "dragThreshold"
         
     // Boolean
@@ -58,6 +60,8 @@
     let adminCheck = "adminCheck"
     [<Literal>]
     let notchSound = "notchSound"
+    [<Literal>]
+    let inertialScroll = "inertialScroll"
     [<Literal>]
     let ignoreDragWithShift = "ignoreDragWithShift"
     [<Literal>]

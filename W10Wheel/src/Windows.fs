@@ -1026,6 +1026,7 @@ let private sendDirectVWheel (pt:WinAPI.POINT) (d:int) =
     let delta = reverseIfV (addAccelIf d)
     if delta <> 0 then
         sendInput pt delta MOUSEEVENTF_WHEEL 0u 0u
+        Inertia.record Inertia.Vertical delta
 
 // The notches of a move sent together: each an input of the horizontal wheel, to the scroll bar of
 // H-Scroll Compatibility as one (its lines no more than HSCROLL_LINES_MAX a move, one SB_ENDSCROLL)
@@ -1046,6 +1047,7 @@ let private sendDirectHWheel (pt:WinAPI.POINT) (d:int) =
     let delta = reverseIfH (addAccelIf d)
     if delta <> 0 then
         sendHWheelInput pt delta
+        Inertia.record Inertia.Horizontal delta
 
 let mutable private sendVWheel = sendDirectVWheel
 let mutable private sendHWheel = sendDirectHWheel
@@ -1125,6 +1127,7 @@ let private sendWheelVHA (wspt:WinAPI.POINT) (dx:int) (dy:int) =
     if curVHD <> NonDirection && curVHD <> latestVHD then
         changeCursorVHD curVHD
         latestVHD <- curVHD
+        Inertia.switchTo (if curVHD = Vertical then Inertia.Vertical else Inertia.Horizontal)
 
     match latestVHD with
     | Vertical -> if dy <> 0 then sendVWheel wspt dy
@@ -1174,7 +1177,9 @@ let private sendWheelRaw (time: uint32) (x: int) (y: int): unit =
         let cut (d: int) = max -MOVE_MAX (min MOVE_MAX d)
         let dx, dy = swapIf (cut x) (cut y)
         let wspt = WinAPI.POINT(sx, sy)
+        Inertia.moved time dx dy
         sendWheelIf wspt dx dy
+        Inertia.afterMove ()
 
 let setSendWheelRaw (): unit =
     RawInput.setSendWheelRaw sendWheelRaw
@@ -1478,9 +1483,20 @@ let initScroll (hasPoint: bool) =
         initStdMode()
 
     initHScroll hasPoint
+    Inertia.begin' (not (Ctx.isRealWheelMode()))
+
+// A wheel delta of the inertial scroll, sent where scroll mode started as those of the moves
+let private sendInertia (axis: Inertia.Axis) (delta: int) =
+    if Ctx.isScrollMode() then
+        let sx, sy = scrollStartPoint
+        let pt = WinAPI.POINT(sx, sy)
+        match axis with
+        | Inertia.Vertical -> sendInput pt delta MOUSEEVENTF_WHEEL 0u 0u
+        | Inertia.Horizontal -> sendHWheelInput pt delta
 
 let setInitScroll () =
     Ctx.setInitScroll initScroll
+    Inertia.setSend sendInertia
 
 // For the tests (W10Wheel.Tests)
 module internal ForTests =
