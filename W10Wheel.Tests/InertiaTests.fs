@@ -542,3 +542,35 @@ let ``the steps of the time of the messages do not change how far it goes`` () =
     let exact = total 1.0 0
     let stepped = [ for phase in 0 .. 15 -> total 15.625 phase ]
     Assert.True(stepped |> List.forall ((=) exact), sprintf "exact %d, stepped %A" exact stepped)
+
+// It goes on from the tick that sees the stop, not from the one after
+
+[<Fact>]
+let ``the tick that sees the stop sends what has gone since then`` () =
+    start ()
+    flick ()
+    let way = sign (takeV ()).Head
+    // Not taken for stopped yet
+    advanceTime 32.0
+    glideTicks ()
+    Assert.Empty(takeV ())
+
+    advanceTime TICK_MS
+    glideTicks ()
+    let sent = takeV ()
+    Assert.NotEmpty(sent)
+    Assert.All(sent, fun d -> Assert.Equal(way, sign d))
+
+[<Fact>]
+let ``a move back that sees the stop before the timer lets nothing go on`` () =
+    start ()
+    flick ()
+    let way = sign (takeV ()).Head
+    advanceTime 44.0
+    roll 1 0 -3
+    glideTicks ()
+    // That of the move only
+    let sent = takeV ()
+    Assert.NotEmpty(sent)
+    Assert.All(sent, fun d -> Assert.Equal(-way, sign d))
+    Assert.Empty(coast 100)

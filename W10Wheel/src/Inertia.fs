@@ -205,7 +205,8 @@ let private flickedAxes () =
 // The ball has stopped after a flick: the scroll goes on, at the speed it had then (less what it
 // would have lost until it is taken for stopped, GAP_MS after the last move, whenever the timer
 // sees it), of the axis flicked that was sent faster: not by the speed of the ball,
-// one as fast may have been sent little of (below its threshold)
+// one as fast may have been sent little of (below its threshold). The way since then is still to be
+// sent, by the tick that sees the stop (tick) or the one after the move that does.
 let private startGlide (now: float) =
     // Seen long after (the timer or the next move handled late): going on would come out of nowhere
     let late = now - movedAt > GAP_MS + MAX_TICK_MS
@@ -218,7 +219,7 @@ let private startGlide (now: float) =
         let direction = (trackOf axis).Direction
         clearMoves ()
         Debug.WriteLine(sprintf "inertia: %A, %.0f a second" axis v)
-        glide <- Some { axis = axis; direction = direction; velocity = v; rest = 0.0; tickAt = now }
+        glide <- Some { axis = axis; direction = direction; velocity = v; rest = 0.0; tickAt = movedAt + GAP_MS }
 
 let private tickGlide (g: Glide) (now: float) =
     let late = now - g.tickAt > MAX_TICK_MS
@@ -247,9 +248,9 @@ let private stopped () =
 let private tick () =
     try
         let now = Host.milliseconds ()
-        match glide with
-        | Some g -> tickGlide g now
-        | None -> if now - movedAt >= GAP_MS then startGlide now
+        // The way since the stop sent at once: the pause of the scroll no longer than needed
+        if glide.IsNone && now - movedAt >= GAP_MS then startGlide now
+        glide |> Option.iter (fun g -> tickGlide g now)
     with e ->
         Debug.WriteLine("inertia: " + e.ToString())
         clear ()
