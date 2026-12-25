@@ -1280,12 +1280,11 @@ let ``the number of a slider is shown with its unit, as wide with any number`` (
 // The note under several settings (AddStatus): shown with any of them
 [<Fact>]
 let ``the note of several settings is shown with any of them`` () =
-    let mutable used = true
     withDialog (fun d ->
         let page = d.AddPage "Page"
         page.AddCheck("Before", (fun () -> true), ignore)
         page.AddCheck("One", (fun () -> true), ignore)
-        page.AddCheck("Two", (fun () -> true), ignore, shownIf = (fun () -> used))
+        page.AddCheck("Two", (fun () -> true), ignore)
         page.AddCheck("Three", (fun () -> true), ignore)
         page.AddStatus((fun () -> Some(DialogParts.NoteKind.Plain, "The note")), settings = 3)
         page.AddCheck("After", (fun () -> true), ignore)) (fun form ->
@@ -1335,16 +1334,16 @@ let ``the speeds and the reverse scrolls in the Scroll page`` () =
             Assert.Equal<string list>(texts, shown ())
             Assert.Equal<string list>(texts, List.sortBy top texts)
 
-            // Each its own
-            for slider, id in List.zip speeds [ DataID.verticalScrollSpeed; DataID.horizontalScrollSpeed ] do
+            // Each its own, the other as it was
+            let set () = Ctx.getVerticalScrollSpeed (), Ctx.getHorizontalScrollSpeed ()
+            for slider, expected in List.zip speeds [ 130, 100; 100, 130 ] do
                 Assert.True(slider.Enabled)
                 Assert.Equal(100, slider.Value)
                 press slider Keys.PageUp
                 Assert.Equal(130, slider.Value)
-                Assert.Contains((id, 130), [ DataID.verticalScrollSpeed, Ctx.getVerticalScrollSpeed ()
-                                             DataID.horizontalScrollSpeed, Ctx.getHorizontalScrollSpeed () ])
+                Assert.Equal(expected, set ())
                 press slider Keys.PageDown
-            Assert.Equal((100, 100), (Ctx.getVerticalScrollSpeed (), Ctx.getHorizontalScrollSpeed ()))
+                Assert.Equal((100, 100), set ())
 
             // Without the horizontal scroll: not its settings, but found by the search, disabled
             Ctx.ForTests.setBoolean DataID.horizontalScroll false
@@ -1361,6 +1360,11 @@ let ``the speeds and the reverse scrolls in the Scroll page`` () =
             (searchBoxOf form).Text <- "horizontalScrollSpeed"
             pump ()
             Assert.False(speeds.[1].Enabled)
+            (searchBoxOf form).Text <- "reverseHorizontalScroll"
+            pump ()
+            let switch = all form |> Seq.filter (fun c -> c :? CheckBox && c.Visible) |> Seq.exactlyOne
+            Assert.Equal("Reverse Horizontal Scroll", switch.AccessibleName)
+            Assert.False(switch.Enabled)
             (searchBoxOf form).Text <- ""
             pump ()
             Ctx.ForTests.setBoolean DataID.horizontalScroll true
