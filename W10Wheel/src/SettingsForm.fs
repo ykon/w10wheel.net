@@ -1214,7 +1214,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 for l in choice :: Option.toList value do
                     l.ForeColor <- (if input.Enabled then Color.Empty else SystemColors.GrayText))
             retext = ignore }
-        keyTipOn [check; input; choice] key
+        keyTipOn ([ check; input; choice ] @ (Option.toList value |> List.map (fun v -> v :> Control))) key
 
     // A slider (SliderBox) of a number from low to up, by its name engText, and its number, to be shown
     // before it: for a number that means little by itself (e.g. a strength, a volume). For the others:
@@ -1334,7 +1334,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         c.Inputs <- [ s ]
         c.Names <- c.Names @ [ value ]
         activeIf c shownIf enabled
-        keyTipOn [s] key
+        keyTipOn [ s; value ] key
 
     // A button of an action (e.g. Restart as administrator) in a card, with its explanation (tip),
     // and an icon before its text (a stock icon of Windows, sized as the icons of the notes: also on

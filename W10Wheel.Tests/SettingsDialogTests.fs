@@ -1067,6 +1067,30 @@ let ``a number set with a slider is shown at once and stored a little later`` ()
         finally
             form.Dispose())
 
+// The name of the setting on all it is shown and set with, as on the other cards
+[<Fact>]
+let ``the number of a slider has the tooltip of its setting`` () =
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(id)
+        let page = sliderPage (fun () -> true) (fun () -> 5) ignore d
+        page.AddSlider("Volume", 1, 100, (fun () -> 50), ignore, key = "volume")
+        d.Show()
+        let form = d.Form
+        try
+            pump ()
+            let tipsOf (key: string) (texts: string list) =
+                [ for c in all form do
+                    match c with
+                    | :? SliderBox.SliderBox when c.AccessibleName = List.last texts -> yield d.TipOf c
+                    | :? Label when List.contains c.Text texts -> yield d.TipOf c
+                    | _ -> () ]
+                |> fun tips -> Assert.Equal<string list>([ key; key; key ], tips)
+            tipsOf "strength" [ "5"; "Strength" ]
+            tipsOf "volume" [ "50"; "Volume" ]
+        finally
+            form.Dispose())
+
 // Its thumb not cut at both ends, and drawn where the value is
 [<Fact>]
 let ``a slider is drawn inside its size, its thumb at its value`` () =
