@@ -53,6 +53,7 @@
     <Compile Include="src\Remap.fs" />
     <Compile Include="src\DialogParts.fs" />
     <Compile Include="src\SwitchBox.fs" />
+    <Compile Include="src\SliderBox.fs" />
     <Compile Include="src\SearchBox.fs" />
     <Compile Include="src\MessageForm.fs" />
     <Compile Include="src\SettingsForm.fs" />

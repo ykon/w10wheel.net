@@ -2637,14 +2637,13 @@ let private createSettingsDialog () =
     addBool scroll "Swap Scroll (V.H)" DataID.swapScroll "Swaps the vertical and the horizontal scroll"
     // Not with Real Wheel Mode (Windows.initScroll): a setting of another page, told by the note
     let inertiaUsed () = not (isRealWheelMode())
-    scroll.AddCheckComboBox("Inertial Scroll", (fun () -> getBooleanOfName DataID.inertialScroll),
-                            setBooleanOfName DataID.inertialScroll,
-                            "Strength", [ for n in 1 .. 10 -> string n, string n ],
-                            (fun id -> int id = getNumberOfName DataID.inertialScrollStrength),
-                            (fun id -> setNumberOfName DataID.inertialScrollStrength (int id)),
-                            enabled = inertiaUsed,
-                            tip = "Keeps scrolling after a flick of the ball",
-                            key = "inertialScroll, inertialScrollStrength")
+    scroll.AddCheckSlider("Inertial Scroll", (fun () -> getBooleanOfName DataID.inertialScroll),
+                          setBooleanOfName DataID.inertialScroll,
+                          "Strength", 1, 10, (fun () -> getNumberOfName DataID.inertialScrollStrength),
+                          setNumberOfName DataID.inertialScrollStrength,
+                          enabled = inertiaUsed,
+                          tip = "Keeps scrolling after a flick of the ball",
+                          key = "inertialScroll, inertialScrollStrength")
     // Of the setting above it: the search shows it with it only
     scroll.AddStatus(fun () ->
         Some(DialogParts.NoteKind.Info, convLang "Inertial Scroll is not used while Real Wheel Mode is enabled"))
