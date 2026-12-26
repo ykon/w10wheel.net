@@ -132,6 +132,12 @@ let private unknownCommand name =
     Dialog.errorMessage (sprintf "%s: %s" (convLangP "Unknown Command") name) (convLangP "Command Error")
     Environment.Exit(1)
 
+// --sendLoadProp without a name: not taken for Default (an argument forgotten would not be noticed)
+let private noPropertiesName () =
+    Ctx.loadPropertiesFileOnly ()
+    Dialog.errorMessage (convLangP "Specify the name of the properties") (convLangP "Command Error")
+    Environment.Exit(1)
+
 let private procArgv (argv: string[]) =
     Debug.WriteLine("procArgv")
 
@@ -143,6 +149,8 @@ let private procArgv (argv: string[]) =
         | "--sendPause" :: rest -> Some(W10Message.sendPause (getBool(rest)))
         | "--sendReloadProp" :: _ -> Some(W10Message.sendReloadProp ())
         | "--sendInitState" :: _ -> Some(W10Message.sendInitState ())
+        | "--sendLoadProp" :: name :: _ when not (String.IsNullOrWhiteSpace(name)) -> Some(W10Message.sendLoadProp name)
+        | "--sendLoadProp" :: _ -> noPropertiesName (); None
         // Not a command for the users: the old instance is exiting (see checkDoubleLaunch)
         | Ctx.RESTART_ADMIN_ARG :: rest ->
             waitForLock <- true

@@ -411,3 +411,42 @@ let ``a number being typed or not stored yet goes to the properties before the s
             Assert.Equal(270, Ctx.getPollTimeout ())
             Assert.Equal(270M, box.Value)
             Assert.Contains("pollTimeout=270", read "Test")))
+
+// What --sendLoadProp has W10Wheel do later (W10Message), None if it is refused
+let private take (name: string) = W10Message.ForTests.withLoadPropData name W10Message.ForTests.takeLoadProp
+
+[<Fact>]
+let ``the commands taken are run in their order, the last one stays`` () =
+    withFiles [ Properties.DEFAULT_DEF, [ "uiLanguage=en" ]; GAME, [ "uiLanguage=en" ]
+                "Test", [ "uiLanguage=en" ] ] (fun () ->
+        for names, expected in [ [ "test"; "gAME" ], GAME
+                                 // Selected now, not when it is run
+                                 [ "Test"; GAME ], GAME; [ GAME ], GAME
+                                 [ GAME; Properties.DEFAULT_DEF ], Properties.DEFAULT_DEF ] do
+            let runs = names |> List.map (fun name -> (take name).Value)
+            for run in runs do run ()
+            Assert.Equal(expected, selected ())
+        for name in [ "Missing"; "default"; @"..\Game" ] do Assert.True((take name).IsNone)
+        // The answers of the window
+        let receive name = W10Message.ForTests.withLoadPropData name W10Message.ForTests.receiveCopyData
+        Assert.Equal(IntPtr.Zero, receive "Missing")
+        Assert.Equal(nativeint 1, receive "game")
+        Assert.Equal(GAME, selected ()))
+
+[<Fact>]
+let ``a command is refused, or does nothing once taken, while the properties cannot be switched`` () =
+    withFiles [ Properties.DEFAULT_DEF, [ "uiLanguage=en" ]; GAME, [ "uiLanguage=en" ] ] (fun () ->
+        let run = (take GAME).Value
+        Ctx.ForTests.setRestarting true
+        try
+            Assert.True((take GAME).IsNone)
+            // The selected ones too
+            Assert.True((take Properties.DEFAULT_DEF).IsNone)
+            run ()
+            Assert.Equal(Properties.DEFAULT_DEF, selected ())
+        finally
+            Ctx.ForTests.setRestarting false
+        // Not kept
+        Assert.Equal(Properties.DEFAULT_DEF, selected ())
+        (take GAME).Value ()
+        Assert.Equal(GAME, selected ()))
