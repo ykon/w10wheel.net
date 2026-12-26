@@ -69,7 +69,7 @@ let ``the lines are of the delta at the horizontal scroll speed`` () =
         // A notch: 3 characters
         scroll 100 100 [ 120; 120 ]
         requests WinAPI.SB_LINERIGHT (takePosted ())
-    Assert.Equal<int list>([ 3; 6; 18 ], [ for speed in [ 50; 100; 300 ] -> linesAt speed ])
+    Assert.Equal<int list>([ 3; 6; 12 ], [ for speed in [ 50; 100; 200 ] -> linesAt speed ])
 
 [<Fact>]
 let ``the reverse scroll of the horizontal direction turns the lines, not that of the vertical one`` () =

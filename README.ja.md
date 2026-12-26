@@ -414,8 +414,8 @@ GitHub のアカウントがない場合は[メール](mailto:ykon0x1@gmail.com)
 | 縦スクロール反転 | `reverseScroll` | | `false` | 縦スクロールの方向を逆にする |
 | 横スクロール反転 | `reverseHorizontalScroll` | | `false` | 横スクロールの方向を逆にする |
 | 縦/横スクロール入れ替え | `swapScroll` | | `false` | 縦スクロールと横スクロールを入れ替える |
-| 縦スクロール速度 | `verticalScrollSpeed` | 10-300 | `100` | 縦スクロールの速さ (%) |
-| 横スクロール速度 | `horizontalScrollSpeed` | 10-300 | `100` | 横スクロールの速さ (%) |
+| 縦スクロール速度 | `verticalScrollSpeed` | 10-200 | `100` | 縦スクロールの速さ (%) |
+| 横スクロール速度 | `horizontalScrollSpeed` | 10-200 | `100` | 横スクロールの速さ (%) |
 | 慣性スクロール | `inertialScroll` | | `false` | ボールをはじくとスクロールが続く |
 | 強さ | `inertialScrollStrength` | 1-10 | `5` | 続く長さ (大きいほど長い) |
 | 縦スクロール閾値 | `verticalThreshold` | 0-500 | `0` | この値以下の縦の移動ではスクロールしない |

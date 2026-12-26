@@ -414,8 +414,8 @@ The values of `targetVKCode`: `VK_TAB`, `VK_PAUSE`, `VK_CAPITAL` (Caps Lock), `V
 | Reverse Vertical Scroll | `reverseScroll` | | `false` | Reverses the direction of the vertical scroll |
 | Reverse Horizontal Scroll | `reverseHorizontalScroll` | | `false` | Reverses the direction of the horizontal scroll |
 | Swap Scroll (V.H) | `swapScroll` | | `false` | Swaps the vertical and the horizontal scroll |
-| Vertical scroll speed | `verticalScrollSpeed` | 10-300 | `100` | The speed of the vertical scroll (%) |
-| Horizontal scroll speed | `horizontalScrollSpeed` | 10-300 | `100` | The speed of the horizontal scroll (%) |
+| Vertical scroll speed | `verticalScrollSpeed` | 10-200 | `100` | The speed of the vertical scroll (%) |
+| Horizontal scroll speed | `horizontalScrollSpeed` | 10-200 | `100` | The speed of the horizontal scroll (%) |
 | Inertial Scroll | `inertialScroll` | | `false` | Keeps scrolling after a flick of the ball |
 | Strength | `inertialScrollStrength` | 1-10 | `5` | How long it goes on (the larger, the longer) |
 | Vertical scroll threshold | `verticalThreshold` | 0-500 | `0` | A vertical move up to this does not scroll |

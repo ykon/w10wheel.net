@@ -135,8 +135,8 @@ let ``it goes on at the speed of its direction, not taken twice`` () =
     let horizontal = total coastH 20 0
     // A little less than the proportion at a low speed: it ends at the same speed. None at all if it
     // starts below that.
-    for strength, ways in [ 1, [ 0; 11; 27; 88 ]; 5, [ 2; 48; 106; 335 ] ] do
-        for speed, way in List.zip [ 10; 50; 100; 300 ] ways do
+    for strength, ways in [ 1, [ 0; 11; 27; 57 ]; 5, [ 2; 48; 106; 220 ] ] do
+        for speed, way in List.zip [ 10; 50; 100; 200 ] ways do
             Assert.InRange(vertical strength (speed, 100), way - 1, way + 1)
             Assert.InRange(horizontal strength (100, speed), way - 1, way + 1)
             Assert.False(glideTimerRunning ())

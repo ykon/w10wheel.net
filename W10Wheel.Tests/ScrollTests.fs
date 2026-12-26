@@ -68,7 +68,7 @@ let ``at any speed the deltas add up to the moves by it, also turning back`` () 
     start ()
     setAccel false
     let random = Random(1)
-    for speed in 75 :: [ 10 .. 10 .. 300 ] do
+    for speed in 75 :: [ 10 .. 10 .. 200 ] do
         setSpeeds speed speed
         let moves = [ for _ in 1 .. 200 -> random.Next(-6, 9) ]
         let expected = List.sum moves * speed
@@ -79,7 +79,7 @@ let ``at any speed the deltas add up to the moves by it, also turning back`` () 
 let ``a higher speed sends more`` () =
     start ()
     // 2.6 by the accel table, sent as 2: a speed of 90 must not send more than 100 does
-    let totals = [ for speed in 10 .. 10 .. 300 ->
+    let totals = [ for speed in 10 .. 10 .. 200 ->
                     setSpeeds speed 100
                     List.sum (scrollDown (List.replicate 50 2)) ]
     Assert.Equal(100, totals.[9])
@@ -111,12 +111,12 @@ let ``the speeds are not used in Real Wheel Mode`` () =
     let usual = sentAt 100
     Assert.NotEmpty(fst usual)
     Assert.NotEmpty(snd usual)
-    for speed in [ 10; 300 ] do
+    for speed in [ 10; 200 ] do
         Assert.Equal(usual, sentAt speed)
 
 [<Fact>]
 let ``the thresholds are of the moves, whatever the speeds`` () =
-    for speed in [ 10; 300 ] do
+    for speed in [ 10; 200 ] do
         start ()
         setAccel false
         Ctx.ForTests.setNumber DataID.verticalThreshold 20
@@ -132,7 +132,7 @@ let ``the direction chosen by VH Adjuster is that of the moves, whatever the spe
     start ()
     setAccel false
     Ctx.ForTests.setBoolean DataID.vhAdjusterMode true
-    setSpeeds 10 300
+    setSpeeds 10 200
     Assert.Equal((( [ -2 ], [] )), scroll [ 10, 20 ])
 
 [<Fact>]
@@ -143,12 +143,12 @@ let ``no delta more than a wheel message holds, and the rest of it is not sent l
         setReverse reversed reversed
         let side = if reversed then -1 else 1
         for d in [ 1; -1 ] do
-            // M5: 12000, 36000 at 300
+            // M5: 19200, 38400 at 200
             setSpeeds 100 100
-            Assert.Equal<int list>([ side * d * 12000 ], scrollDown [ d * 2500 ])
-            setSpeeds 300 300
-            for sent in [ scrollDown [ d * 2500; d ]; scrollRight [ d * 2500; d ] ] do
-                Assert.Equal<int list>([ side * d * largest; side * d * 3 ], sent)
+            Assert.Equal<int list>([ side * d * 19200 ], scrollDown [ d * 4000 ])
+            setSpeeds 200 200
+            for sent in [ scrollDown [ d * 4000; d ]; scrollRight [ d * 4000; d ] ] do
+                Assert.Equal<int list>([ side * d * largest; side * d * 2 ], sent)
             // At 100 too, and the largest move of all
             setSpeeds 100 100
             for sent in [ scrollDown [ d * 10000; d * Int32.MaxValue ]; scrollRight [ d * 10000; d * Int32.MaxValue ] ] do
@@ -159,10 +159,10 @@ let ``a custom table with large multipliers keeps the direction`` () =
     start ()
     Ctx.ForTests.setCustomTable [| 1; 5 |] [| 100.0; 1e12 |]
     Ctx.ForTests.setBoolean DataID.customAccelTable true
-    setSpeeds 300 300
+    setSpeeds 200 200
     for d in [ 1; -1 ] do
         for sent in [ scrollDown [ d; d * 5 ]; scrollRight [ d; d * 5 ] ] do
-            Assert.Equal<int list>([ d * 300; d * 32767 ], sent)
+            Assert.Equal<int list>([ d * 200; d * 32767 ], sent)
 
 // The settings of a scroll in each of its ways, with the moves to give to it
 let private ways: (string * (unit -> unit) * (int * int) list) list =
@@ -215,20 +215,20 @@ let ``the speeds are loaded, an invalid one is its default, and Reset sets them 
     Assert.Equal((100, 100), speeds ())
 
     // Not only the tens of the slider
-    for v, h in [ 10, 300; 300, 10; 75, 123 ] do
+    for v, h in [ 10, 200; 200, 10; 75, 123 ] do
         reloadLines [ sprintf "verticalScrollSpeed=%d" v; sprintf "horizontalScrollSpeed=%d" h ]
         Assert.Equal((v, h), speeds ())
-    for s in [ "9"; "301"; "fast"; "-50" ] do
+    for s in [ "9"; "201"; "fast"; "-50" ] do
         reloadLines [ "verticalScrollSpeed=" + s; "horizontalScrollSpeed=50" ]
         Assert.Equal((100, 50), speeds ())
 
     // Stored as set, read back
-    setSpeeds 40 250
+    setSpeeds 40 150
     Ctx.storeProperties ()
     Assert.Contains("verticalScrollSpeed=40", fileText ())
-    Assert.Contains("horizontalScrollSpeed=250", fileText ())
+    Assert.Contains("horizontalScrollSpeed=150", fileText ())
     Assert.True(Ctx.ForTests.reloadProperties ())
-    Assert.Equal((40, 250), speeds ())
+    Assert.Equal((40, 150), speeds ())
 
     Ctx.ForTests.resetToDefaults ()
     Assert.Equal((100, 100), speeds ())

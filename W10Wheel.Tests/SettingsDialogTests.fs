@@ -1204,21 +1204,21 @@ let ``the number of a slider does not move what is beside it`` () =
         finally
             form.Dispose())
 
-// The slider of a speed: from 10 to 300 by 10, in percent. A speed between the steps (set in the
+// The slider of a speed: from 10 to 200 by 10, in percent. A speed between the steps (set in the
 // file) is kept until it is moved.
 let private withSpeedSlider (first: int) (test: Form -> SliderBox.SliderBox -> ResizeArray<int> -> int ref -> unit) =
     let numbers = ResizeArray<int>()
     let number = ref first
     let chosen = ref 0
     withDialog (fun d ->
-        (d.AddPage "Page").AddSlider("Speed", 10, 300, (fun () -> number.Value), (fun n -> number.Value <- n; numbers.Add n),
+        (d.AddPage "Page").AddSlider("Speed", 10, 200, (fun () -> number.Value), (fun n -> number.Value <- n; numbers.Add n),
                                      step = 10, unit = "%", chosen = (fun () -> chosen.Value <- chosen.Value + 1), tip = LONG))
         (fun form -> test form (sliderOf form) numbers chosen)
 
 [<Fact>]
 let ``the keys and the wheel move a slider by its step, also from between two`` () =
-    for key, expected in [ Keys.Right, 85; Keys.Up, 85; Keys.Left, 65; Keys.Down, 65; Keys.PageUp, 105; Keys.PageDown, 45
-                           Keys.Home, 10; Keys.End, 300 ] do
+    for key, expected in [ Keys.Right, 85; Keys.Up, 85; Keys.Left, 65; Keys.Down, 65; Keys.PageUp, 95; Keys.PageDown, 55
+                           Keys.Home, 10; Keys.End, 200 ] do
         withSpeedSlider 75 (fun form slider numbers _ ->
             form.ActiveControl <- slider
             press slider key
@@ -1226,7 +1226,7 @@ let ``the keys and the wheel move a slider by its step, also from between two`` 
     withSpeedSlider 75 (fun form slider numbers _ ->
         slider.Focus() |> ignore
         for delta in [ 120; -240; 3000; -6000 ] do sendWheel slider delta
-        Assert.Equal<int list>([ 85; 65; 300; 10 ], List.ofSeq numbers))
+        Assert.Equal<int list>([ 85; 65; 200; 10 ], List.ofSeq numbers))
 
 [<Fact>]
 let ``the mouse sets a slider to its steps, a click on the thumb leaves a number between two`` () =
@@ -1234,7 +1234,7 @@ let ``the mouse sets a slider to its steps, a click on the thumb leaves a number
         let last = slider.ClientSize.Width - 1
         // The places of the ends: found by going out of it, then the thumb at 75
         let inset = slider.LogicalToDeviceUnits 11
-        let at (n: int) = inset + (slider.ClientSize.Width - 2 * inset) * (n - 10) / 290
+        let at (n: int) = inset + (slider.ClientSize.Width - 2 * inset) * (n - 10) / 190
         // Pressed on the thumb and released, the mouse moved up or down only: nothing set
         for x in [ at 75; at 75 + 2; at 75 - 2 ] do
             sendMouse slider WM_LBUTTONDOWN x
@@ -1245,19 +1245,19 @@ let ``the mouse sets a slider to its steps, a click on the thumb leaves a number
         Assert.Equal(75, slider.Value)
         Assert.Equal(3, chosen.Value)
         // Pressed beside the thumb: to the nearest step
-        sendMouse slider WM_LBUTTONDOWN (at 203)
-        Assert.Equal(200, slider.Value)
+        sendMouse slider WM_LBUTTONDOWN (at 163)
+        Assert.Equal(160, slider.Value)
         sendMouse slider WM_MOUSEMOVE last
         sendMouse slider WM_MOUSEMOVE (last + 500)
         sendMouse slider WM_MOUSEMOVE -500
         sendMouse slider WM_LBUTTONUP -500
         Assert.Equal(10, slider.Value)
-        Assert.Contains(300, numbers)
+        Assert.Contains(200, numbers)
         Assert.All(numbers, fun n -> Assert.Equal(0, n % 10)))
     // Dragged by the thumb: to the steps, back at the place of the press too
     withSpeedSlider 75 (fun form slider numbers _ ->
         let inset = slider.LogicalToDeviceUnits 11
-        let x = inset + (slider.ClientSize.Width - 2 * inset) * 65 / 290
+        let x = inset + (slider.ClientSize.Width - 2 * inset) * 65 / 190
         sendMouse slider WM_LBUTTONDOWN x
         sendMouse slider WM_MOUSEMOVE (x + 40)
         Assert.True(slider.Value > 100 && slider.Value % 10 = 0, string slider.Value)
@@ -1338,11 +1338,11 @@ let ``the speeds and the reverse scrolls in the Scroll page`` () =
 
             // Each its own, the other as it was
             let set () = Ctx.getVerticalScrollSpeed (), Ctx.getHorizontalScrollSpeed ()
-            for slider, expected in List.zip speeds [ 130, 100; 100, 130 ] do
+            for slider, expected in List.zip speeds [ 120, 100; 100, 120 ] do
                 Assert.True(slider.Enabled)
                 Assert.Equal(100, slider.Value)
                 press slider Keys.PageUp
-                Assert.Equal(130, slider.Value)
+                Assert.Equal(120, slider.Value)
                 Assert.Equal(expected, set ())
                 press slider Keys.PageDown
                 Assert.Equal((100, 100), set ())

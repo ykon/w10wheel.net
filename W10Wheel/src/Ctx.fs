@@ -1651,8 +1651,8 @@ let private applyProperties () =
     setNum DataID.scrollLocktime 150 500
     setNum DataID.verticalThreshold 0 500
     setNum DataID.horizontalThreshold 0 500
-    setNum DataID.verticalScrollSpeed 10 300
-    setNum DataID.horizontalScrollSpeed 10 300
+    setNum DataID.verticalScrollSpeed 10 200
+    setNum DataID.horizontalScrollSpeed 10 200
 
     setNum DataID.wheelDelta 10 500
     setNum DataID.vWheelMove 10 500
@@ -2687,7 +2687,7 @@ let private createSettingsDialog () =
     // Not with Real Wheel Mode (Windows.initScroll): a setting of another page, told by the note
     let directUsed () = not (isRealWheelMode())
     let addSpeed id shownIf tip =
-        scroll.AddSlider(numberLabel id, 10, 300, (fun () -> getNumberOfName id), setNumberOfName id,
+        scroll.AddSlider(numberLabel id, 10, 200, (fun () -> getNumberOfName id), setNumberOfName id,
                          step = 10, unit = "%", enabled = directUsed, shownIf = shownIf, tip = tip, key = id)
     addSpeed DataID.verticalScrollSpeed always "Changes the speed of the vertical scroll"
     addSpeed DataID.horizontalScrollSpeed isHorizontalScroll "Changes the speed of the horizontal scroll"
