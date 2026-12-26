@@ -462,18 +462,20 @@ let ``a number being typed is dropped by a reload at once, not stored by what co
 
 [<Fact>]
 let ``a change waiting to be stored is dropped by a reload`` () =
-    // Default without a file: the store would make it, with nothing changed
     withFiles [ GAME, [ "uiLanguage=en" ] ] (fun () ->
         Ctx.switchPropertiesTo Properties.DEFAULT_DEF
-        let noFile () = Assert.False(File.Exists(fileOf Properties.DEFAULT_DEF))
-        noFile ()
         let before = Ctx.getPollTimeout ()
         withDialog (fun d ->
+            // The stores counted: one with nothing changed writes nothing, the file would not tell it
+            let stores = ref 0
+            d.Changed <- (fun () ->
+                stores.Value <- stores.Value + 1
+                Ctx.storeProperties ())
             let box = timeoutBox d
             box.Value <- 321M
             Ctx.reloadProperties ()
             pumpFor 500
-            noFile ()
+            Assert.Equal(0, stores.Value)
             Assert.Equal(before, Ctx.getPollTimeout ())
             Assert.Equal(decimal before, box.Value)
 
@@ -482,7 +484,8 @@ let ``a change waiting to be stored is dropped by a reload`` () =
             Ctx.reloadProperties ()
             Ctx.switchPropertiesTo GAME
             pumpFor 500
-            noFile ()
+            Assert.Equal(0, stores.Value)
+            Assert.False(File.Exists(fileOf Properties.DEFAULT_DEF))
             Assert.DoesNotContain("322", read GAME)
             Ctx.switchPropertiesTo Properties.DEFAULT_DEF
             pump ()
@@ -492,17 +495,19 @@ let ``a change waiting to be stored is dropped by a reload`` () =
             languages.SelectedIndex <- 1 - languages.SelectedIndex
             Ctx.reloadProperties ()
             pumpFor 500
-            noFile ()
+            Assert.Equal(0, stores.Value)
 
             // Changed after the reload: stored
             box.Value <- 323M
             pumpFor 500
+            Assert.Equal(1, stores.Value)
             Assert.Contains("pollTimeout=323", read Properties.DEFAULT_DEF)
 
             // Also before the dialog is refreshed
             Ctx.reloadProperties ()
             box.Value <- 324M
             pumpFor 500
+            Assert.Equal(2, stores.Value)
             Assert.Equal(324M, box.Value)
             Assert.Contains("pollTimeout=324", read Properties.DEFAULT_DEF)))
 
