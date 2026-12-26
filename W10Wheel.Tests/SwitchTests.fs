@@ -482,10 +482,8 @@ let ``a change waiting to be stored is dropped by a reload`` () =
             Ctx.reloadProperties ()
             Ctx.switchPropertiesTo GAME
             pumpFor 500
-            // The switch stores Default (its first store), without the number
-            Assert.DoesNotContain("322", read Properties.DEFAULT_DEF)
+            noFile ()
             Assert.DoesNotContain("322", read GAME)
-            File.Delete(fileOf Properties.DEFAULT_DEF)
             Ctx.switchPropertiesTo Properties.DEFAULT_DEF
             pump ()
 
@@ -499,7 +497,38 @@ let ``a change waiting to be stored is dropped by a reload`` () =
             // Changed after the reload: stored
             box.Value <- 323M
             pumpFor 500
-            Assert.Contains("pollTimeout=323", read Properties.DEFAULT_DEF)))
+            Assert.Contains("pollTimeout=323", read Properties.DEFAULT_DEF)
+
+            // Also before the dialog is refreshed
+            Ctx.reloadProperties ()
+            box.Value <- 324M
+            pumpFor 500
+            Assert.Equal(324M, box.Value)
+            Assert.Contains("pollTimeout=324", read Properties.DEFAULT_DEF)))
+
+[<Fact>]
+let ``Default without a file is not made by leaving it unchanged`` () =
+    withFiles [ GAME, [ "uiLanguage=en" ] ] (fun () ->
+        let noFile () = Assert.False(File.Exists(fileOf Properties.DEFAULT_DEF))
+        Ctx.switchPropertiesTo Properties.DEFAULT_DEF
+        Ctx.switchPropertiesTo GAME
+        Assert.Equal(GAME, selected ())
+        noFile ()
+
+        // The lists of programs have files of their own
+        Ctx.switchPropertiesTo Properties.DEFAULT_DEF
+        Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+        Ctx.switchPropertiesTo GAME
+        Assert.Equal<string[]>([| EXCLUDED_PROGRAM |], File.ReadAllLines(Properties.getExclusionsPath Properties.DEFAULT_DEF))
+        noFile ()
+
+        // Changed: all the settings are written
+        Ctx.switchPropertiesTo Properties.DEFAULT_DEF
+        Assert.Equal<string[]>([| EXCLUDED_PROGRAM |], Ctx.getExcludedPrograms ())
+        Ctx.ForTests.setNumber DataID.pollTimeout 321
+        Ctx.switchPropertiesTo GAME
+        Assert.Contains("pollTimeout=321", read Properties.DEFAULT_DEF)
+        Assert.Contains("verticalThreshold=", read Properties.DEFAULT_DEF))
 
 [<Fact>]
 let ``no switch until the error of the properties not read at startup is closed`` () =

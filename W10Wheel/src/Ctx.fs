@@ -1839,8 +1839,9 @@ let private applyLoaded (writtenLists: string[] list option): string option =
     hookError
 
 // The switches of the properties under way, and the errors of a load being shown (or to be: the
-// keyboard hook, the file not read at startup): the properties are not switched from outside the settings dialog meanwhile
-// (isSwitchBlocked). Counted: they may overlap (e.g. the errors of two loads). On the UI thread.
+// keyboard hook, the file not read at startup): the properties are not switched from outside the
+// settings dialog meanwhile (isSwitchBlocked). Counted: they may overlap (e.g. the errors of two
+// loads). On the UI thread.
 let mutable private switchHolds = 0
 
 // Held from now until what is returned is called (once: again does nothing)
@@ -1962,8 +1963,9 @@ let private changedSettings (current: Properties.Properties) =
 // Only the settings changed since they were loaded (or stored) are written, in the file as it is
 // now: what was edited in it meanwhile (other settings too), its other keys (e.g.
 // customAccelThreshold), its comments and the order of its lines are kept. A setting changed in
-// both is written. The file of Default not found is written with all the settings (the first
-// store). Other properties exist when they are loaded (see tryLoadProperties): their file not
+// both is written. The file of Default not found is written with all the settings once one has
+// changed (the first store), not before (e.g. switched to other properties, nothing changed).
+// Other properties exist when they are loaded (see tryLoadProperties): their file not
 // found has been renamed or deleted outside W10Wheel since. It is not written again (it would
 // come back under the old name, without the comments and the custom table): if settings have
 // changed, they are not stored, which is told (switching and restarting as administrator ask). Not
@@ -1982,24 +1984,22 @@ let storeProperties () =
             Debug.WriteLine("Not loaded properties")
         else
             let current = currentSettings ()
+            let changed = changedSettings current
             if not exists && name <> Properties.DEFAULT_DEF then
                 let notFound () = FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path)
                 // The lists changed are not stored either (not for these properties): told as their
                 // error, also if only they have changed (none if they are as stored)
                 for f in programListFiles do
                     f.file.storeError <- if f.Unstored then Some(notFound ()) else None
-                if not (changedSettings current).IsEmpty then
+                if not changed.IsEmpty then
                     raise (notFound ())
-                Debug.WriteLine("Properties file not found, not changed")
-            elif not exists then
+            if changed.IsEmpty then
+                Debug.WriteLine("Not changed properties")
+            elif exists then
+                current.Update(path, changed)
+            else
                 Debug.WriteLine("First write properties")
                 current.Store(path)
-            else
-                let changed = changedSettings current
-                if changed.IsEmpty then
-                    Debug.WriteLine("Not changed properties")
-                else
-                    current.Update(path, changed)
             storedSettings <- current
             propertiesFile.storeError <- None
     with

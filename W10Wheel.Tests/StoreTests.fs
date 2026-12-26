@@ -127,7 +127,7 @@ let ``do not ask again is stored in the properties selected, not in a new file o
 [<Fact>]
 let ``the lists of programs are read and stored though the properties are not read at startup``() =
     loadEmpty ()
-    Ctx.storeProperties ()
+    File.WriteAllText(propertiesPath (), "pollTimeout=300\r\n")
     Properties.writeExclusions (exclusionsPath ()) [| EXCLUDED_PROGRAM |]
     use _f = locked (propertiesPath ())
     Ctx.loadProperties ()
