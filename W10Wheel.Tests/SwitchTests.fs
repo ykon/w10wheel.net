@@ -450,3 +450,107 @@ let ``a command is refused, or does nothing once taken, while the properties can
         Assert.Equal(Properties.DEFAULT_DEF, selected ())
         (take GAME).Value ()
         Assert.Equal(GAME, selected ()))
+
+// The tray menu as it is when it opens, without showing it
+let private withTrayMenu (test: ContextMenuStrip -> (unit -> unit) -> unit) =
+    runOnSta (fun () ->
+        use menu = Ctx.ForTests.newTrayMenu ()
+        let opens () =
+            typeof<ToolStripDropDown>.GetMethod("OnOpening", Reflection.BindingFlags.Instance ||| Reflection.BindingFlags.NonPublic)
+                .Invoke(menu, [| ComponentModel.CancelEventArgs() |]) |> ignore
+        try test menu opens finally Ctx.ForTests.removeTrayMenu ())
+
+let private itemsOf (items: ToolStripItemCollection) =
+    items |> Seq.cast<ToolStripItem> |> Seq.choose (function :? ToolStripMenuItem as i -> Some i | _ -> None) |> List.ofSeq
+let private submenuOf (menu: ContextMenuStrip) = (itemsOf menu.Items).[2]
+let private shownIn (menu: ContextMenuStrip) =
+    itemsOf (submenuOf menu).DropDownItems |> List.map (fun i -> i.Text, i.Checked)
+
+[<Fact>]
+let ``the submenu of the properties lists them, those selected checked`` () =
+    withFiles [ Properties.DEFAULT_DEF, [ "uiLanguage=en" ] ] (fun () ->
+        withTrayMenu (fun menu opens ->
+            let sub = submenuOf menu
+            opens ()
+            // Only Default: not shown
+            Assert.False(sub.Available)
+
+            for name in [ "Test"; "a & b"; "Pause"; GAME ] do write name [ "uiLanguage=en" ]
+            opens ()
+            Assert.True(sub.Available)
+            Assert.True(sub.Enabled)
+            Assert.Equal<string list>([ "Settings..."; "Remap Settings..."; "Properties"; "Pause"; "About"; "Exit" ],
+                                      itemsOf menu.Items |> List.map (fun i -> i.Text))
+            Assert.Equal<(string * bool) list>(
+                [ "Default", true; "a && b", false; GAME, false; "Pause", false; "Test", false ], shownIn menu)
+
+            let old = itemsOf sub.DropDownItems
+            let mutable disposed = 0
+            for i in old do i.Disposed.Add(fun _ -> disposed <- disposed + 1)
+            old.[1].PerformClick()
+            Assert.Equal("a & b", selected ())
+            opens ()
+            Assert.Equal(old.Length, disposed)
+            Assert.Equal<(string * bool) list>(
+                [ "Default", false; "a && b", true; GAME, false; "Pause", false; "Test", false ], shownIn menu)
+
+            // The language changed: only Default is translated, once it opens again
+            Ctx.ForTests.setUILanguage DataID.Japanese
+            Assert.Equal("設定ファイル", sub.Text)
+            Assert.Equal("Pause", (itemsOf sub.DropDownItems).[3].Text)
+            opens ()
+            Assert.Equal<string list>([ "デフォルト"; "a && b"; GAME; "Pause"; "Test" ], shownIn menu |> List.map fst)
+            Ctx.ForTests.setUILanguage DataID.English
+
+            // The files deleted outside W10Wheel: still shown, none checked
+            for name in [ "Test"; "a & b"; "Pause"; GAME ] do File.Delete(fileOf name)
+            opens ()
+            Assert.True(sub.Available)
+            Assert.Equal<(string * bool) list>([ "Default", false ], shownIn menu)
+
+            // The list not read: Default and those selected
+            let userDir = Properties.USER_DIR
+            try
+                Properties.USER_DIR <- Path.Combine(userDir, "missing")
+                opens ()
+                Assert.Equal<(string * bool) list>([ "Default", false; "a && b", true ], shownIn menu)
+                Ctx.setSelectedProperties Properties.DEFAULT_DEF
+                opens ()
+                Assert.False(sub.Available)
+            finally
+                Properties.USER_DIR <- userDir))
+
+[<Fact>]
+let ``the items that would act during a switch are grayed`` () =
+    withFiles [ GAME, [ "uiLanguage=en" ]; "Test", [ "uiLanguage=en" ] ] (fun () ->
+        withTrayMenu (fun menu opens ->
+            let enabled () =
+                opens ()
+                itemsOf menu.Items |> List.map (fun i -> i.Enabled)
+            let all = [ true; true; true; true; true; true ]
+            Assert.Equal<bool list>(all, enabled ())
+
+            // The settings dialog, not opened by the switch: only the submenu
+            Ctx.ForTests.setRestarting true
+            try
+                Assert.Equal<bool list>([ true; true; false; true; true; true ], enabled ())
+            finally
+                Ctx.ForTests.setRestarting false
+
+            // An item clicked once the switch is refused (e.g. the menu left open meanwhile)
+            opens ()
+            let test = (itemsOf (submenuOf menu).DropDownItems).[2]
+            Ctx.ForTests.setRestarting true
+            try test.PerformClick() finally Ctx.ForTests.setRestarting false
+            Assert.Equal(GAME, selected ())
+
+            // During the error of a switch
+            let mutable during = []
+            answerDialog <- (fun _ ->
+                during <- enabled ()
+                true)
+            do
+                use _f = locked (fileOf "Test")
+                Ctx.switchPropertiesTo "Test"
+            Assert.Equal<bool list>([ false; true; false; true; false; true ], during)
+            Assert.Equal<bool list>(all, enabled ())))

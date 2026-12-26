@@ -3004,17 +3004,53 @@ let private createRemapMenuItem () =
     let item = createMenuItem_NonID "Remap Settings..."
     addClick item (fun _ -> showRemapDialog ())
 
+// The submenu of the properties, those selected checked
+let private createPropertiesMenuItem () =
+    let item = createMenuItem_NonID "Properties"
+    MenuStyle.applyToSubmenu item
+    item
+
+// Its items made again, each time the menu opens: the files may have been added or deleted. Not shown
+// while there is only Default to choose. The names are the user's: not translated with the language
+// (no Tag, see resetMenuText; Default is, being made again), and their & shown as it is (it would
+// underline the next character).
+let private updatePropertiesMenuItem (item: ToolStripMenuItem) =
+    let names = propertiesNames ()
+    let selected = getSelectedProperties()
+    let old = item.DropDownItems |> Seq.cast<ToolStripItem> |> Array.ofSeq
+    item.DropDownItems.Clear()
+    for i in old do i.Dispose()
+    for name in names do
+        let i = new ToolStripMenuItem((shownPropertiesName name).Replace("&", "&&"), Checked = (name = selected))
+        // Once the menu has closed, not in the click: a question may be shown until it is answered,
+        // and the menu opened again meanwhile disposes the item
+        i.Click.Add(fun _ -> InputThread.postUI (fun () -> switchPropertiesTo name))
+        item.DropDownItems.Add(i) |> ignore
+    item.Visible <- names <> [ DEFAULT_DEF ] || selected <> DEFAULT_DEF
+    item.Enabled <- not (isSwitchBlocked ())
+
 let private createContextMenuStrip (): ContextMenuStrip =
     let menu = new ContextMenuStrip()
+    let settings = createSettingsMenuItem()
+    let properties = createPropertiesMenuItem()
+    let info = createInfoMenuItem()
+    // Before MenuStyle.apply: it spaces the items shown when the menu opens
+    menu.Opening.Add(fun _ ->
+        updatePropertiesMenuItem properties
+        // Not opened during a switch or the error of a load: their questions and errors have no owner
+        // if the settings dialog is not shown, a setting could be changed meanwhile
+        settings.Enabled <- (switchHolds = 0)
+        info.Enabled <- (switchHolds = 0))
     MenuStyle.apply menu
     let add = fun (item: ToolStripMenuItem) -> menu.Items.Add(item) |> ignore
     // The settings are in the dialog. Pause is also switched by a double click on the icon.
-    add (createSettingsMenuItem())
+    add settings
     add (createRemapMenuItem())
+    add properties
     add (createPauseMenuItem())
     addSeparator menu.Items
 
-    add (createInfoMenuItem())
+    add info
     add (createExitMenuItem())
 
     menu
@@ -3206,6 +3242,12 @@ module internal ForTests =
     let resetToDefaults () = resetToDefaults ()
     // While UAC is answered (restartAsAdminWith)
     let setRestarting (b: bool) = restarting <- b
+    // The menu of the tray icon (not shown), its texts translated with the language
+    let newTrayMenu () =
+        notifyIcon.ContextMenuStrip <- createContextMenuStrip ()
+        notifyIcon.ContextMenuStrip
+    let removeTrayMenu () = notifyIcon.ContextMenuStrip <- null
+    let setUILanguage (lang: string) = setUILanguage lang
     // A settings dialog of its own (not that of the menu, kept once made)
     let newSettingsDialog () = createSettingsDialog ()
     // The remap dialog of the menu (made on first use, as when it is opened)
