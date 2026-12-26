@@ -2563,10 +2563,13 @@ type SettingsDialog(conv: string -> string) =
     // A number being typed is dropped now, not by the refresh: what comes before it would set the
     // number and store it over the file just read (a switch taken with a Reload: CommitChanges; the
     // dialog closed). Its box takes it (while refreshing: not set), and shows the setting once
-    // refreshed.
+    // refreshed. A change waiting to be stored is not stored either (it is not the setting any more):
+    // the store would make the file of Default if there is none.
     member _.RefreshAllLater (after: unit -> unit) =
         if form.IsHandleCreated then
             withRefreshing (fun () -> commitNumbers form)
+            changedTimer.Stop()
+            unstored <- false
             form.BeginInvoke(Action(fun () ->
                 try
                     if not form.IsDisposed then

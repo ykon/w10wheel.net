@@ -458,6 +458,47 @@ let ``a number being typed is dropped by a reload at once, not stored by what co
             Ctx.switchPropertiesTo "Test"
             Assert.Contains("pollTimeout=123", read GAME)))
 
+[<Fact>]
+let ``a change waiting to be stored is dropped by a reload`` () =
+    // Default without a file: the store would make it, with nothing changed
+    withFiles [ GAME, [ "uiLanguage=en" ] ] (fun () ->
+        Ctx.switchPropertiesTo Properties.DEFAULT_DEF
+        let noFile () = Assert.False(File.Exists(fileOf Properties.DEFAULT_DEF))
+        noFile ()
+        let before = Ctx.getPollTimeout ()
+        withDialog (fun d ->
+            let box = timeoutBox d
+            box.Value <- 321M
+            Ctx.reloadProperties ()
+            pumpFor 500
+            noFile ()
+            Assert.Equal(before, Ctx.getPollTimeout ())
+            Assert.Equal(decimal before, box.Value)
+
+            // With --sendLoadProp right after it
+            box.Value <- 322M
+            Ctx.reloadProperties ()
+            Ctx.switchPropertiesTo GAME
+            pumpFor 500
+            // The switch stores Default (its first store), without the number
+            Assert.DoesNotContain("322", read Properties.DEFAULT_DEF)
+            Assert.DoesNotContain("322", read GAME)
+            File.Delete(fileOf Properties.DEFAULT_DEF)
+            Ctx.switchPropertiesTo Properties.DEFAULT_DEF
+            pump ()
+
+            // The language: stored once the texts are changed
+            let languages = all d.Form |> Seq.pick (function :? ComboBox as c when c.Items.Contains "English" -> Some c | _ -> None)
+            languages.SelectedIndex <- 1 - languages.SelectedIndex
+            Ctx.reloadProperties ()
+            pumpFor 500
+            noFile ()
+
+            // Changed after the reload: stored
+            box.Value <- 323M
+            pumpFor 500
+            Assert.Contains("pollTimeout=323", read Properties.DEFAULT_DEF)))
+
 // What --sendLoadProp has W10Wheel do later (W10Message), None if it is refused
 let private take (name: string) = W10Message.ForTests.withLoadPropData name W10Message.ForTests.takeLoadProp
 

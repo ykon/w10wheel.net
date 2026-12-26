@@ -2224,8 +2224,8 @@ let mutable private restarting = false
 let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
     if not restarting then
         restarting <- true
-        // The button grayed until the answer
-        refreshSettingsDialog()
+        // The button grayed until the answer (nothing is loaded: a number being typed is kept)
+        refreshSettingsLater()
         refreshRemapAdmin()
         // Stored first: the new instance reads them (again when this one has exited, which does not
         // store them). If some could not be (e.g. a read-only file), the new one would load the file
@@ -2234,7 +2234,7 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
         if not (confirmUnstoredLoss owner "Restarting loses the changes that could not be saved."
                                     "Restart as administrator") then
             restarting <- false
-            refreshSettingsDialog()
+            refreshSettingsLater()
             refreshRemapAdmin()
         else
             let ui = SynchronizationContext.Current
@@ -2246,7 +2246,7 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
                     | AdminCanceled
                     | AdminFailed _ ->
                         restarting <- false
-                        refreshSettingsDialog()
+                        refreshSettingsLater()
                         refreshRemapAdmin()
                         match res with
                         | AdminFailed e -> Dialog.errorMessageE e
