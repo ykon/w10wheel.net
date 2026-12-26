@@ -9,6 +9,10 @@
     [<Literal>]
     let horizontalThreshold = "horizontalThreshold"
     [<Literal>]
+    let verticalScrollSpeed = "verticalScrollSpeed"
+    [<Literal>]
+    let horizontalScrollSpeed = "horizontalScrollSpeed"
+    [<Literal>]
     let wheelDelta = "wheelDelta"
     [<Literal>]
     let vWheelMove = "vWheelMove"
@@ -34,6 +38,8 @@
     let horizontalScroll = "horizontalScroll"
     [<Literal>]
     let reverseScroll = "reverseScroll"
+    [<Literal>]
+    let reverseHorizontalScroll = "reverseHorizontalScroll"
     [<Literal>]
     let quickFirst = "quickFirst"
     [<Literal>]

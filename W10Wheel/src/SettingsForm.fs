@@ -926,9 +926,12 @@ type internal SearchPage() =
     // while the search shows some of the entries only.
     member this.ShowUsed () =
         let shown = [| for e in this.Entries -> e.Shown |]
-        Seq.iter2 (fun (e: SearchEntry) b ->
-            for row in e.Rows do row.Show b
-            for part, used in e.Parts do part.Show(e.Found || used())) this.Entries shown
+        // A row of several entries (AddStatus) is shown with any of them
+        let rows = Collections.Generic.HashSet<PageRow>(HashIdentity.Reference)
+        Seq.iter2 (fun (e: SearchEntry) b -> if b then rows.UnionWith e.Rows) this.Entries shown
+        for e in this.Entries do
+            for row in e.Rows do row.Show(rows.Contains row)
+            for part, used in e.Parts do part.Show(e.Found || used())
         let filtered = this.Entries |> Seq.exists (fun e -> not e.Listed)
         // The entry after the last space shown
         let mutable from = 0
@@ -1216,14 +1219,17 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             retext = ignore }
         keyTipOn ([ check; input; choice ] @ (Option.toList value |> List.map (fun v -> v :> Control))) key
 
-    // A slider (SliderBox) of a number from low to up, by its name engText, and its number, to be shown
-    // before it: for a number that means little by itself (e.g. a strength, a volume). For the others:
+    // A slider (SliderBox) of a number from low to up by step, by its name engText, and its number with
+    // its unit (e.g. %), to be shown before it: for a number that means little by itself (e.g. a
+    // strength, a volume). For the others:
     // AddNumber. chosen: called when the user has chosen a number, at each change by the keys or the
     // wheel, but once at the end of a drag (e.g. to play it).
-    let slider (engText: string) (low: int) (up: int) (get: unit -> int) (set: int -> unit) (chosen: unit -> unit) =
-        let s = new SliderBox.SliderBox(low, up, Anchor = AnchorStyles.Right)
+    let slider (engText: string) (low: int) (up: int) (step: int) (unit: string)
+               (get: unit -> int) (set: int -> unit) (chosen: unit -> unit) =
+        let s = new SliderBox.SliderBox(low, up, step, Anchor = AnchorStyles.Right)
         let value = new Label(AutoSize = true, Anchor = AnchorStyles.Right, TextAlign = ContentAlignment.MiddleRight)
-        let showValue () = value.Text <- string s.Value
+        let textOf (n: int) = string n + unit
+        let showValue () = value.Text <- textOf s.Value
         s.ValueChanged.Add(fun _ ->
             showValue ()
             // Applied at once, stored a little later: a drag changes it many times (as AddNumber)
@@ -1241,7 +1247,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 s.AccessibleName <- conv engText
                 // As wide as the widest number: the texts beside it keep their place
                 value.MinimumSize <- Size.Empty
-                value.Text <- string up
+                value.Text <- textOf up
                 value.MinimumSize <- Size(value.GetPreferredSize(Size.Empty).Width, 0)
                 showValue ()) }
         s, value
@@ -1322,13 +1328,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     member _.AddCheckSlider (engText: string, get: unit -> bool, set: bool -> unit, choiceText: string,
                              low: int, up: int, getNumber: unit -> int, setNumber: int -> unit,
                              ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
-        let s, value = slider choiceText low up getNumber setNumber ignore
+        let s, value = slider choiceText low up 1 "" getNumber setNumber ignore
         switchWith engText get set choiceText [] (Some value) s enabled shownIf tip key
 
-    // A number set with a slider in its card (slider). enabled, shownIf: as AddCheck.
+    // A number set with a slider in its card (slider), by step (1 if none), with its unit (e.g. %).
+    // enabled, shownIf: as AddCheck.
     member _.AddSlider (engText: string, low: int, up: int, get: unit -> int, set: int -> unit,
-                        ?chosen: unit -> unit, ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
-        let s, value = slider engText low up get set (defaultArg chosen ignore)
+                        ?step: int, ?unit: string, ?chosen: unit -> unit, ?enabled: unit -> bool,
+                        ?shownIf: unit -> bool, ?tip: string, ?key: string) =
+        let s, value = slider engText low up (defaultArg step 1) (defaultArg unit "") get set (defaultArg chosen ignore)
         let c = card [ engText ] (Some(label engText)) None tip (Some(side [ value; s ])) None false key
         // Not active: the slider disabled, its number grayed as the name
         c.Inputs <- [ s ]
@@ -1423,11 +1431,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
     // A note that follows the settings (getNote: its kind and its text, already converted; None if
     // none): e.g. the state of the custom table. indent: as AddCheck. ofPage: of the page (e.g.
-    // scrolling disabled), else of the setting above it, shown with it and found with it by the search.
-    member _.AddStatus (getNote: unit -> (NoteKind * string) option, ?indent: bool, ?ofPage: bool) =
-        let row = addNote getNote (defaultArg indent false)
+    // scrolling disabled), else of the setting above it, shown with it and found with it by the search;
+    // settings: of how many above it (1 if none), shown with any of them.
+    member _.AddStatus (getNote: unit -> (NoteKind * string) option, ?indent: bool, ?ofPage: bool, ?settings: int) =
+        let row = PageRow(addNote getNote (defaultArg indent false))
         if not (defaultArg ofPage false) then
-            Seq.tryLast search.Entries |> Option.iter (fun e -> e.Rows.Add(PageRow row))
+            // One row in all of them: it knows whether it is shown
+            let entries = search.Entries
+            for i in max 0 (entries.Count - defaultArg settings 1) .. entries.Count - 1 do
+                entries.[i].Rows.Add row
 
     // A number in its card, its range under it. A number out of its range cannot be entered
     // (NumericUpDown keeps it in the range). enabled, shownIf: as AddCheck; unit: shown after the range (e.g.

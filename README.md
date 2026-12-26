@@ -204,7 +204,7 @@ Stopping the ball with your fingers does not stop it. It is not used in Real Whe
 
 ### Real Wheel Mode
 
-Scrolls a notch at a time, as a real wheel does. Use it for programs that do not respond well to small wheel values, or if you prefer to scroll step by step. The acceleration is not used in this mode.
+Scrolls a notch at a time, as a real wheel does. Use it for programs that do not respond well to small wheel values, or if you prefer to scroll step by step. The acceleration, the scroll speed and Inertial Scroll are not used in this mode.
 
 **Notch Sound** plays a click for each notch of the vertical scroll. Choose Ratchet, Click or Plastic, and the volume. Some of the clicks are skipped when you scroll fast.
 
@@ -243,7 +243,7 @@ Some programs do not scroll with a horizontal wheel, such as the file list of Ex
 
 - It is used when Horizontal Scroll is on.
 - In a window with no horizontal scroll bar, or with several (one for each pane, for example), the horizontal wheel is sent as usual.
-- The amount follows the Windows setting for the horizontal wheel (the number of characters to scroll) and the settings of W10Wheel such as the acceleration.
+- The amount follows the Windows setting for the horizontal wheel (the number of characters to scroll) and the settings of W10Wheel such as the acceleration and the scroll speed.
 - For a program running as administrator, W10Wheel must run as administrator too.
 - The "Open" and "Save As" dialogs of another program belong to that program, not to Explorer. To use it there, add that program.
 
@@ -411,12 +411,17 @@ The values of `targetVKCode`: `VK_TAB`, `VK_PAUSE`, `VK_CAPITAL` (Caps Lock), `V
 |---|---|---|---|---|
 | Cursor Change | `cursorChange` | | `true` | Changes the cursor in scroll mode |
 | Horizontal Scroll | `horizontalScroll` | | `true` | Scrolls horizontally too |
-| Reverse Scroll (Flip) | `reverseScroll` | | `false` | Reverses the direction |
+| Reverse Vertical Scroll | `reverseScroll` | | `false` | Reverses the direction of the vertical scroll |
+| Reverse Horizontal Scroll | `reverseHorizontalScroll` | | `false` | Reverses the direction of the horizontal scroll |
 | Swap Scroll (V.H) | `swapScroll` | | `false` | Swaps the vertical and the horizontal scroll |
+| Vertical scroll speed | `verticalScrollSpeed` | 10-200 | `100` | The speed of the vertical scroll (%) |
+| Horizontal scroll speed | `horizontalScrollSpeed` | 10-200 | `100` | The speed of the horizontal scroll (%) |
 | Inertial Scroll | `inertialScroll` | | `false` | Keeps scrolling after a flick of the ball |
 | Strength | `inertialScrollStrength` | 1-10 | `5` | How long it goes on (the larger, the longer) |
 | Vertical scroll threshold | `verticalThreshold` | 0-500 | `0` | A vertical move up to this does not scroll |
 | Horizontal scroll threshold | `horizontalThreshold` | 0-500 | `75` | A horizontal move up to this does not scroll. If it is too small, the vertical scroll becomes hard to use |
+
+If `reverseHorizontalScroll` is not in the file, or its value is not valid, it is the same as `reverseScroll`.
 
 The thresholds are compared with each move that the mouse reports, not with the total. A slow move is reported in small steps, so it is less likely to exceed them. These two thresholds are not used while VH Adjuster is on.
 
