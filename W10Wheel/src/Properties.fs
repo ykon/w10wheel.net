@@ -256,6 +256,24 @@ let getPath (name:string): string =
 let exists (name:string): bool =
     File.Exists(getPath name)
 
+// The one of names that is name: as it is, else as Windows compares the names of files (its case)
+let private pickName (names: string[]) (name: string): string option =
+    names |> Array.tryFind (fun n -> n = name)
+    |> Option.orElseWith (fun () -> names |> Array.tryFind (fun n -> Apps.entryComparer.Equals(n, name)))
+
+// The name of properties as in the list of their files (None if it is not in it): for a name got
+// from another program (--sendLoadProp), which may be less trusted than W10Wheel run as
+// administrator. No path is made of it: one with ..\ in it would be that of a file elsewhere.
+// Default always exists, only by this name (as findName).
+let findListed (name:string): string option =
+    if name = DEFAULT_DEF then
+        Some name
+    elif String.IsNullOrWhiteSpace(name) then
+        None
+    else
+        let names = try getPropFiles() |> Array.map getUserDefName with _ -> [||]
+        pickName names name
+
 // The name of existing properties as in their file name (None if they do not exist, as the file
 // system tells): name may differ in case (e.g. typed as an argument), which Windows ignores, but
 // not the list of the settings dialog, which compares the names (the selected properties would not
@@ -269,10 +287,7 @@ let findName (name:string): string option =
         None
     else
         let names = try getPropFiles() |> Array.map getUserDefName with _ -> [||]
-        names |> Array.tryFind (fun n -> n = name)
-        |> Option.orElseWith (fun () -> names |> Array.tryFind (fun n -> Apps.entryComparer.Equals(n, name)))
-        |> Option.defaultValue name
-        |> Some
+        pickName names name |> Option.defaultValue name |> Some
 
 let delete (name:string): unit =
     File.Delete(getPath name)

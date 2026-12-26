@@ -299,6 +299,13 @@ extern bool QueryFullProcessImageName([<In>]nativeint hProcess, [<In>]int32 dwFl
 [<DllImport("user32.dll")>]
 extern nativeint GetAncestor(nativeint hWnd, uint32 gaFlags)
 
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool IsWindowEnabled(nativeint hWnd)
+
+// The window of this thread that has captured the mouse, 0 if none
+[<DllImport("user32.dll")>]
+extern nativeint GetCapture()
+
 [<DllImport("user32.dll", SetLastError = true)>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool GetCursorPos(POINT& lpPoint);
 

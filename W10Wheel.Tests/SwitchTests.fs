@@ -93,6 +93,25 @@ let private typeIn (n: NumericUpDown) (text: string) =
 let private loseFocus (d: SettingsForm.SettingsDialog) =
     for n in numbers d do n.Value |> ignore
 
+[<System.Runtime.InteropServices.DllImport("user32.dll")>]
+extern bool private EnableWindow(nativeint hWnd, bool enable)
+
+let private WM_LBUTTONDOWN = 0x0201u
+let private WM_LBUTTONUP = 0x0202u
+let private at (x: int) (y: int) = nativeint ((y <<< 16) ||| x)
+let private send (c: Control) (msg: uint32) (lParam: nativeint) =
+    WinAPI.SendMessage(c.Handle, msg, (if msg = WM_LBUTTONDOWN then nativeint 1 else IntPtr.Zero), lParam) |> ignore
+
+// A file opened by another program that shares nothing: neither read nor written
+let private locked (path: string) =
+    new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)
+
+let private GAME = "Game"
+let private selected () = Ctx.getSelectedProperties ()
+
+let private NOT_SAVED = "The changes could not be saved"
+let private NOT_READ = "The properties file could not be read"
+
 let private HOOK_ERROR = "Failed keyboard hook install"
 let private KEYBOARD_ON = [ "uiLanguage=en"; "keyboardHook=True"; "targetVKCode=VK_PAUSE"; "pollTimeout=400" ]
 
@@ -145,3 +164,250 @@ let ``Reset to defaults removes the keyboard hook, with no error`` () =
         Assert.False(keyboardHooked)
         Assert.False(Ctx.isKeyboardHook ())
         Assert.Empty(takeErrorsShown ()))
+
+[<Fact>]
+let ``no switch until the error of the keyboard hook is closed`` () =
+    let game = "keyboardHook=True" :: "excludedPrograms=" :: KEYBOARD_ON
+    withFiles [ Properties.DEFAULT_DEF, [ "uiLanguage=en"; "keyboardHook=False"; "pollTimeout=250" ]
+                GAME, game; "Test", [ "uiLanguage=en" ] ] (fun () ->
+        File.WriteAllLines(Properties.getExclusionsPath GAME, [| EXCLUDED_PROGRAM |])
+        withDialog (fun d ->
+            keyboardHookFails <- true
+            let mutable seen = None
+            whileErrorShown <- (fun () ->
+                Ctx.switchPropertiesTo "Test"
+                seen <- Some(selected (), Ctx.getPollTimeout (), (timeoutBox d).Value,
+                             List.ofSeq (Ctx.getExcludedPrograms ()), Ctx.isSwitchBlocked ()))
+            Ctx.switchPropertiesTo GAME
+            // From the end of the load, the error not shown yet
+            Assert.Equal(None, seen)
+            Assert.True(Ctx.isSwitchBlocked ())
+            pump ()
+            Assert.Equal(Some(GAME, 400, 400M, [ EXCLUDED_PROGRAM ], true), seen)
+            Assert.Single(takeErrorsShown ()) |> ignore
+
+            // Closed
+            whileErrorShown <- ignore
+            Assert.False(Ctx.isSwitchBlocked ())
+            Ctx.switchPropertiesTo "Test"
+            Assert.Equal("Test", selected ()))
+
+        // Without the dialog, at startup too; released also if showing it fails
+        keyboardHookFails <- true
+        write "Test" KEYBOARD_ON
+        let mutable blocked = false
+        whileErrorShown <- (fun () ->
+            blocked <- Ctx.isSwitchBlocked ()
+            failwith "shown")
+        Assert.ThrowsAny<exn>(fun () -> Ctx.reloadProperties ()) |> ignore
+        Assert.True(blocked)
+        Assert.False(Ctx.isSwitchBlocked ())
+        blocked <- false
+        Ctx.loadProperties ()
+        Assert.False(Ctx.isSwitchBlocked ())
+        Assert.ThrowsAny<exn>(fun () -> Ctx.showStartupLoadError ()) |> ignore
+        Assert.True(blocked)
+        Assert.False(Ctx.isSwitchBlocked ()))
+
+[<Fact>]
+let ``a switch loads the settings and the lists of the properties, the changes stored in those before`` () =
+    withFiles [ Properties.DEFAULT_DEF, [ "uiLanguage=en"; "pollTimeout=250" ]
+                GAME, [ "uiLanguage=ja"; "pollTimeout=400"; "firstTrigger=MiddleTrigger" ] ] (fun () ->
+        File.WriteAllLines(Properties.getExclusionsPath GAME, [| EXCLUDED_PROGRAM |])
+        File.WriteAllLines(Properties.getListPath Properties.HSCROLL_EXT GAME, [| HSCROLL_PROGRAM; EXCLUDED_PROGRAM |])
+        Ctx.ForTests.setNumber DataID.pollTimeout 300
+        Ctx.switchPropertiesTo GAME
+        Assert.Equal(GAME, selected ())
+        Assert.Equal(400, Ctx.getPollTimeout ())
+        Assert.Equal(DataID.Japanese, Ctx.getUILanguage ())
+        Assert.Equal<string list>([ EXCLUDED_PROGRAM ], List.ofSeq (Ctx.getExcludedPrograms ()))
+        Assert.Equal<string list>([ HSCROLL_PROGRAM; EXCLUDED_PROGRAM ], List.ofSeq (Ctx.getHScrollPrograms ()))
+        Assert.Contains("pollTimeout=300", read Properties.DEFAULT_DEF)
+        Assert.Contains("pollTimeout=400", read GAME)
+        Assert.Empty(takeDialogsShown ()))
+
+[<Fact>]
+let ``nothing changes if the properties cannot be read, Default needs no file`` () =
+    withFiles [ GAME, [ "uiLanguage=en"; "pollTimeout=400" ]; "Test", [ "uiLanguage=en"; "pollTimeout=250" ] ] (fun () ->
+        let unchanged () =
+            Assert.Equal(GAME, selected ())
+            Assert.Equal(400, Ctx.getPollTimeout ())
+            Assert.Equal<string list>([ NOT_READ ], takeDialogsShown ())
+            Assert.False(Ctx.isSwitchBlocked ())
+        do
+            use _f = locked (fileOf "Test")
+            Ctx.switchPropertiesTo "Test"
+        unchanged ()
+        // Deleted since it was in the list
+        Ctx.switchPropertiesTo "Gone"
+        unchanged ()
+
+        // A list that cannot be read: switched, with a warning
+        File.WriteAllLines(Properties.getExclusionsPath "Test", [| EXCLUDED_PROGRAM |])
+        do
+            use _f = locked (Properties.getExclusionsPath "Test")
+            Ctx.switchPropertiesTo "Test"
+        Assert.Equal("Test", selected ())
+        Assert.Empty(Ctx.getExcludedPrograms ())
+        Assert.Equal(Some "The exclusions file could not be read: changes are not saved", Ctx.ForTests.storeStatus ())
+        Assert.Empty(takeDialogsShown ())
+
+        Ctx.switchPropertiesTo Properties.DEFAULT_DEF
+        Assert.Equal(Properties.DEFAULT_DEF, selected ())
+        Assert.False(File.Exists(fileOf Properties.DEFAULT_DEF)))
+
+[<Fact>]
+let ``a switch to the properties selected does not read them again`` () =
+    withFiles [ GAME, [ "uiLanguage=en"; "pollTimeout=400" ] ] (fun () ->
+        write GAME [ "uiLanguage=en"; "pollTimeout=250" ]
+        Ctx.switchPropertiesTo GAME
+        Assert.Equal(400, Ctx.getPollTimeout ()))
+
+[<Fact>]
+let ``the names are looked up in the list of the files only`` () =
+    withFiles [ GAME, []; "a b", []; " ", []; "default", []; "sub", [] ] (fun () ->
+        let found = Properties.findListed
+        Assert.Equal(Some GAME, found "Game")
+        Assert.Equal(Some GAME, found "gAME")
+        Assert.Equal(Some "a b", found "A b")
+        Assert.Equal(Some "Default", found "Default")
+        for name in [ "default"; "DEFAULT"; "Missing"; ""; " "; "  "; "\t"; "Gam"; "Game "; ".W10Wheel.Game.properties" ] do
+            Assert.Equal(None, found name)
+
+        // The files these would be the paths of exist
+        let dir = Directory.CreateDirectory(Path.Combine(Properties.USER_DIR, ".W10Wheel.x"))
+        try
+            for name in [ @"x\..\.W10Wheel.Game"; "x/../.W10Wheel.Game"; @"x\y" ] do
+                File.WriteAllText(fileOf @"x\y", "")
+                Assert.True(File.Exists(fileOf name))
+                Assert.Equal(None, found name)
+        finally
+            dir.Delete(true)
+
+        // The list not read: Default only
+        let userDir = Properties.USER_DIR
+        try
+            Properties.USER_DIR <- Path.Combine(userDir, "missing")
+            Assert.Equal(None, found GAME)
+            Assert.Equal(Some "Default", found "Default")
+        finally
+            Properties.USER_DIR <- userDir)
+
+[<Fact>]
+let ``the changes that cannot be stored are asked about, nothing else switches meanwhile`` () =
+    withFiles [ GAME, [ "uiLanguage=en"; "pollTimeout=400" ]
+                "Test", [ "uiLanguage=en"; "pollTimeout=250" ] ] (fun () ->
+        File.SetAttributes(fileOf GAME, FileAttributes.ReadOnly)
+        Ctx.ForTests.setNumber DataID.pollTimeout 300
+        let mutable blocked = []
+        let answer (ok: bool) =
+            answerDialog <- (fun _ ->
+                blocked <- Ctx.isSwitchBlocked () :: blocked
+                Ctx.switchPropertiesTo Properties.DEFAULT_DEF
+                Assert.Equal(GAME, selected ())
+                ok)
+        // Canceled
+        answer false
+        Ctx.switchPropertiesTo "Test"
+        Assert.Equal(GAME, selected ())
+        Assert.Equal(300, Ctx.getPollTimeout ())
+        Assert.Equal<string list>([ NOT_SAVED ], takeDialogsShown ())
+        Assert.False(Ctx.isSwitchBlocked ())
+
+        // While the error of the load is shown too
+        answer true
+        do
+            use _f = locked (fileOf "Test")
+            Ctx.switchPropertiesTo "Test"
+        Assert.Equal(GAME, selected ())
+        Assert.Equal<string list>([ NOT_SAVED; NOT_READ ], takeDialogsShown ())
+        Assert.Equal<bool list>([ true; true; true ], blocked)
+        Assert.False(Ctx.isSwitchBlocked ())
+
+        // Ended by an exception
+        answerDialog <- (fun _ -> failwith "shown")
+        Assert.ThrowsAny<exn>(fun () -> Ctx.switchPropertiesTo "Test") |> ignore
+        Assert.False(Ctx.isSwitchBlocked ())
+
+        answer true
+        Ctx.switchPropertiesTo "Test"
+        Assert.Equal("Test", selected ())
+        Assert.Equal(250, Ctx.getPollTimeout ())
+        Assert.Contains("pollTimeout=400", read GAME))
+
+[<Fact>]
+let ``no switch while something is being done in the settings dialog, or UAC is answered`` () =
+    withFiles [ Properties.DEFAULT_DEF, [ "uiLanguage=en" ]; GAME, [ "uiLanguage=en" ] ] (fun () ->
+        let refused () =
+            Assert.True(Ctx.isSwitchBlocked ())
+            Ctx.switchPropertiesTo GAME
+            Assert.Equal(Properties.DEFAULT_DEF, selected ())
+        Ctx.ForTests.setRestarting true
+        try refused () finally Ctx.ForTests.setRestarting false
+        Assert.False(Ctx.isSwitchBlocked ())
+
+        withDialog (fun d ->
+            // Only open
+            Assert.False(Ctx.isSwitchBlocked ())
+
+            // Disabled by Windows, as while a dialog is open over it
+            EnableWindow(d.Form.Handle, false) |> ignore
+            try refused () finally EnableWindow(d.Form.Handle, true) |> ignore
+            Assert.False(Ctx.isSwitchBlocked ())
+
+            d.SelectPage "Scroll"
+            pump ()
+            let slider = all d.Form |> Seq.pick (function :? SliderBox.SliderBox as s when s.Visible -> Some s | _ -> None)
+            send slider WM_LBUTTONDOWN (at (slider.Width / 2) (slider.Height / 2))
+            Assert.True(slider.Dragging)
+            refused ()
+            send slider WM_LBUTTONUP (at (slider.Width / 2) (slider.Height / 2))
+            Assert.False(Ctx.isSwitchBlocked ())
+
+            let number = numbers d |> List.find (fun n -> n.Visible)
+            let buttons = number.Controls |> Seq.cast<Control> |> Seq.find (fun c -> not (c :? TextBox))
+            send buttons WM_LBUTTONDOWN (at (buttons.Width / 4) (buttons.Height / 4))
+            refused ()
+            send buttons WM_LBUTTONUP (at (buttons.Width / 4) (buttons.Height / 4))
+            Assert.False(Ctx.isSwitchBlocked ())
+
+            Ctx.switchPropertiesTo GAME
+            Assert.Equal(GAME, selected ())))
+
+[<Fact>]
+let ``a number being typed or not stored yet goes to the properties before the switch`` () =
+    withFiles [ GAME, [ "uiLanguage=en"; "pollTimeout=400" ]
+                "Test", [ "uiLanguage=en"; "pollTimeout=250" ] ] (fun () ->
+        withDialog (fun d ->
+            let box = timeoutBox d
+            typeIn box "123"
+            Ctx.switchPropertiesTo "Test"
+            Assert.Contains("pollTimeout=123", read GAME)
+            pumpFor 500
+            Assert.Equal(250M, box.Value)
+            Assert.Equal(250, Ctx.getPollTimeout ())
+            Assert.Equal<string[]>([| "uiLanguage=en"; "pollTimeout=250" |], File.ReadAllLines(fileOf "Test"))
+
+            // Changed, its store waiting, to Default without a file: it is not made
+            box.Value <- 260M
+            Assert.Contains("pollTimeout=250", read "Test")
+            Ctx.switchPropertiesTo Properties.DEFAULT_DEF
+            Assert.Contains("pollTimeout=260", read "Test")
+            pumpFor 500
+            Assert.Equal(Properties.DEFAULT_DEF, selected ())
+            Assert.False(File.Exists(fileOf Properties.DEFAULT_DEF))
+
+            // A switch that fails: set and stored all the same
+            Ctx.switchPropertiesTo "Test"
+            pump ()
+            typeIn box "270"
+            do
+                use _f = locked (fileOf GAME)
+                Ctx.switchPropertiesTo GAME
+                loseFocus d
+            pumpFor 500
+            Assert.Equal<string list>([ NOT_READ ], takeDialogsShown ())
+            Assert.Equal("Test", selected ())
+            Assert.Equal(270, Ctx.getPollTimeout ())
+            Assert.Equal(270M, box.Value)
+            Assert.Contains("pollTimeout=270", read "Test")))

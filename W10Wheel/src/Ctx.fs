@@ -1009,6 +1009,11 @@ let private makeSetBooleanEvent id =
 let mutable private refreshSettingsDialog: unit -> unit = (fun () -> ())
 // The same, then what is given is run once the dialog is refreshed (at once if it is not made yet)
 let mutable private refreshSettingsDialogThen: (unit -> unit) -> unit = (fun after -> after ())
+// Of the settings dialog too, for a switch of the properties (switchProperties): its changes stored
+// (CommitChanges), whether something is being done in it (IsBusy), and the owner of the questions
+let mutable private commitSettingsDialog: unit -> unit = (fun () -> ())
+let mutable private isSettingsDialogBusy: unit -> bool = (fun () -> false)
+let mutable private settingsDialogIfShown: unit -> IWin32Window = (fun () -> null)
 let mutable private retextSettingsDialog: unit -> unit = (fun () -> ())
 let mutable private retextRemapDialog: unit -> unit = (fun () -> ())
 let mutable private refreshRemapAdmin: unit -> unit = (fun () -> ())
@@ -2042,11 +2047,12 @@ let private whyInvalidPropertiesName (name: string) =
     | None when Properties.exists name -> Some "Properties of this name already exist"
     | None -> None
 
-// A message of an action of the settings dialog, modal to and centered on it (owner)
+// A message of an action of the settings dialog, modal to and centered on it (owner: null if it is
+// not shown, see Host.showTaskDialog)
 let private showMessage (icon: TaskDialogIcon) (owner: IWin32Window) (heading: string) (text: string) =
     let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = icon, Heading = heading, Text = text)
     page.Buttons.Add(TaskDialogButton.OK)
-    TaskDialog.ShowDialog(owner, page, TaskDialogStartupLocation.CenterOwner) |> ignore
+    Host.showTaskDialog owner page |> ignore
 
 let private showError (owner: IWin32Window) (heading: string) (e: exn) =
     showMessage TaskDialogIcon.Error owner heading e.Message
@@ -2110,7 +2116,8 @@ let private addProperties (owner: IWin32Window) =
         | e -> Dialog.errorMessageE e
 
 // The confirmation of an action that cannot be undone, modal to and centered on owner (the settings
-// dialog): its button says what it does, and Cancel is the default (Enter does not do it by mistake)
+// dialog, null if it is not shown): its button says what it does, and Cancel is the default (Enter
+// does not do it by mistake)
 let private confirmWith (icon: TaskDialogIcon) (owner: IWin32Window) (heading: string) (text: string) (actionText: string) =
     let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = icon,
                               Heading = heading, Text = text, AllowCancel = true)
@@ -2119,13 +2126,25 @@ let private confirmWith (icon: TaskDialogIcon) (owner: IWin32Window) (heading: s
     page.Buttons.Add(action)
     page.Buttons.Add(cancel)
     page.DefaultButton <- cancel
-    TaskDialog.ShowDialog(owner, page, TaskDialogStartupLocation.CenterOwner) = action
+    Host.showTaskDialog owner page = action
 
 let private confirm = confirmWith TaskDialogIcon.Warning
 
 // The name of properties as shown: only Default is translated
 let private shownPropertiesName name =
     if name = DEFAULT_DEF then convLang name else name
+
+// The names of the properties to choose from (the settings dialog, the tray menu), Default first.
+// Only it and the selected ones if the folder cannot be read. Not the selected ones if their file
+// has been deleted outside W10Wheel.
+let private propertiesNames (): string list =
+    DEFAULT_DEF ::
+        (try
+            Properties.getPropFiles () |> Array.map Properties.getUserDefName |> List.ofArray
+         with
+            | e ->
+                Debug.WriteLine("propertiesNames: " + e.Message)
+                [ getSelectedProperties() ] |> List.filter (fun name -> name <> DEFAULT_DEF))
 
 // At startup, once the hooks are installed (Program.main): the error of the properties that could not
 // be read (loadProperties), shown from the message loop. W10Wheel runs with the default settings
@@ -2492,22 +2511,44 @@ let private askPrograms (title: string) (owner: IWin32Window) (): string[] =
 let private askWindows (title: string) (owner: IWin32Window) (): string[] =
     SettingsForm.askWindows owner convLang (convLang title) Apps.openWindows
 
-// From the settings dialog (owner). The settings of the selected properties are stored first: if
-// some could not be (e.g. a read-only file, or properties not loaded: then none), switching loses
-// them, which is asked. The properties switched to are loaded only if they can be read (also if
-// they become locked while it is asked): else nothing changes (the selected properties, their
-// settings, their changes not stored), and why is shown.
+// Modal to owner (the settings dialog, null if it is not shown). The settings of the selected
+// properties are stored first, with a number being typed in the dialog and the changes waiting in it
+// (after the switch they would go to the other properties): if some could not be (e.g. a read-only
+// file, or properties not loaded: then none), switching loses them, which is asked. The properties
+// switched to are loaded only if they can be read (also if they become locked while it is asked):
+// else nothing changes (the selected properties, their settings, their changes not stored), and why
+// is shown. Not switched if the exit is asked during the question.
 let private switchProperties (owner: IWin32Window) name =
-    storeProperties()
-    if not (confirmUnstoredLoss owner "Switching loses the changes that could not be saved." "Switch") then
-        // The current properties selected again in the list
-        refreshSettingsDialog()
-    else
-        match tryLoadProperties name with
-        | Some e ->
+    let release = holdSwitch ()
+    try
+        commitSettingsDialog ()
+        storeProperties()
+        if not (confirmUnstoredLoss owner "Switching loses the changes that could not be saved." "Switch")
+           || isExitRequested () then
+            // The current properties selected again in the list
             refreshSettingsDialog()
-            showError owner (convLang "The properties file could not be read") e
-        | None -> ()
+        else
+            match tryLoadProperties name with
+            | Some e ->
+                refreshSettingsDialog()
+                showError owner (convLang "The properties file could not be read") e
+            | None -> ()
+    finally
+        release ()
+
+// Whether the properties cannot be switched from outside the settings dialog now (the tray menu,
+// --sendLoadProp): something is being done with the selected ones, which would go on with the others
+// (e.g. the question of Reset to defaults, the drag of a slider). While they are switched, while the
+// error of a load is shown (switchHolds), and while UAC is answered: the new instance is started
+// with their name.
+let isSwitchBlocked () =
+    switchHolds > 0 || restarting || isSettingsDialogBusy ()
+
+// The properties switched from outside the settings dialog, to a name of the list (findListed). Not
+// the selected ones: their file is not read again (Reload does).
+let switchPropertiesTo (name: string) =
+    if not (isExitRequested ()) && not (isSwitchBlocked ()) && name <> getSelectedProperties() then
+        switchProperties (settingsDialogIfShown ()) name
 
 // Not None: it is Mouse unchecked in the settings dialog
 let private triggerItems =
@@ -2627,11 +2668,7 @@ let private createSettingsDialog () =
 
     dialog.AddPropertiesLabel "Properties"
     dialog.AddPropertiesComboBox(
-        (fun () ->
-            // Only Default is translated: the other names are the user's
-            (DEFAULT_DEF, convLang DEFAULT_DEF) ::
-            (Properties.getPropFiles() |> Array.map Properties.getUserDefName
-             |> Array.map (fun name -> name, name) |> List.ofArray)),
+        (fun () -> propertiesNames () |> List.map (fun name -> name, shownPropertiesName name)),
         (fun name -> name = getSelectedProperties()),
         switchProperties dialog.Owner)
     dialog.AddPropertiesButton("Add", (fun () -> addProperties dialog.Owner))
@@ -2911,6 +2948,9 @@ let private createSettingsDialog () =
 
     refreshSettingsDialog <- (fun () -> dialog.RefreshAllLater ignore)
     refreshSettingsDialogThen <- dialog.RefreshAllLater
+    commitSettingsDialog <- dialog.CommitChanges
+    isSettingsDialogBusy <- (fun () -> dialog.IsBusy)
+    settingsDialogIfShown <- (fun () -> dialog.OwnerIfShown)
     refreshSettingsLater <- dialog.RefreshLater
     retextSettingsDialog <- dialog.RetextLater
     dialog
@@ -3164,6 +3204,8 @@ module internal ForTests =
     let reloadProperties () = (tryReloadProperties ()).IsNone
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()
+    // While UAC is answered (restartAsAdminWith)
+    let setRestarting (b: bool) = restarting <- b
     // A settings dialog of its own (not that of the menu, kept once made)
     let newSettingsDialog () = createSettingsDialog ()
     // The remap dialog of the menu (made on first use, as when it is opened)

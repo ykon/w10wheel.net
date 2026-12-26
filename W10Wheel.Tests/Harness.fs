@@ -55,6 +55,10 @@ let private KEYBOARD_HOOK = nativeint 0x5A5B
 // then), until the next reset
 let private errorsShown = List<string>()
 let mutable whileErrorShown: unit -> unit = ignore
+// The questions and the messages (Host.showTaskDialog): what is done while one is shown, and whether
+// its first button is pressed (else the last one: Cancel, or OK if it is alone), until the next reset
+let mutable answerDialog: System.Windows.Forms.TaskDialogPage -> bool = (fun _ -> false)
+let private dialogsShown = List<string>()
 
 // The sender held (holdSender): SendInput waits, as when it is slow or busy
 let private senderGate = new ManualResetEventSlim(true)
@@ -248,6 +252,10 @@ let private installHost () =
     Host.showErrorBox <- (fun text _ ->
         errorsShown.Add text
         whileErrorShown ())
+    Host.showTaskDialog <- (fun _ page ->
+        dialogsShown.Add page.Heading
+        let first = answerDialog page
+        page.Buttons.[if first then 0 else page.Buttons.Count - 1])
     Host.getAsyncKeyState <- (fun vk -> lock keysDown (fun () -> if keysDown.Contains vk then 0x8000s else 0s))
     Host.setSystemCursor <- (fun _ _ -> Interlocked.Increment(&cursorChanges) |> ignore)
     Host.restoreSystemCursors <- (fun () -> true)
@@ -379,6 +387,12 @@ let takeErrorsShown (): string list =
     errorsShown.Clear()
     res
 
+// The headings of the questions and the messages shown since the last call (or reset)
+let takeDialogsShown (): string list =
+    let res = List.ofSeq dialogsShown
+    dialogsShown.Clear()
+    res
+
 // The messages posted since the last call
 let takePosted (): (nativeint * nativeint * nativeint) list =
     let res = List<nativeint * nativeint * nativeint>()
@@ -458,6 +472,8 @@ let reset (trigger: string) (targetVK: string) =
     keyboardHookFails <- false
     whileErrorShown <- ignore
     errorsShown.Clear()
+    answerDialog <- (fun _ -> false)
+    dialogsShown.Clear()
     Ctx.ForTests.setBoolean DataID.keyboardHook false
     Ctx.setExcludedPrograms [||]
     Ctx.setHScrollPrograms [||]

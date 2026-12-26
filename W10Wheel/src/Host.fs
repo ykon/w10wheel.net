@@ -65,6 +65,15 @@ let mutable showErrorBox: string -> string -> unit =
         System.Windows.Forms.MessageBox.Show(text, title, System.Windows.Forms.MessageBoxButtons.OK,
                                              System.Windows.Forms.MessageBoxIcon.Error) |> ignore
 
+// A message or a question (TaskDialog) shown until it is answered, its button: modal to and centered
+// on owner, or with no owner (null) in the center of the screen (ShowDialog does not take a null one)
+let mutable showTaskDialog: System.Windows.Forms.IWin32Window -> System.Windows.Forms.TaskDialogPage -> System.Windows.Forms.TaskDialogButton =
+    fun owner page ->
+        if isNull owner then
+            System.Windows.Forms.TaskDialog.ShowDialog(page, System.Windows.Forms.TaskDialogStartupLocation.CenterScreen)
+        else
+            System.Windows.Forms.TaskDialog.ShowDialog(owner, page, System.Windows.Forms.TaskDialogStartupLocation.CenterOwner)
+
 // The cursor position (GetCursorPos): None if it cannot be read
 let mutable getCursorPos: unit -> WinAPI.POINT option =
     fun () ->
