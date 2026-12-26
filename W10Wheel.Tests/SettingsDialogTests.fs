@@ -1320,8 +1320,10 @@ let ``the speeds and the reverse scrolls in the Scroll page`` () =
         try
             pump ()
             let note = "The scroll speed and Inertial Scroll are not used while Real Wheel Mode is enabled"
+            let thresholdNote = "The thresholds are not used while VH Adjuster is enabled"
             let texts = [ "Horizontal Scroll"; "Reverse Vertical Scroll"; "Reverse Horizontal Scroll"; "Swap Scroll (V.H)"
-                          "Vertical scroll speed"; "Horizontal scroll speed"; "Inertial Scroll"; note ]
+                          "Vertical scroll speed"; "Horizontal scroll speed"; "Inertial Scroll"; note
+                          "Vertical scroll threshold"; "Horizontal scroll threshold"; thresholdNote ]
             let shown () = List.filter (isShown form) texts
             let refresh () =
                 d.RefreshValues()
@@ -1348,12 +1350,14 @@ let ``the speeds and the reverse scrolls in the Scroll page`` () =
             // Without the horizontal scroll: not its settings, but found by the search, disabled
             Ctx.ForTests.setBoolean DataID.horizontalScroll false
             refresh ()
-            let without = [ "Reverse Horizontal Scroll"; "Horizontal scroll speed" ]
+            let without = [ "Reverse Horizontal Scroll"; "Horizontal scroll speed"; "Horizontal scroll threshold" ]
             Assert.Equal<string list>(texts |> List.filter (fun t -> not (List.contains t without)), shown ())
             for search, expected in [ "horizontalScrollSpeed", [ "Horizontal scroll speed"; note ]
                                       "reverseHorizontalScroll", [ "Reverse Horizontal Scroll" ]
                                       "verticalScrollSpeed", [ "Vertical scroll speed"; note ]
-                                      "inertialScroll", [ "Inertial Scroll"; note ] ] do
+                                      "inertialScroll", [ "Inertial Scroll"; note ]
+                                      "verticalThreshold", [ "Vertical scroll threshold"; thresholdNote ]
+                                      "horizontalThreshold", [ "Horizontal scroll threshold"; thresholdNote ] ] do
                 (searchBoxOf form).Text <- search
                 pump ()
                 Assert.Equal<string list>(expected, shown ())
