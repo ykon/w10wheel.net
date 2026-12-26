@@ -2560,8 +2560,13 @@ type SettingsDialog(conv: string -> string) =
     // Later, from the message loop: a switch is made by the ComboBox of the properties in its
     // handler. Not made yet (no handle): Show refreshes it. after: run once it is refreshed (at once
     // if there is nothing to refresh).
+    // A number being typed is dropped now, not by the refresh: what comes before it would set the
+    // number and store it over the file just read (a switch taken with a Reload: CommitChanges; the
+    // dialog closed). Its box takes it (while refreshing: not set), and shows the setting once
+    // refreshed.
     member _.RefreshAllLater (after: unit -> unit) =
         if form.IsHandleCreated then
+            withRefreshing (fun () -> commitNumbers form)
             form.BeginInvoke(Action(fun () ->
                 try
                     if not form.IsDisposed then
