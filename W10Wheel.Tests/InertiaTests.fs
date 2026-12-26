@@ -118,6 +118,46 @@ let ``a stronger setting goes on longer`` () =
         Assert.True(float longer > float shorter * 1.1, sprintf "%A" totals)
 
 [<Fact>]
+let ``it goes on at the speed of its direction, not taken twice`` () =
+    let total coastOf dx dy strength speeds =
+        reset DataID.Middle DataID.None
+        // Read when scroll mode starts
+        Ctx.ForTests.setNumber DataID.horizontalThreshold 0
+        Ctx.ForTests.setNumber DataID.verticalScrollSpeed (fst speeds)
+        Ctx.ForTests.setNumber DataID.horizontalScrollSpeed (snd speeds)
+        Ctx.ForTests.setBoolean DataID.accelTable false
+        Ctx.ForTests.setBoolean DataID.inertialScroll true
+        Inertia.setStrength strength
+        down Middle 100 100 (clockTime ()) |> ignore
+        roll 3 dx dy
+        coastOf 1000 |> List.sumBy abs
+    let vertical = total coast 0 20
+    let horizontal = total coastH 20 0
+    // A little less than the proportion at a low speed: it ends at the same speed. None at all if it
+    // starts below that.
+    for strength, ways in [ 1, [ 0; 11; 27; 57 ]; 5, [ 2; 48; 106; 220 ] ] do
+        for speed, way in List.zip [ 10; 50; 100; 200 ] ways do
+            Assert.InRange(vertical strength (speed, 100), way - 1, way + 1)
+            Assert.InRange(horizontal strength (100, speed), way - 1, way + 1)
+            Assert.False(glideTimerRunning ())
+
+[<Fact>]
+let ``it goes on the way of the moves reversed, and a move back stops it still`` () =
+    for reversedId, coastOf, dx, dy, way in
+        [ DataID.reverseScroll, coast, 0, 30, 1; DataID.reverseHorizontalScroll, coastH, 30, 0, -1 ] do
+        reset DataID.Middle DataID.None
+        Ctx.ForTests.setNumber DataID.horizontalThreshold 0
+        Ctx.ForTests.setBoolean reversedId true
+        Ctx.ForTests.setBoolean DataID.inertialScroll true
+        down Middle 100 100 (clockTime ()) |> ignore
+        roll 15 dx dy
+        let glided = coastOf 6
+        Assert.NotEmpty(glided)
+        Assert.All(glided, fun d -> Assert.Equal(way, sign d))
+        roll 1 (-dx / 10) (-dy / 10)
+        Assert.Empty(coastOf 100)
+
+[<Fact>]
 let ``the release of the trigger ends it`` () =
     start ()
     flick ()

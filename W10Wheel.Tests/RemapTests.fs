@@ -117,7 +117,10 @@ let ``persistence loads defaults, round-trips valid files, handles errors, and s
     Assert.True(Remap.isActive ())
     Assert.Equal(None, Remap.getLoadError ())
 
-    // Independence from properties load/reload/store
+    // Independence from properties load/reload/store. Without the file another test may have left:
+    // its trigger could be in conflict with the remap.
+    File.Delete(Properties.getPath Properties.DEFAULT_DEF)
+    Ctx.setSelectedProperties Properties.DEFAULT_DEF
     Ctx.loadProperties ()
     Assert.True(Ctx.ForTests.reloadProperties ())
     Ctx.storeProperties ()

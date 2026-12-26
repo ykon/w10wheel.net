@@ -398,6 +398,21 @@ type private Threshold() =
 let getVerticalThreshold () = Threshold.Vertical
 let getHorizontalThreshold () = Threshold.Horizontal
 
+// The speed of the scroll in percent (not in Real Wheel Mode, see Windows.bySpeed)
+type private Speed() =
+    [<VolatileField>] static let mutable vertical = 100
+    [<VolatileField>] static let mutable horizontal = 100
+
+    static member Vertical
+        with get() = vertical
+        and set n = vertical <- n
+    static member Horizontal
+        with get() = horizontal
+        and set n = horizontal <- n
+
+let getVerticalScrollSpeed () = Speed.Vertical
+let getHorizontalScrollSpeed () = Speed.Horizontal
+
 type private RealWheel() =
     [<VolatileField>] static let mutable mode = false
     [<VolatileField>] static let mutable wheelDelta = 120
@@ -456,7 +471,8 @@ type private Scroll() =
     [<VolatileField>] static let mutable sy = 0
     [<VolatileField>] static let mutable locktime = 200
     [<VolatileField>] static let mutable cursorChange = true
-    [<VolatileField>] static let mutable reverse = false
+    [<VolatileField>] static let mutable reverse = false // of the vertical scroll
+    [<VolatileField>] static let mutable reverseHorizontal = false
     [<VolatileField>] static let mutable horizontal = true
     [<VolatileField>] static let mutable draggedLock = false
     [<VolatileField>] static let mutable swap = false
@@ -572,6 +588,9 @@ type private Scroll() =
     static member Reverse
         with get() = reverse
         and set b = reverse <- b
+    static member ReverseHorizontal
+        with get() = reverseHorizontal
+        and set b = reverseHorizontal <- b
     static member Horizontal
         with get() = horizontal
         and set b = horizontal <- b
@@ -616,7 +635,8 @@ let getScrollStartTime () = Scroll.StartTime
 let isBeforeScrollStart (time: uint32) = int (time - Scroll.StartTime) < 0
 let getScrollLockTime () = Scroll.LockTime
 let isCursorChange () = Scroll.CursorChange
-let isReverseScroll () = Scroll.Reverse
+let isReverseVerticalScroll () = Scroll.Reverse
+let isReverseHorizontalScroll () = Scroll.ReverseHorizontal
 let isHorizontalScroll () = Scroll.Horizontal
 let isDraggedLock () = Scroll.DraggedLock
 let isSwapScroll () = Scroll.Swap
@@ -910,6 +930,7 @@ let private getBooleanOfName (name: string): bool =
     | DataID.cursorChange -> Scroll.CursorChange
     | DataID.horizontalScroll -> Scroll.Horizontal
     | DataID.reverseScroll -> Scroll.Reverse
+    | DataID.reverseHorizontalScroll -> Scroll.ReverseHorizontal
     | DataID.quickFirst -> RealWheel.QuickFirst
     | DataID.quickTurn -> RealWheel.QuickTurn
     | DataID.accelTable -> Accel.Table
@@ -945,6 +966,7 @@ let private setBooleanOfName (name:string) (b:bool) =
             | DataID.cursorChange -> Scroll.CursorChange <- b
             | DataID.horizontalScroll -> Scroll.Horizontal <- b
             | DataID.reverseScroll -> Scroll.Reverse <- b
+            | DataID.reverseHorizontalScroll -> Scroll.ReverseHorizontal <- b
             | DataID.quickFirst -> RealWheel.QuickFirst <- b
             | DataID.quickTurn -> RealWheel.QuickTurn <- b
             | DataID.accelTable -> Accel.Table <- b
@@ -1042,6 +1064,8 @@ let private getNumberOfName (name: string): int =
     | DataID.scrollLocktime -> Scroll.LockTime
     | DataID.verticalThreshold -> Threshold.Vertical
     | DataID.horizontalThreshold -> Threshold.Horizontal
+    | DataID.verticalScrollSpeed -> Speed.Vertical
+    | DataID.horizontalScrollSpeed -> Speed.Horizontal
     | DataID.wheelDelta -> RealWheel.WheelDelta
     | DataID.vWheelMove -> RealWheel.VWheelMove
     | DataID.hWheelMove -> RealWheel.HWheelMove
@@ -1061,6 +1085,8 @@ let private setNumberOfName (name: string) (n: int): unit =
         | DataID.scrollLocktime -> Scroll.LockTime <- n
         | DataID.verticalThreshold -> Threshold.Vertical <- n
         | DataID.horizontalThreshold -> Threshold.Horizontal <- n
+        | DataID.verticalScrollSpeed -> Speed.Vertical <- n
+        | DataID.horizontalScrollSpeed -> Speed.Horizontal <- n
         | DataID.wheelDelta -> RealWheel.WheelDelta <- n
         | DataID.vWheelMove -> RealWheel.VWheelMove <- n
         | DataID.hWheelMove -> RealWheel.HWheelMove <- n
@@ -1243,13 +1269,14 @@ let private createExitMenuItem (): ToolStripMenuItem =
 let private NumberNames: string[] =
     [|DataID.pollTimeout; DataID.scrollLocktime;
       DataID.verticalThreshold; DataID.horizontalThreshold;
+      DataID.verticalScrollSpeed; DataID.horizontalScrollSpeed;
       DataID.wheelDelta; DataID.vWheelMove; DataID.hWheelMove;
       DataID.firstMinThreshold; DataID.switchingThreshold;
       DataID.notchSoundVolume; DataID.inertialScrollStrength; DataID.dragThreshold|]
 
 let private BooleanNames: string[] =
     [|DataID.realWheelMode; DataID.cursorChange;
-     DataID.horizontalScroll; DataID.reverseScroll;
+     DataID.horizontalScroll; DataID.reverseScroll; DataID.reverseHorizontalScroll;
      DataID.quickFirst; DataID.quickTurn;
      DataID.accelTable; DataID.customAccelTable;
      DataID.draggedLock; DataID.swapScroll;
@@ -1292,6 +1319,9 @@ let mutable private customTableState = CustomNotWritten
 
 // The keys of the custom table in the properties
 let private CustomTableKeys = [DataID.customAccelThreshold; DataID.customAccelMultiplier]
+// reverseScroll was of both directions before reverseHorizontalScroll: a file without the horizontal
+// one has it as the vertical one (setReverseHorizontalOfProperty)
+let private ReverseKeys = [DataID.reverseScroll; DataID.reverseHorizontalScroll]
 
 // Why a custom table cannot be used, as its lines are checked: the thresholds are looked up in
 // ascending order (Windows.getNearestIndex), and a multiplier that is not a number (NaN, Infinity:
@@ -1440,6 +1470,14 @@ let private setUILanguageOfProperty (): unit =
 
 let private setBooleanOfProperty (name: string): unit =
     setOrDefault name (fun p -> setBooleanOfName name (p.GetBool name))
+
+// Missing or invalid: as reverseScroll, set before (ReverseKeys)
+let private setReverseHorizontalOfProperty (): unit =
+    let name = DataID.reverseHorizontalScroll
+    let b =
+        try prop.GetBool name
+        with e when isInvalidValue e -> isReverseVerticalScroll ()
+    setBooleanOfName name b
 
 let private setNumberOfProperty (name:string) (low:int) (up:int) =
     setOrDefault name (fun p ->
@@ -1603,7 +1641,8 @@ let private applyProperties () =
     setUILanguageOfProperty()
     setNotchSoundTypeOfProperty()
 
-    BooleanNames |> Array.iter (fun n -> setBooleanOfProperty n)
+    BooleanNames |> Array.filter (fun n -> n <> DataID.reverseHorizontalScroll) |> Array.iter setBooleanOfProperty
+    setReverseHorizontalOfProperty()
     setKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
 
     Debug.WriteLine("setNumberOfProperties")
@@ -1612,6 +1651,8 @@ let private applyProperties () =
     setNum DataID.scrollLocktime 150 500
     setNum DataID.verticalThreshold 0 500
     setNum DataID.horizontalThreshold 0 500
+    setNum DataID.verticalScrollSpeed 10 200
+    setNum DataID.horizontalScrollSpeed 10 200
 
     setNum DataID.wheelDelta 10 500
     setNum DataID.vWheelMove 10 500
@@ -1842,16 +1883,19 @@ let private tryLoadProperties (name: string): exn option =
     | Ok p -> loadRead name p; None
     | Error e -> Some e
 
-// The settings changed since they were loaded or stored (current: as running). The thresholds and
-// the multipliers of the custom table together: one written alone could be of another length than
-// the other in the file (e.g. a row added there, and the multipliers changed in W10Wheel).
+// The settings changed since they were loaded or stored (current: as running). Some together, also
+// if only one has changed: the thresholds and the multipliers of the custom table, one written alone
+// could be of another length than the other in the file (e.g. a row added there, and the multipliers
+// changed in W10Wheel); the two reverse scrolls, the vertical one written alone would change the
+// horizontal one too in a file without it.
 let private changedSettings (current: Properties.Properties) =
     let changed = current.Keys |> List.filter (fun k -> current.GetPropertyOption k <> storedSettings.GetPropertyOption k)
-    if CustomTableKeys |> List.exists (fun k -> List.contains k changed) then
-        let others = CustomTableKeys |> List.filter (fun k -> not (List.contains k changed) && (current.GetPropertyOption k).IsSome)
-        changed @ others
-    else
-        changed
+    let others =
+        [ CustomTableKeys; ReverseKeys ]
+        |> List.filter (List.exists (fun k -> List.contains k changed))
+        |> List.concat
+        |> List.filter (fun k -> not (List.contains k changed) && (current.GetPropertyOption k).IsSome)
+    changed @ others
 
 // Only the settings changed since they were loaded (or stored) are written, in the file as it is
 // now: what was edited in it meanwhile (other settings too), its other keys (e.g.
@@ -2505,6 +2549,8 @@ let private createSettingsDialog () =
         | DataID.scrollLocktime -> "Scroll mode lock time"
         | DataID.verticalThreshold -> "Vertical scroll threshold"
         | DataID.horizontalThreshold -> "Horizontal scroll threshold"
+        | DataID.verticalScrollSpeed -> "Vertical scroll speed"
+        | DataID.horizontalScrollSpeed -> "Horizontal scroll speed"
         | DataID.wheelDelta -> "Wheel delta"
         | DataID.vWheelMove -> "Vertical move per notch"
         | DataID.hWheelMove -> "Horizontal move per notch"
@@ -2633,27 +2679,40 @@ let private createSettingsDialog () =
     let scroll = dialog.AddPage "Scroll"
     addBool scroll "Cursor Change" DataID.cursorChange "Changes the cursor in scroll mode"
     addBool scroll "Horizontal Scroll" DataID.horizontalScroll "Scrolls horizontally too\nDisable it if you do not use it"
-    addBool scroll "Reverse Scroll (Flip)" DataID.reverseScroll "Reverses the direction of the scroll"
+    addBool scroll "Reverse Vertical Scroll" DataID.reverseScroll "Reverses the direction of the vertical scroll"
+    addBoolIf scroll "Reverse Horizontal Scroll" DataID.reverseHorizontalScroll isHorizontalScroll
+        "Reverses the direction of the horizontal scroll"
     addBool scroll "Swap Scroll (V.H)" DataID.swapScroll "Swaps the vertical and the horizontal scroll"
+    scroll.AddGap()
     // Not with Real Wheel Mode (Windows.initScroll): a setting of another page, told by the note
-    let inertiaUsed () = not (isRealWheelMode())
+    let directUsed () = not (isRealWheelMode())
+    let addSpeed id shownIf tip =
+        scroll.AddSlider(numberLabel id, 10, 200, (fun () -> getNumberOfName id), setNumberOfName id,
+                         step = 10, unit = "%", enabled = directUsed, shownIf = shownIf, tip = tip, key = id)
+    addSpeed DataID.verticalScrollSpeed always "Changes the speed of the vertical scroll"
+    addSpeed DataID.horizontalScrollSpeed isHorizontalScroll "Changes the speed of the horizontal scroll"
     scroll.AddCheckSlider("Inertial Scroll", (fun () -> getBooleanOfName DataID.inertialScroll),
                           setBooleanOfName DataID.inertialScroll,
                           "Strength", 1, 10, (fun () -> getNumberOfName DataID.inertialScrollStrength),
                           setNumberOfName DataID.inertialScrollStrength,
-                          enabled = inertiaUsed,
+                          enabled = directUsed,
                           tip = "Keeps scrolling after a flick of the ball",
                           key = "inertialScroll, inertialScrollStrength")
-    // Of the setting above it: the search shows it with it only
-    scroll.AddStatus(fun () ->
-        Some(DialogParts.NoteKind.Info, convLang "Inertial Scroll is not used while Real Wheel Mode is enabled"))
+    // Of the speeds and the inertial scroll: the search shows it with them only
+    scroll.AddStatus((fun () ->
+        Some(DialogParts.NoteKind.Info,
+             convLang "The scroll speed and Inertial Scroll are not used while Real Wheel Mode is enabled")),
+        settings = 3)
     scroll.AddGap()
     // The thresholds of the standard scroll: not with VH Adjuster (Windows.initStdMode)
     addNumberIf scroll DataID.verticalThreshold 0 500 always (fun () -> not (isVhAdjusterMode()))
         "A vertical move up to this does not scroll"
     addNumberIf scroll DataID.horizontalThreshold 0 500 isHorizontalScroll (fun () -> not (isVhAdjusterMode()))
         "A horizontal move up to this does not scroll\nToo small, the vertical scroll becomes hard to use"
-    scroll.AddNote "The thresholds are not used while VH Adjuster is enabled"
+    // Of the thresholds: as the note above
+    scroll.AddStatus((fun () ->
+        Some(DialogParts.NoteKind.Info, convLang "The thresholds are not used while VH Adjuster is enabled")),
+        settings = 2)
 
     // Not with Real Wheel Mode: its wheel events are not accelerated (Windows.sendRealVWheel)
     let accel = dialog.AddPage "Accel Table"
@@ -2703,7 +2762,7 @@ let private createSettingsDialog () =
 
     let realWheel = dialog.AddPage "Real Wheel Mode"
     addBool realWheel "Enabled" DataID.realWheelMode
-        "Scrolls as a real wheel does, a notch at a time\nThe accel table is not used"
+        "Scrolls as a real wheel does, a notch at a time\nThe accel table, the scroll speed and Inertial Scroll are not used"
     realWheel.AddGap()
     addNumberIf realWheel DataID.wheelDelta 10 500 isRealWheelMode always
         "The wheel value of a notch (a usual mouse sends 120)"
@@ -3047,6 +3106,8 @@ module internal ForTests =
     let reloadProperties () = (tryReloadProperties ()).IsNone
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()
+    // A settings dialog of its own (not that of the menu, kept once made)
+    let newSettingsDialog () = createSettingsDialog ()
     // The remap dialog of the menu (made on first use, as when it is opened)
     let remapDialog () = remapDialog.Value
     let storeStatus () = storeStatus ()

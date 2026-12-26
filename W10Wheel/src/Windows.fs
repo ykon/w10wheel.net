@@ -924,7 +924,6 @@ let mutable private addAccelIf = passInt
 let private reverseIfFlip (d: int) = -d
 let mutable private reverseIfV = passInt
 let mutable private reverseIfH = reverseIfFlip
-let mutable private reverseIfDelta = reverseIfFlip
 
 let private swapIfOn (x: int) (y: int) = (y, x)
 let private swapIfOff (x: int) (y: int) = (x, y)
@@ -977,14 +976,11 @@ let startWheelCount () =
 
 let mutable private wheelDelta = 0
 
-let private getVWheelDelta input =
-    let delta = wheelDelta
-    let res = if input > 0 then -delta else delta
+// The delta of a notch, in the direction of the move
+let private notchOf input = if input > 0 then wheelDelta else -wheelDelta
 
-    reverseIfDelta res
-
-let private getHWheelDelta input =
-    -(getVWheelDelta input)
+let private getVWheelDelta input = reverseIfV (notchOf input)
+let private getHWheelDelta input = reverseIfH (notchOf input)
 
 let private isTurnMove last d =
     match last with
@@ -1021,9 +1017,32 @@ let private sendRealVWheel pt d =
 
     vLastMove <- if d > 0 then Plus else Minus
 
-// Not a delta of 0 (e.g. a multiplier smaller than 1 for a small move): it would not scroll
+// The scroll speeds of the settings (percent), and what is left of the deltas of the moves by them
+// (hundredths of a delta, less than 1, with its sign): added to the next move, or a slow scroll at a
+// low speed would send nothing
+let mutable private vSpeed = 100
+let mutable private hSpeed = 100
+let mutable private vSpeedRest = 0
+let mutable private hSpeedRest = 0
+
+// The largest delta a wheel message holds (16 bits, signed): a larger one could turn the other way
+let private DELTA_MAX = 32767L
+
+// The delta to send for a delta at a speed, and what is left. Of the delta as accelerated, a whole
+// number already: at 100 the same is sent as without a speed, and a lower speed never sends more
+// than a higher one (with the fraction the acceleration drops, 90 would send more than 100). More
+// than DELTA_MAX is dropped, not left.
+let private bySpeed (speed: int) (rest: int) (d: int): int * int =
+    let total = int64 d * int64 speed + int64 rest
+    let delta = total / 100L
+    int (max -DELTA_MAX (min DELTA_MAX delta)), int (total - delta * 100L)
+
+// Not a delta of 0 (e.g. a small move at a low speed, or with a multiplier smaller than 1): it would
+// not scroll
 let private sendDirectVWheel (pt:WinAPI.POINT) (d:int) =
-    let delta = reverseIfV (addAccelIf d)
+    let speeded, rest = bySpeed vSpeed vSpeedRest (addAccelIf d)
+    vSpeedRest <- rest
+    let delta = reverseIfV speeded
     if delta <> 0 then
         sendInput pt delta MOUSEEVENTF_WHEEL 0u 0u
         Inertia.record Inertia.Vertical delta
@@ -1044,7 +1063,9 @@ let private sendRealHWheel pt d =
     hLastMove <- if d > 0 then Plus else Minus
 
 let private sendDirectHWheel (pt:WinAPI.POINT) (d:int) =
-    let delta = reverseIfH (addAccelIf d)
+    let speeded, rest = bySpeed hSpeed hSpeedRest (addAccelIf d)
+    hSpeedRest <- rest
+    let delta = reverseIfH speeded
     if delta <> 0 then
         sendHWheelInput pt delta
         Inertia.record Inertia.Horizontal delta
@@ -1289,8 +1310,8 @@ let private initFuncs () =
     addAccelIf <- if Ctx.isAccelTable() then addAccel else passInt
     swapIf <- if Ctx.isSwapScroll() then swapIfOn else swapIfOff
 
-    reverseIfV <- if Ctx.isReverseScroll() then passInt else reverseIfFlip
-    reverseIfH <- if Ctx.isReverseScroll() then reverseIfFlip else passInt
+    reverseIfV <- if Ctx.isReverseVerticalScroll() then passInt else reverseIfFlip
+    reverseIfH <- if Ctx.isReverseHorizontalScroll() then reverseIfFlip else passInt
 
     sendVWheel <- if Ctx.isRealWheelMode() then sendRealVWheel else sendDirectVWheel
     sendHWheel <- if Ctx.isRealWheelMode() then sendRealHWheel else sendDirectHWheel
@@ -1301,12 +1322,17 @@ let private initAccelTable () =
     accelThreshold <- Ctx.getAccelThreshold()
     accelMultiplier <- Ctx.getAccelMultiplier()
 
+let private initSpeed () =
+    vSpeed <- Ctx.getVerticalScrollSpeed()
+    hSpeed <- Ctx.getHorizontalScrollSpeed()
+    vSpeedRest <- 0
+    hSpeedRest <- 0
+
 let private initRealWheelMode () =
     vWheelMove <- Ctx.getVWheelMove()
     hWheelMove <- Ctx.getHWheelMove()
     quickTurn <- Ctx.isQuickTurn()
     wheelDelta <- Ctx.getWheelDelta()
-    reverseIfDelta <- if Ctx.isReverseScroll() then reverseIfFlip else passInt
 
     startWheelCount()
 
@@ -1474,6 +1500,7 @@ let initScroll (hasPoint: bool) =
 
     if Ctx.isAccelTable() then
         initAccelTable()
+    initSpeed()
     if Ctx.isRealWheelMode() then
         initRealWheelMode()
 
