@@ -1199,8 +1199,12 @@ let private tryKeyboardHookOf (b: bool): string option =
     if failed.IsSome then storedSettings.SetBool(DataID.keyboardHook, false)
     failed
 
+// In front of the settings dialog if it is shown: it may not be active (e.g. --sendReloadProp)
+let private showErrorInFront (text: string) =
+    Host.showErrorBox (settingsDialogIfShown ()) text (convLang "Error")
+
 let private showKeyboardHookError (err: string) =
-    Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed keyboard hook install") err) (convLang "Error")
+    showErrorInFront (sprintf "%s: %s" (convLang "Failed keyboard hook install") err)
 
 // Not at a load: the failure shown at once
 let private setKeyboardHookOf (b: bool) =
@@ -1834,8 +1838,8 @@ let private applyLoaded (writtenLists: string[] list option): string option =
     loadLists (getSelectedProperties()) writtenLists
     hookError
 
-// The switches of the properties under way, and the errors of the keyboard hook of a load being
-// shown (or to be): the properties are not switched from outside the settings dialog meanwhile
+// The switches of the properties under way, and the errors of a load being shown (or to be: the
+// keyboard hook, the file not read at startup): the properties are not switched from outside the settings dialog meanwhile
 // (isSwitchBlocked). Counted: they may overlap (e.g. the errors of two loads). On the UI thread.
 let mutable private switchHolds = 0
 
@@ -1848,15 +1852,15 @@ let private holdSwitch (): unit -> unit =
             held.Value <- false
             switchHolds <- switchHolds - 1
 
-// The error of the keyboard hook of a load, shown by show (later, e.g. once the settings dialog is
-// refreshed): the switches held from now until it is closed. Not shown once the exit is asked (e.g.
-// by the Restart Manager): the exit would wait for its answer.
-let private showHookErrorWith (show: (unit -> unit) -> unit) (err: string) =
+// The error of a load shown (showError) by show (later, e.g. once the settings dialog is refreshed):
+// the switches held from now until it is closed. Not shown once the exit is asked (e.g. by the
+// Restart Manager): the exit would wait for its answer.
+let private showLoadErrorWith (show: (unit -> unit) -> unit) (showError: unit -> unit) =
     let release = holdSwitch ()
     try
         show (fun () ->
             try
-                if not (isExitRequested ()) then showKeyboardHookError err
+                if not (isExitRequested ()) then showError ()
             finally
                 release ())
     with
@@ -1928,7 +1932,7 @@ let private loadReadWith (name: string) (p: Properties.Properties) (writtenLists
     // The tip of the tray icon has the name of the properties
     notifyIcon.Text <- getTrayText Pause.Mode
     match hookError with
-    | Some err -> showHookErrorWith refreshSettingsDialogThen err
+    | Some err -> showLoadErrorWith refreshSettingsDialogThen (fun () -> showKeyboardHookError err)
     | None -> refreshSettingsDialog()
 
 let private loadRead (name: string) (p: Properties.Properties) =
@@ -2152,14 +2156,13 @@ let private propertiesNames (): string list =
 // if Exit has been asked meanwhile (e.g. by the Restart Manager): the exit would wait for its answer.
 // The error of the keyboard hook too, if they could be read.
 let showStartupLoadError () =
-    startupHookError |> Option.iter (showHookErrorWith InputThread.postUI)
+    let show = showLoadErrorWith InputThread.postUI
+    startupHookError |> Option.iter (fun err -> show (fun () -> showKeyboardHookError err))
     startupHookError <- None
     propertiesFile.loadError |> Option.iter (fun e ->
-        InputThread.postUI (fun () ->
-            if not (isExitRequested ()) then
-                Dialog.errorMessage (sprintf "%s: %s\n\n%s" (convLang "The properties file could not be read")
-                                             (shownPropertiesName (getSelectedProperties())) e.Message)
-                                    (convLang "Error")))
+        show (fun () ->
+            showErrorInFront (sprintf "%s: %s\n\n%s" (convLang "The properties file could not be read")
+                                      (shownPropertiesName (getSelectedProperties())) e.Message)))
 
 // The files of the lists of programs, whose errors are told: those whose changes are left first
 // (not one only not read, unchanged), each in its order

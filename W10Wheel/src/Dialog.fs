@@ -8,7 +8,7 @@
 open System
 
 let errorMessage msg title =
-    Host.showErrorBox msg title
+    Host.showErrorBox null msg title
 
 let errorMessageE (e: Exception) =
     errorMessage e.Message (e.GetType().Name)

@@ -134,6 +134,8 @@ let ``the error of the keyboard hook of a reload is shown once all is applied an
             Assert.Equal(Some(400, 400M), seen)
             let shown = Assert.Single(takeErrorsShown ())
             Assert.StartsWith(HOOK_ERROR, shown)
+            // In front of the dialog
+            Assert.Same(d.Form, errorOwner)
             Assert.False(Ctx.isKeyboardHook ())
             Assert.Equal<string list>(KEYBOARD_ON, File.ReadAllLines(fileOf Properties.DEFAULT_DEF) |> List.ofArray)))
 
@@ -144,6 +146,7 @@ let ``the error of the keyboard hook of a load is shown without the settings dia
         keyboardHookFails <- true
         Ctx.reloadProperties ()
         Assert.StartsWith(HOOK_ERROR, Assert.Single(takeErrorsShown ()))
+        Assert.Null(errorOwner)
         Assert.Equal(400, Ctx.getPollTimeout ())
 
         // At startup: kept until the message loop runs
@@ -167,9 +170,8 @@ let ``Reset to defaults removes the keyboard hook, with no error`` () =
 
 [<Fact>]
 let ``no switch until the error of the keyboard hook is closed`` () =
-    let game = "keyboardHook=True" :: "excludedPrograms=" :: KEYBOARD_ON
     withFiles [ Properties.DEFAULT_DEF, [ "uiLanguage=en"; "keyboardHook=False"; "pollTimeout=250" ]
-                GAME, game; "Test", [ "uiLanguage=en" ] ] (fun () ->
+                GAME, KEYBOARD_ON; "Test", [ "uiLanguage=en" ] ] (fun () ->
         File.WriteAllLines(Properties.getExclusionsPath GAME, [| EXCLUDED_PROGRAM |])
         withDialog (fun d ->
             keyboardHookFails <- true
@@ -498,6 +500,24 @@ let ``a change waiting to be stored is dropped by a reload`` () =
             box.Value <- 323M
             pumpFor 500
             Assert.Contains("pollTimeout=323", read Properties.DEFAULT_DEF)))
+
+[<Fact>]
+let ``no switch until the error of the properties not read at startup is closed`` () =
+    withFiles [ GAME, [ "uiLanguage=en" ]; "Test", [ "uiLanguage=en" ] ] (fun () ->
+        do
+            use _f = locked (fileOf GAME)
+            Ctx.loadProperties ()
+        let mutable blocked = false
+        whileErrorShown <- (fun () ->
+            blocked <- Ctx.isSwitchBlocked ()
+            Ctx.switchPropertiesTo "Test")
+        Ctx.showStartupLoadError ()
+        Assert.True(blocked)
+        Assert.Equal(GAME, selected ())
+        Assert.Contains(GAME, Assert.Single(takeErrorsShown ()))
+        Assert.False(Ctx.isSwitchBlocked ())
+        Ctx.switchPropertiesTo "Test"
+        Assert.Equal("Test", selected ()))
 
 // What --sendLoadProp has W10Wheel do later (W10Message), None if it is refused
 let private take (name: string) = W10Message.ForTests.withLoadPropData name W10Message.ForTests.takeLoadProp

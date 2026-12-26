@@ -54,6 +54,8 @@ let private KEYBOARD_HOOK = nativeint 0x5A5B
 // The errors shown (Host.showErrorBox), and what is done while one is (e.g. to look at the state
 // then), until the next reset
 let private errorsShown = List<string>()
+// The owner of the last one (null if none)
+let mutable errorOwner: System.Windows.Forms.IWin32Window = null
 let mutable whileErrorShown: unit -> unit = ignore
 // The questions and the messages (Host.showTaskDialog): what is done while one is shown, and whether
 // its first button is pressed (else the last one: Cancel, or OK if it is alone), until the next reset
@@ -249,7 +251,8 @@ let private installHost () =
     Host.removeHook <- (fun _ ->
         keyboardHooked <- false
         true)
-    Host.showErrorBox <- (fun text _ ->
+    Host.showErrorBox <- (fun owner text _ ->
+        errorOwner <- owner
         errorsShown.Add text
         whileErrorShown ())
     Host.showTaskDialog <- (fun _ page ->
@@ -472,6 +475,7 @@ let reset (trigger: string) (targetVK: string) =
     keyboardHookFails <- false
     whileErrorShown <- ignore
     errorsShown.Clear()
+    errorOwner <- null
     answerDialog <- (fun _ -> false)
     dialogsShown.Clear()
     Ctx.ForTests.setBoolean DataID.keyboardHook false

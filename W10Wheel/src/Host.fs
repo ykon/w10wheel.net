@@ -59,10 +59,11 @@ let mutable installKeyboardHook: WinAPI.LowLevelKeyboardProc -> nativeint =
 let mutable removeHook: nativeint -> bool =
     fun hhk -> WinAPI.UnhookWindowsHookEx(hhk)
 
-// An error shown in a message box (its text, its title), until it is closed
-let mutable showErrorBox: string -> string -> unit =
-    fun text title ->
-        System.Windows.Forms.MessageBox.Show(text, title, System.Windows.Forms.MessageBoxButtons.OK,
+// An error shown in a message box (its text, its title), until it is closed: in front of owner (null:
+// of the active window of W10Wheel, if there is one)
+let mutable showErrorBox: System.Windows.Forms.IWin32Window -> string -> string -> unit =
+    fun owner text title ->
+        System.Windows.Forms.MessageBox.Show(owner, text, title, System.Windows.Forms.MessageBoxButtons.OK,
                                              System.Windows.Forms.MessageBoxIcon.Error) |> ignore
 
 // A message or a question (TaskDialog) shown until it is answered, its button: modal to and centered
