@@ -1007,6 +1007,8 @@ let private makeSetBooleanEvent id =
 // list of the properties again when they have been loaded (or a file added or deleted), and its
 // texts when the language has changed
 let mutable private refreshSettingsDialog: unit -> unit = (fun () -> ())
+// The same, then what is given is run once the dialog is refreshed (at once if it is not made yet)
+let mutable private refreshSettingsDialogThen: (unit -> unit) -> unit = (fun after -> after ())
 let mutable private retextSettingsDialog: unit -> unit = (fun () -> ())
 let mutable private retextRemapDialog: unit -> unit = (fun () -> ())
 let mutable private refreshRemapAdmin: unit -> unit = (fun () -> ())
@@ -1159,8 +1161,9 @@ let private needsKeyboardHook (b: bool) =
 // keyboardHookInstalled, the other keys pass anyway). Installed again when the pause ends
 // (reinstallKeyboardHook). The mouse hook is removed too (see Pause.Mode).
 // From the UI thread: the hook installed and the handler of the keys told on the input thread (the
-// hook is called on the thread that installs it), the failure shown here.
-let private setKeyboardHookOf (b: bool) =
+// hook is called on the thread that installs it). The error if it could not be installed, not shown
+// here: a load shows it once all its settings are applied (see loadReadWith).
+let private tryKeyboardHookOf (b: bool): string option =
     let failed =
         InputThread.invoke (fun () ->
             let b = needsKeyboardHook b
@@ -1182,17 +1185,21 @@ let private setKeyboardHookOf (b: bool) =
             | _ ->
                 changeKeyboardTrigger (getTargetVKCode()) false
                 None)
-    match failed with
-    | Some err ->
-        // Not installed (there was none): off, as the settings dialog shows (refreshed after the
-        // change or the load). Not stored (as stored too: the file keeps it, it is tried again at
-        // the next start or load), as at a load: also before the dialog, during which the settings
-        // can be stored (e.g. a change in it). Both before anything else on this thread, which
-        // stores (storeProperties): a store sees both or neither (it would write the one without
-        // the other).
-        storedSettings.SetBool(DataID.keyboardHook, false)
-        Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed keyboard hook install") err) (convLang "Error")
-    | None -> ()
+    // Not installed (there was none): off, as the settings dialog shows (refreshed after the
+    // change or the load). Not stored (as stored too: the file keeps it, it is tried again at
+    // the next start or load), as at a load: also before the error is shown, during which the
+    // settings can be stored (e.g. a change in the dialog). Both before anything else on this
+    // thread, which stores (storeProperties): a store sees both or neither (it would write the one
+    // without the other).
+    if failed.IsSome then storedSettings.SetBool(DataID.keyboardHook, false)
+    failed
+
+let private showKeyboardHookError (err: string) =
+    Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed keyboard hook install") err) (convLang "Error")
+
+// Not at a load: the failure shown at once
+let private setKeyboardHookOf (b: bool) =
+    tryKeyboardHookOf b |> Option.iter showKeyboardHookError
 
 // Set at the end of this file: the mouse hook has been replaced, and Windows had removed the old one
 let mutable private mouseHookLost: unit -> unit = (fun () -> ())
@@ -1630,8 +1637,10 @@ let storeNoAdminCheck () =
     with
         | e -> Debug.WriteLine("storeNoAdminCheck: " + e.Message)
 
-// Applies the settings in prop (a load, or a reset to the default values)
-let private applyProperties () =
+// Applies the settings in prop (a load, or a reset to the default values). The error of the keyboard
+// hook if it could not be installed, not shown here (tryKeyboardHookOf): nothing else is handled on
+// this thread until all is applied, no message box is shown in between.
+let private applyProperties (): string option =
     setTriggerOfProperty()
     setAccelOfProperty()
     setCustomAccelOfProperty()
@@ -1643,7 +1652,7 @@ let private applyProperties () =
 
     BooleanNames |> Array.filter (fun n -> n <> DataID.reverseHorizontalScroll) |> Array.iter setBooleanOfProperty
     setReverseHorizontalOfProperty()
-    setKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
+    let hookError = tryKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
 
     Debug.WriteLine("setNumberOfProperties")
     let setNum = setNumberOfProperty
@@ -1667,12 +1676,13 @@ let private applyProperties () =
 
     // The scroll settings are read when scroll mode starts (Windows.initScroll): a scroll in
     // progress (Reload, switching properties) ends once they are set, so that the new ones
-    // apply from the next (also one started meanwhile, e.g. during the error dialog of the
-    // keyboard hook). Not if the file could not be read: the settings have not changed. The
-    // mouse triggers' has ended already if the trigger changed (changeTrigger), and the keyboard
-    // trigger's if its key changed or its hook was turned off or lost (setKeyboardHookOf). Their
-    // trigger's up (and the trigger key's repeats) are still suppressed.
+    // apply from the next (also one started meanwhile, on the input thread). Not if the file could
+    // not be read: the settings have not changed. The mouse triggers' has ended already if the
+    // trigger changed (changeTrigger), and the keyboard trigger's if its key changed or its hook was
+    // turned off or lost (tryKeyboardHookOf). Their trigger's up (and the trigger key's repeats) are
+    // still suppressed.
     exitScrollMode()
+    hookError
 
 let private saveDefaults () =
     if not defaultSaved then
@@ -1807,15 +1817,50 @@ let private loadLists (name: string) (writtenLists: string[] list option) =
 
 // The settings of prop applied, and loaded: stored from now on (those changed since, see
 // storeProperties), the errors cleared. The lists of programs of the properties read too
-// (writtenLists: those just written, in the order of programListFiles).
-let private applyLoaded (writtenLists: string[] list option) =
+// (writtenLists: those just written, in the order of programListFiles). The error of the keyboard
+// hook, to be shown (applyProperties).
+let private applyLoaded (writtenLists: string[] list option): string option =
     propertiesFile.loaded <- true
     propertiesFile.loadError <- None
     propertiesFile.storeError <- None
     Debug.WriteLine("Start load")
-    applyProperties ()
+    let hookError = applyProperties ()
     storedSettings <- currentSettings ()
     loadLists (getSelectedProperties()) writtenLists
+    hookError
+
+// The switches of the properties under way, and the errors of the keyboard hook of a load being
+// shown (or to be): the properties are not switched from outside the settings dialog meanwhile
+// (isSwitchBlocked). Counted: they may overlap (e.g. the errors of two loads). On the UI thread.
+let mutable private switchHolds = 0
+
+// Held from now until what is returned is called (once: again does nothing)
+let private holdSwitch (): unit -> unit =
+    switchHolds <- switchHolds + 1
+    let held = ref true
+    fun () ->
+        if held.Value then
+            held.Value <- false
+            switchHolds <- switchHolds - 1
+
+// The error of the keyboard hook of a load, shown by show (later, e.g. once the settings dialog is
+// refreshed): the switches held from now until it is closed. Not shown once the exit is asked (e.g.
+// by the Restart Manager): the exit would wait for its answer.
+let private showHookErrorWith (show: (unit -> unit) -> unit) (err: string) =
+    let release = holdSwitch ()
+    try
+        show (fun () ->
+            try
+                if not (isExitRequested ()) then showKeyboardHookError err
+            finally
+                release ())
+    with
+        | _ ->
+            release ()
+            reraise ()
+
+// The error of the keyboard hook of the load at startup, shown by showStartupLoadError
+let mutable private startupHookError: string option = None
 
 // The properties of name read: Error if they cannot be (e.g. locked by another program). Default may
 // have no file yet: empty (all the settings have their default values, see setOrDefault). The others
@@ -1843,12 +1888,13 @@ let private readProperties (name: string): Result<Properties.Properties, exn> =
 let loadProperties (): unit =
     saveDefaults ()
     propertiesFile.loaded <- false
+    startupHookError <- None
     prop.Clear()
     match readProperties (getSelectedProperties()) with
     | Ok p ->
         prop.CopyFrom(p)
         try
-            applyLoaded None
+            startupHookError <- applyLoaded None
         with
             | e -> Debug.WriteLine("load: " + (e.ToString()))
     | Error e ->
@@ -1859,19 +1905,26 @@ let loadProperties (): unit =
         Debug.WriteLine("load: " + (e.ToString()))
 
 // The properties of name selected and loaded from what has been read of them (p): in prop (the
-// keys of the previous file not kept, they would be stored in this file), applied
+// keys of the previous file not kept, they would be stored in this file), applied. The error of the
+// keyboard hook is shown at the end, once the settings dialog is refreshed: shown before, a number
+// being typed in it would be set (its box loses the focus) and stored in the properties loaded.
 let private loadReadWith (name: string) (p: Properties.Properties) (writtenLists: string[] list option) =
     Debug.WriteLine("loadRead: " + name)
     saveDefaults ()
     setSelectedProperties name
     prop.CopyFrom(p)
-    try
-        applyLoaded writtenLists
-    with
-        | e -> Debug.WriteLine("load: " + (e.ToString()))
-    refreshSettingsDialog()
+    let hookError =
+        try
+            applyLoaded writtenLists
+        with
+            | e ->
+                Debug.WriteLine("load: " + (e.ToString()))
+                None
     // The tip of the tray icon has the name of the properties
     notifyIcon.Text <- getTrayText Pause.Mode
+    match hookError with
+    | Some err -> showHookErrorWith refreshSettingsDialogThen err
+    | None -> refreshSettingsDialog()
 
 let private loadRead (name: string) (p: Properties.Properties) =
     loadReadWith name p None
@@ -2078,7 +2131,10 @@ let private shownPropertiesName name =
 // be read (loadProperties), shown from the message loop. W10Wheel runs with the default settings
 // then, and does not store them: nothing else would tell it until the settings dialog is opened. Not
 // if Exit has been asked meanwhile (e.g. by the Restart Manager): the exit would wait for its answer.
+// The error of the keyboard hook too, if they could be read.
 let showStartupLoadError () =
+    startupHookError |> Option.iter (showHookErrorWith InputThread.postUI)
+    startupHookError <- None
     propertiesFile.loadError |> Option.iter (fun e ->
         InputThread.postUI (fun () ->
             if not (isExitRequested ()) then
@@ -2381,7 +2437,8 @@ let private resetToDefaults () =
     keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
 
     try
-        applyProperties ()
+        // No error of the keyboard hook: it is off by default, only removed
+        applyProperties () |> ignore
     with
         | e -> Debug.WriteLine("reset: " + (e.ToString()))
     // The lists of programs back to their defaults (no program excluded): their files deleted,
@@ -2852,7 +2909,8 @@ let private createSettingsDialog () =
                             "README", (fun () -> Dialog.shellOpen (Locale.readmeUrl (getUILanguage()))) ])
     about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
 
-    refreshSettingsDialog <- dialog.RefreshAllLater
+    refreshSettingsDialog <- (fun () -> dialog.RefreshAllLater ignore)
+    refreshSettingsDialogThen <- dialog.RefreshAllLater
     refreshSettingsLater <- dialog.RefreshLater
     retextSettingsDialog <- dialog.RetextLater
     dialog

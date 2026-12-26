@@ -46,6 +46,16 @@ let mutable cursorFails = false
 let private sent = ConcurrentQueue<WinAPI.MINPUT>()
 let mutable private failSendInput: (WinAPI.MINPUT -> bool) = (fun _ -> false)
 
+// The keyboard hook installed (a handle of no hook), and whether installing it fails, until the
+// next reset
+let mutable keyboardHooked = false
+let mutable keyboardHookFails = false
+let private KEYBOARD_HOOK = nativeint 0x5A5B
+// The errors shown (Host.showErrorBox), and what is done while one is (e.g. to look at the state
+// then), until the next reset
+let private errorsShown = List<string>()
+let mutable whileErrorShown: unit -> unit = ignore
+
 // The sender held (holdSender): SendInput waits, as when it is slow or busy
 let private senderGate = new ManualResetEventSlim(true)
 
@@ -226,6 +236,18 @@ let private installHost () =
             appLog.Enqueue(Choice2Of2 input)
             true)
     Host.playNotches <- (fun n -> notchesPlayed.Enqueue n)
+    Host.installKeyboardHook <- (fun _ ->
+        if keyboardHookFails then
+            IntPtr.Zero
+        else
+            keyboardHooked <- true
+            KEYBOARD_HOOK)
+    Host.removeHook <- (fun _ ->
+        keyboardHooked <- false
+        true)
+    Host.showErrorBox <- (fun text _ ->
+        errorsShown.Add text
+        whileErrorShown ())
     Host.getAsyncKeyState <- (fun vk -> lock keysDown (fun () -> if keysDown.Contains vk then 0x8000s else 0s))
     Host.setSystemCursor <- (fun _ _ -> Interlocked.Increment(&cursorChanges) |> ignore)
     Host.restoreSystemCursors <- (fun () -> true)
@@ -351,6 +373,12 @@ let takeNotchesPlayed (): int list =
     notchesPlayed.Clear()
     res
 
+// The errors shown since the last call (or reset)
+let takeErrorsShown (): string list =
+    let res = List.ofSeq errorsShown
+    errorsShown.Clear()
+    res
+
 // The messages posted since the last call
 let takePosted (): (nativeint * nativeint * nativeint) list =
     let res = List<nativeint * nativeint * nativeint>()
@@ -426,6 +454,11 @@ let reset (trigger: string) (targetVK: string) =
     cursor <- WinAPI.POINT(500, 400)
     rawInputFails <- false
     cursorFails <- false
+    WinHook.unhookKeyboard ()
+    keyboardHookFails <- false
+    whileErrorShown <- ignore
+    errorsShown.Clear()
+    Ctx.ForTests.setBoolean DataID.keyboardHook false
     Ctx.setExcludedPrograms [||]
     Ctx.setHScrollPrograms [||]
     posted.Clear()

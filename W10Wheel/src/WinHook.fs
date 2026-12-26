@@ -31,15 +31,14 @@ let setKeyboardDispatcher disp =
 
 // Whether it was removed (false: e.g. Windows had removed it already, for a timeout)
 let private __unhook (hhk: nativeint): bool =
-    WinAPI.UnhookWindowsHookEx(hhk)
+    Host.removeHook hhk
 
 let private __setMouseHook () =
     let hMod = WinAPI.GetModuleHandle(null)
     WinAPI.SetWindowsHookExM(WinAPI.WH_MOUSE_LL, mouseDispatcher, hMod, 0u)
 
 let private __setKeyboardHook () =
-    let hMod = WinAPI.GetModuleHandle(null)
-    WinAPI.SetWindowsHookExK(WinAPI.WH_KEYBOARD_LL, keyboardDispatcher, hMod, 0u)
+    Host.installKeyboardHook keyboardDispatcher
 
 let callNextMouseHook nCode wParam info =
     let hhk = Volatile.Read(&mouseHhk.contents)

@@ -2537,13 +2537,19 @@ type SettingsDialog(conv: string -> string) =
 
     // Shows the settings and the list of the properties again (after a load, Add, Delete...).
     // Later, from the message loop: a switch is made by the ComboBox of the properties in its
-    // handler. Not made yet (no handle): Show refreshes it.
-    member _.RefreshAllLater () =
+    // handler. Not made yet (no handle): Show refreshes it. after: run once it is refreshed (at once
+    // if there is nothing to refresh).
+    member _.RefreshAllLater (after: unit -> unit) =
         if form.IsHandleCreated then
             form.BeginInvoke(Action(fun () ->
-                if not form.IsDisposed then
-                    readLists <- true
-                    try refresh () finally readLists <- false)) |> ignore
+                try
+                    if not form.IsDisposed then
+                        readLists <- true
+                        try refresh () finally readLists <- false
+                finally
+                    after ())) |> ignore
+        else
+            after ()
 
     // From the onClick of a button that drops the change waiting to be stored (dropPending): it
     // waits again, stored as it would have been (nothing if there was none)

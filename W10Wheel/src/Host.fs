@@ -51,6 +51,20 @@ let mutable callNextMouseHook: nativeint -> int -> nativeint -> WinAPI.MSLLHOOKS
 let mutable callNextKeyboardHook: nativeint -> int -> nativeint -> WinAPI.KBDLLHOOKSTRUCT -> nativeint =
     fun hhk nCode wParam info -> WinAPI.CallNextHookExK(hhk, nCode, wParam, info)
 
+// The keyboard hook installed (SetWindowsHookEx): its handle, 0 if it could not be
+let mutable installKeyboardHook: WinAPI.LowLevelKeyboardProc -> nativeint =
+    fun proc -> WinAPI.SetWindowsHookExK(WinAPI.WH_KEYBOARD_LL, proc, WinAPI.GetModuleHandle(null), 0u)
+
+// A hook removed (UnhookWindowsHookEx): whether it was
+let mutable removeHook: nativeint -> bool =
+    fun hhk -> WinAPI.UnhookWindowsHookEx(hhk)
+
+// An error shown in a message box (its text, its title), until it is closed
+let mutable showErrorBox: string -> string -> unit =
+    fun text title ->
+        System.Windows.Forms.MessageBox.Show(text, title, System.Windows.Forms.MessageBoxButtons.OK,
+                                             System.Windows.Forms.MessageBoxIcon.Error) |> ignore
+
 // The cursor position (GetCursorPos): None if it cannot be read
 let mutable getCursorPos: unit -> WinAPI.POINT option =
     fun () ->
