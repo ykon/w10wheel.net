@@ -270,8 +270,9 @@ let ``the names are looked up in the list of the files only`` () =
         Assert.Equal(Some GAME, found "Game")
         Assert.Equal(Some GAME, found "gAME")
         Assert.Equal(Some "a b", found "A b")
-        Assert.Equal(Some "Default", found "Default")
-        for name in [ "default"; "DEFAULT"; "Missing"; ""; " "; "  "; "\t"; "Gam"; "Game "; ".W10Wheel.Game.properties" ] do
+        // Never the file of that name
+        for name in [ "Default"; "default"; "DEFAULT" ] do Assert.Equal(Some "Default", found name)
+        for name in [ "Missing"; ""; " "; "  "; "\t"; "Gam"; "Game "; ".W10Wheel.Game.properties" ] do
             Assert.Equal(None, found name)
 
         // The files these would be the paths of exist
@@ -289,7 +290,7 @@ let ``the names are looked up in the list of the files only`` () =
         try
             Properties.USER_DIR <- Path.Combine(userDir, "missing")
             Assert.Equal(None, found GAME)
-            Assert.Equal(Some "Default", found "Default")
+            Assert.Equal(Some "Default", found "default")
         finally
             Properties.USER_DIR <- userDir)
 
@@ -422,11 +423,11 @@ let ``the commands taken are run in their order, the last one stays`` () =
         for names, expected in [ [ "test"; "gAME" ], GAME
                                  // Selected now, not when it is run
                                  [ "Test"; GAME ], GAME; [ GAME ], GAME
-                                 [ GAME; Properties.DEFAULT_DEF ], Properties.DEFAULT_DEF ] do
+                                 [ GAME; "default" ], Properties.DEFAULT_DEF ] do
             let runs = names |> List.map (fun name -> (take name).Value)
             for run in runs do run ()
             Assert.Equal(expected, selected ())
-        for name in [ "Missing"; "default"; @"..\Game" ] do Assert.True((take name).IsNone)
+        for name in [ "Missing"; @"..\Game" ] do Assert.True((take name).IsNone)
         // The answers of the window
         let receive name = W10Message.ForTests.withLoadPropData name W10Message.ForTests.receiveCopyData
         Assert.Equal(IntPtr.Zero, receive "Missing")

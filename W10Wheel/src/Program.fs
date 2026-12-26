@@ -120,7 +120,7 @@ let private getBool (sl: string list): bool =
 // The errors of the arguments are shown in the language of the properties (Default: no other
 // is selected then)
 let private setSelectedProperties name =
-    // Selected by the name of their file (the case may differ, but not of Default)
+    // Selected by the name of their file (the case may differ)
     match Properties.findName name with
     | Some n -> Ctx.setSelectedProperties n
     | None ->
