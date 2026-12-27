@@ -1377,8 +1377,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // of the card, after the warning icon (what the button is for, e.g. not running as
     // administrator), as it is while the button is disabled. links: more buttons after it, as those of
     // AddInfo. result: what the action has come to (its icon if any and its text, already converted;
-    // None if none), in place of the explanation, bold and larger: seen when it comes. key: as AddCheck
-    // (e.g. the settings that the action makes).
+    // None if none), not with warning: in place of the explanation, bold and larger: seen when it comes.
+    // key: as AddCheck (e.g. the settings that the action makes).
     member _.AddButton (engText: string, onClick: unit -> unit, ?icon: StockIconId, ?enabled: unit -> bool,
                         ?shownIf: unit -> bool, ?tip: string, ?indent: bool, ?warning: string,
                         ?links: (string * (unit -> unit)) list,
@@ -1410,8 +1410,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let right = if links.IsEmpty then b :> Control else side (b :: linkButtons links) :> Control
         let words = engText :: List.map fst links @ Option.toList warning
         let c = card words title None tip (Some right) None (defaultArg indent false) key
-        match result, title with
-        | Some get, Some l ->
+        match warning, result, title with
+        | None, Some get, Some l ->
             let setFont = fontSetter l 1.2f FontStyle.Bold
             let setIcon = labelIconSetter l
             let show () =
