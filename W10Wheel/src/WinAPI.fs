@@ -299,6 +299,13 @@ extern bool QueryFullProcessImageName([<In>]nativeint hProcess, [<In>]int32 dwFl
 [<DllImport("user32.dll")>]
 extern nativeint GetAncestor(nativeint hWnd, uint32 gaFlags)
 
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool IsWindowEnabled(nativeint hWnd)
+
+// The window of this thread that has captured the mouse, 0 if none
+[<DllImport("user32.dll")>]
+extern nativeint GetCapture()
+
 [<DllImport("user32.dll", SetLastError = true)>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool GetCursorPos(POINT& lpPoint);
 
@@ -553,6 +560,16 @@ extern uint32 RegisterWindowMessage(string lpString)
 // MSGFLT_ALLOW (1): the message from processes of a lower integrity too (UIPI)
 [<DllImport("user32.dll", SetLastError = true)>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool ChangeWindowMessageFilterEx(nativeint hwnd, uint32 message, uint32 action, nativeint pChangeFilterStruct)
+
+// The data of WM_COPYDATA (lParam): copied by Windows to the process of the window, valid there until
+// it has answered
+let WM_COPYDATA = 0x004A
+
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type COPYDATASTRUCT =
+    val mutable dwData: unativeint
+    val mutable cbData: uint32
+    val mutable lpData: nativeint
 
 // The same for all the windows of the process (MSGFLT_ADD, 1)
 [<DllImport("user32.dll", SetLastError = true)>]

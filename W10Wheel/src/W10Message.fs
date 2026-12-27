@@ -5,10 +5,10 @@ open System.Diagnostics
 open System.Runtime.InteropServices
 open System.Threading
 
-// The commands (--sendExit, --sendPause, --sendReloadProp, --sendInitState) are sent by another
-// instance of W10Wheel, started with the command, to the one running, as window messages (no hook
-// is needed to receive them: the mouse hook is removed while paused). The protocol is shared by
-// W10Wheel.NET, W10Wheel (Java) and W10Wheel.rs, so that the command of any of them reaches any of
+// The commands (--sendExit, --sendPause, --sendReloadProp, --sendInitState, --sendLoadProp) are sent
+// by another instance of W10Wheel, started with the command, to the one running, as window messages
+// (no hook is needed to receive them: the mouse hook is removed while paused). The protocol is shared
+// by W10Wheel.NET, W10Wheel (Java) and W10Wheel.rs, so that the command of any of them reaches any of
 // them running: keep it the same in all three.
 //
 // Protocol (version 1):
@@ -33,6 +33,15 @@ open System.Threading
 //     RELOAD_PROP 0x0FC8C5BE
 //     INIT_STATE  0x0FC8C5BF
 //   lParam: 0 (reserved: a message with another lParam, or another wParam, is refused).
+// - LOAD_PROP (switch to the properties of a name) is sent as WM_COPYDATA instead, to the same
+//   windows: its text does not fit in the message above (refused with this number).
+//     dwData: 0x0FC8C5C0, all its 64 bits compared
+//     lpData: the name in UTF-16LE, without a NUL at its end
+//     cbData: the bytes of the name, 2 to 510, even
+//   wParam: 0 (not read). A version without it does not handle WM_COPYDATA: it returns 0.
+//   The receiver looks the name up in the list of its files only (no path is made of it, see
+//   Properties.findListed): refused if there are none of that name, or if W10Wheel cannot switch now
+//   (Ctx.isSwitchBlocked). Checked again when it is run: nothing is done then.
 // - Sent with SendMessageTimeout (SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 5000 ms). The receiver
 //   returns 1 if it has taken the command, else 0. It does not run it while answering: it runs it
 //   later on its own thread, the commands in the order they are received. The sender exits with 0
@@ -42,14 +51,16 @@ open System.Threading
 //   (its lock released). 1000 ms if one could not be opened. The exit code stays 0 (taken) if one
 //   has not ended in time: it may still hold its lock then.
 // - The receiver allows the message from the processes of a lower integrity
-//   (ChangeWindowMessageFilterEx, MSGFLT_ALLOW): a command started as a user reaches W10Wheel
-//   running as administrator (UIPI would drop it).
+//   (ChangeWindowMessageFilterEx, MSGFLT_ALLOW), WM_COPYDATA too: a command started as a user reaches
+//   W10Wheel running as administrator (UIPI would drop it).
 
 let private W10_MESSAGE_BASE = 264816059 &&& 0x0FFFFFFF
 let W10_MESSAGE_EXIT = W10_MESSAGE_BASE + 1
 let W10_MESSAGE_PAUSE = W10_MESSAGE_BASE + 2
 let W10_MESSAGE_RELOAD_PROP = W10_MESSAGE_BASE + 3
 let W10_MESSAGE_INIT_STATE = W10_MESSAGE_BASE + 4
+let W10_MESSAGE_LOAD_PROP = W10_MESSAGE_BASE + 5
+let private MAX_NAME_BYTES = 510u
 
 let private CLASS_NAME = "W10Wheel.Command"
 let private MESSAGE_NAME = "W10Wheel.Command"
@@ -88,40 +99,43 @@ let private openProcessOf (hwnd: nativeint): nativeint =
     else
         WinAPI.OpenProcess(SYNCHRONIZE, false, pid)
 
-// To each W10Wheel running (see the protocol above): true if one has taken it. waitExit (EXIT):
-// then waits for the processes that have taken it to end.
+// A message to each W10Wheel running (see the protocol above): true if one has taken it. waitExit
+// (EXIT): then waits for the processes that have taken it to end.
+let private sendToAll (message: uint32) (wParam: nativeint) (lParam: nativeint) (waitExit: bool): bool =
+    // All found before any is sent to: a window destroyed by the command (--sendExit) would end
+    // the search from it (FindWindowEx finds nothing after a window that does not exist)
+    let rec find (after: nativeint) (found: nativeint list) =
+        match WinAPI.FindWindowEx(HWND_MESSAGE, after, CLASS_NAME, null) with
+        | hwnd when hwnd = IntPtr.Zero -> List.rev found
+        | hwnd -> find hwnd (hwnd :: found)
+    // Whether it has taken it, and its process (opened before: not another one given its ID
+    // after it has ended)
+    let send (hwnd: nativeint) =
+        let proc = if waitExit then openProcessOf hwnd else IntPtr.Zero
+        let mutable result = IntPtr.Zero
+        let sent =
+            WinAPI.SendMessageTimeout(hwnd, message, wParam, lParam,
+                                      SMTO_ABORTIFHUNG ||| SMTO_ERRORONEXIT, SEND_TIMEOUT_MS, &result) <> IntPtr.Zero
+        Debug.WriteLine(sprintf "SendMessageTimeout: %b, %d" sent result)
+        (sent && result = nativeint 1), proc
+    // Sent to each, also after one has taken it
+    let results = find IntPtr.Zero [] |> List.map send
+    for taken, proc in results do
+        if proc <> IntPtr.Zero then
+            if taken && WinAPI.WaitForSingleObject(proc, EXIT_WAIT_MS) <> 0u then
+                Debug.WriteLine("W10Message: not ended in time")
+            WinAPI.CloseHandle(proc) |> ignore
+    if waitExit && results |> List.exists (fun (taken, proc) -> taken && proc = IntPtr.Zero) then
+        Thread.Sleep(EXIT_WAIT_UNOPENED_MS)
+    results |> List.exists fst
+
 let private sendMessage (msg: int) (waitExit: bool): bool =
     let id = messageId ()
     if id = 0u then
         Debug.WriteLine(snd registered.Value)
         false
     else
-        // All found before any is sent to: a window destroyed by the command (--sendExit) would end
-        // the search from it (FindWindowEx finds nothing after a window that does not exist)
-        let rec find (after: nativeint) (found: nativeint list) =
-            match WinAPI.FindWindowEx(HWND_MESSAGE, after, CLASS_NAME, null) with
-            | hwnd when hwnd = IntPtr.Zero -> List.rev found
-            | hwnd -> find hwnd (hwnd :: found)
-        // Whether it has taken it, and its process (opened before: not another one given its ID
-        // after it has ended)
-        let send (hwnd: nativeint) =
-            let proc = if waitExit then openProcessOf hwnd else IntPtr.Zero
-            let mutable result = IntPtr.Zero
-            let sent =
-                WinAPI.SendMessageTimeout(hwnd, id, nativeint msg, IntPtr.Zero,
-                                          SMTO_ABORTIFHUNG ||| SMTO_ERRORONEXIT, SEND_TIMEOUT_MS, &result) <> IntPtr.Zero
-            Debug.WriteLine(sprintf "SendMessageTimeout: %b, %d" sent result)
-            (sent && result = nativeint 1), proc
-        // Sent to each, also after one has taken it
-        let results = find IntPtr.Zero [] |> List.map send
-        for taken, proc in results do
-            if proc <> IntPtr.Zero then
-                if taken && WinAPI.WaitForSingleObject(proc, EXIT_WAIT_MS) <> 0u then
-                    Debug.WriteLine("W10Message: not ended in time")
-                WinAPI.CloseHandle(proc) |> ignore
-        if waitExit && results |> List.exists (fun (taken, proc) -> taken && proc = IntPtr.Zero) then
-            Thread.Sleep(EXIT_WAIT_UNOPENED_MS)
-        results |> List.exists fst
+        sendToAll id (nativeint msg) IntPtr.Zero waitExit
 
 let sendExit () =
     Debug.WriteLine("send W10_MESSAGE_EXIT")
@@ -155,6 +169,51 @@ let sendInitState () =
 let private recvInitState () =
     Debug.WriteLine("recv W10_MESSAGE_INIT_STATE")
     Ctx.initState ()
+
+// The data of LOAD_PROP (see the protocol) given to f, valid until it returns
+let private withLoadPropData (name: string) (f: nativeint -> 'T): 'T =
+    let text = Marshal.StringToHGlobalUni(name)
+    let data = Marshal.AllocHGlobal(Marshal.SizeOf<WinAPI.COPYDATASTRUCT>())
+    try
+        let mutable cds = WinAPI.COPYDATASTRUCT()
+        cds.dwData <- unativeint W10_MESSAGE_LOAD_PROP
+        cds.cbData <- uint32 (name.Length * 2)
+        cds.lpData <- text
+        Marshal.StructureToPtr(cds, data, false)
+        f data
+    finally
+        Marshal.FreeHGlobal(data)
+        Marshal.FreeHGlobal(text)
+
+let sendLoadProp (name: string) =
+    Debug.WriteLine("send W10_MESSAGE_LOAD_PROP: " + name)
+    withLoadPropData name (fun data -> sendToAll (uint32 WinAPI.WM_COPYDATA) IntPtr.Zero data false)
+
+// The name in the data of a WM_COPYDATA (its lParam), None if it is not LOAD_PROP
+let private decodeLoadProp (lParam: nativeint): string option =
+    if lParam = IntPtr.Zero then
+        None
+    else
+        let cds = Marshal.PtrToStructure<WinAPI.COPYDATASTRUCT>(lParam)
+        if cds.dwData = unativeint W10_MESSAGE_LOAD_PROP && cds.lpData <> IntPtr.Zero
+           && cds.cbData >= 2u && cds.cbData <= MAX_NAME_BYTES && cds.cbData % 2u = 0u then
+            Some(Marshal.PtrToStringUni(cds.lpData, int cds.cbData / 2))
+        else
+            None
+
+// What a WM_COPYDATA has W10Wheel do later, None if it is refused. The name as in the list of the
+// properties (its case may differ). Whether they are those selected is seen when it is run: a switch
+// taken before may not be done yet.
+let private takeLoadProp (lParam: nativeint): (unit -> unit) option =
+    if Ctx.isExitRequested () then
+        None
+    else
+        decodeLoadProp lParam
+        |> Option.filter (fun _ -> not (Ctx.isSwitchBlocked ()))
+        |> Option.bind Properties.findListed
+        |> Option.map (fun name -> fun () ->
+            Debug.WriteLine("recv W10_MESSAGE_LOAD_PROP: " + name)
+            Ctx.switchPropertiesTo name)
 
 type internal Command =
     | Exit
@@ -217,6 +276,18 @@ let private wndProc (hwnd: nativeint) (msg: uint32) (wParam: nativeint) (lParam:
         with e ->
             Debug.WriteLine("W10Message: " + e.ToString())
             IntPtr.Zero
+    elif msg = uint32 WinAPI.WM_COPYDATA then
+        try
+            match takeLoadProp lParam with
+            | Some run ->
+                later run
+                nativeint 1
+            | None ->
+                Debug.WriteLine("W10Message: refused: WM_COPYDATA")
+                IntPtr.Zero
+        with e ->
+            Debug.WriteLine("W10Message: " + e.ToString())
+            IntPtr.Zero
     else
         WinAPI.DefWindowProc(hwnd, msg, wParam, lParam)
 
@@ -244,8 +315,9 @@ let createWindow (): string option =
             Some("CreateWindowEx: " + Marshal.GetLastPInvokeErrorMessage())
         else
             // Not fatal: only the commands from the processes of a lower integrity are dropped
-            if not (WinAPI.ChangeWindowMessageFilterEx(hwnd, messageId (), MSGFLT_ALLOW, IntPtr.Zero)) then
-                Debug.WriteLine("ChangeWindowMessageFilterEx: " + Marshal.GetLastPInvokeErrorMessage())
+            for msg in [ messageId (); uint32 WinAPI.WM_COPYDATA ] do
+                if not (WinAPI.ChangeWindowMessageFilterEx(hwnd, msg, MSGFLT_ALLOW, IntPtr.Zero)) then
+                    Debug.WriteLine("ChangeWindowMessageFilterEx: " + Marshal.GetLastPInvokeErrorMessage())
             window <- hwnd
             None
 
@@ -258,3 +330,9 @@ let destroyWindow () =
 // For the tests (W10Wheel.Tests)
 module internal ForTests =
     let decode (wParam: nativeint) (lParam: nativeint): Command option = decode wParam lParam
+    let withLoadPropData (name: string) (f: nativeint -> 'T): 'T = withLoadPropData name f
+    let decodeLoadProp (lParam: nativeint): string option = decodeLoadProp lParam
+    // As Windows calls it with a WM_COPYDATA
+    let receiveCopyData (lParam: nativeint): nativeint =
+        wndProc IntPtr.Zero (uint32 WinAPI.WM_COPYDATA) IntPtr.Zero lParam
+    let takeLoadProp (lParam: nativeint): (unit -> unit) option = takeLoadProp lParam

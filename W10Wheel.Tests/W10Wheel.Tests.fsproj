@@ -22,6 +22,7 @@
     <Compile Include="SettingsListTests.fs" />
     <Compile Include="SettingsDialogTests.fs" />
     <Compile Include="StoreTests.fs" />
+    <Compile Include="SwitchTests.fs" />
     <Compile Include="RemapTests.fs" />
     <Compile Include="CommandTests.fs" />
     <Compile Include="AutoStartTests.fs" />

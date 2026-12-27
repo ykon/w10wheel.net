@@ -85,6 +85,7 @@ Right-click the icon to open the menu:
 |---|---|
 | Settings... | Opens the [settings dialog](#settings) |
 | Remap Settings... | Opens the [button remapping](#button-remapping) dialog |
+| Properties | Switches the [settings file](#settings-files). Shown only if you have added settings |
 | Pause | Temporarily stops W10Wheel: the mouse and the keyboard work as if it were not running |
 | About | Shows the version |
 | Exit | Exits W10Wheel |
@@ -338,10 +339,13 @@ Run `W10Wheel.exe` with one of these to control the W10Wheel already running:
 |---|---|
 | `--sendPause [true\|false]` | Turns Pause on (`true`, or no value) or off (`false`) |
 | `--sendReloadProp` | Reads the settings file again |
+| `--sendLoadProp <name>` | Switches to the settings of that name |
 | `--sendInitState` | Resets the state, as Esc + click does |
 | `--sendExit` | Exits W10Wheel |
 
 The exit code is 1 if no running W10Wheel received the command. Administrator rights are not needed, even if W10Wheel is running as administrator.
+
+The exit code of `--sendLoadProp` is also 1 if there are no settings of that name or W10Wheel cannot switch now. 0 means that the command was accepted, even if you then cancel the confirmation or the file cannot be read.
 
 `--sendExit` waits up to 5 seconds until W10Wheel has exited, so you can usually start it again right after. If it takes longer, the exit code is still 0, but starting W10Wheel right away may show an error that it is already running.
 
@@ -354,6 +358,8 @@ W10Wheel keeps its settings in files in your user folder (`%USERPROFILE%`), not 
 The files are not removed when you uninstall W10Wheel: delete the `.W10Wheel.*` files there if you no longer need them.
 
 You can keep several sets of settings and switch between them with **Properties** in the settings dialog. **Add** makes a new set from the current one. **Delete** deletes the selected set (Default cannot be deleted).
+
+You can also switch with **Properties** in the tray menu, or with `W10Wheel.exe --sendLoadProp <name>`. Register the command in a program such as AutoHotkey to switch with a hotkey. The name of the default settings is `Default`. You cannot switch while a confirmation or another window is open over the settings dialog.
 
 | | Default | A set named `Test` |
 |---|---|---|

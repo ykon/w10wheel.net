@@ -6,10 +6,9 @@
  *)
 
 open System
-open System.Windows.Forms
 
 let errorMessage msg title =
-    MessageBox.Show(msg, title, MessageBoxButtons.OK, MessageBoxIcon.Error) |> ignore
+    Host.showErrorBox null msg title
 
 let errorMessageE (e: Exception) =
     errorMessage e.Message (e.GetType().Name)
