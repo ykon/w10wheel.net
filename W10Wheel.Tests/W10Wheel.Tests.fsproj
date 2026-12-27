@@ -26,6 +26,7 @@
     <Compile Include="RemapTests.fs" />
     <Compile Include="CommandTests.fs" />
     <Compile Include="AutoStartTests.fs" />
+    <Compile Include="UpdateCheckTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

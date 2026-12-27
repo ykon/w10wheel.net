@@ -15,6 +15,8 @@ let PROGRAM_VERSION = "2.23.0"
 let RESTART_ADMIN_ARG = "--restartAdmin"
 
 let PROJECT_URL = "https://github.com/ykon/w10wheel.net"
+// Redirected by GitHub to the page of the latest release (UpdateCheck)
+let LATEST_RELEASE_URL = PROJECT_URL + "/releases/latest"
 let README_URL = PROJECT_URL + "/blob/master/README.md"
 let README_JA_URL = PROJECT_URL + "/blob/master/README.ja.md"
 
