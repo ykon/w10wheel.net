@@ -120,7 +120,7 @@ let private getBool (sl: string list): bool =
 // The errors of the arguments are shown in the language of the properties (Default: no other
 // is selected then)
 let private setSelectedProperties name =
-    // Selected by the name of their file (the case may differ, but not of Default)
+    // Selected by the name of their file (the case may differ)
     match Properties.findName name with
     | Some n -> Ctx.setSelectedProperties n
     | None ->
@@ -130,6 +130,12 @@ let private setSelectedProperties name =
 let private unknownCommand name =
     Ctx.loadPropertiesFileOnly ()
     Dialog.errorMessage (sprintf "%s: %s" (convLangP "Unknown Command") name) (convLangP "Command Error")
+    Environment.Exit(1)
+
+// --sendLoadProp without a name: not taken for Default (an argument forgotten would not be noticed)
+let private noPropertiesName () =
+    Ctx.loadPropertiesFileOnly ()
+    Dialog.errorMessage (convLangP "Specify the name of the properties") (convLangP "Command Error")
     Environment.Exit(1)
 
 let private procArgv (argv: string[]) =
@@ -143,6 +149,8 @@ let private procArgv (argv: string[]) =
         | "--sendPause" :: rest -> Some(W10Message.sendPause (getBool(rest)))
         | "--sendReloadProp" :: _ -> Some(W10Message.sendReloadProp ())
         | "--sendInitState" :: _ -> Some(W10Message.sendInitState ())
+        | "--sendLoadProp" :: name :: _ when not (String.IsNullOrWhiteSpace(name)) -> Some(W10Message.sendLoadProp name)
+        | "--sendLoadProp" :: _ -> noPropertiesName (); None
         // Not a command for the users: the old instance is exiting (see checkDoubleLaunch)
         | Ctx.RESTART_ADMIN_ARG :: rest ->
             waitForLock <- true

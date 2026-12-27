@@ -2516,6 +2516,27 @@ type SettingsDialog(conv: string -> string) =
     // and centered on it
     member _.Owner = form :> IWin32Window
 
+    // The same if the dialog is shown, else null: for what is not opened from it (e.g. a switch of
+    // the properties from the tray menu)
+    member _.OwnerIfShown = if form.Visible then form :> IWin32Window else null
+
+    // A number being typed set and the changes waiting stored, as when the dialog is closed: before
+    // the properties are switched
+    member _.CommitChanges () =
+        if form.IsHandleCreated then
+            commitNumbers form
+            flushChanged ()
+
+    // Whether another window is open over the dialog (a question, an error, the choice of a file...:
+    // Windows disables the dialog then, which Enabled does not tell), or a mouse button is held in it
+    // (e.g. the drag of a slider, a button of a number): what is being done would go on with other
+    // properties if they were switched meanwhile
+    member _.IsBusy =
+        form.IsHandleCreated
+        && (not (WinAPI.IsWindowEnabled(form.Handle))
+            || (let captured = WinAPI.GetCapture()
+                captured <> IntPtr.Zero && WinAPI.GetAncestor(captured, 2u) = form.Handle)) // GA_ROOT
+
     // The page of engText (as given to AddPage) chosen, e.g. About from the tray menu: before Show,
     // also the first time (Show puts the focus on the item chosen). If the dialog is shown, its
     // item is its active control: focused when Show activates it (the dialog is not active while
@@ -2537,13 +2558,26 @@ type SettingsDialog(conv: string -> string) =
 
     // Shows the settings and the list of the properties again (after a load, Add, Delete...).
     // Later, from the message loop: a switch is made by the ComboBox of the properties in its
-    // handler. Not made yet (no handle): Show refreshes it.
-    member _.RefreshAllLater () =
+    // handler. Not made yet (no handle): Show refreshes it. after: run once it is refreshed (at once
+    // if there is nothing to refresh).
+    // A number being typed is dropped now, not by the refresh: what comes before it would set the
+    // number and store it over the file just read (a switch taken with a Reload: CommitChanges; the
+    // dialog closed). Its box takes it (while refreshing: not set), and shows the setting once
+    // refreshed. A change waiting to be stored is not stored either (it is not the setting any more).
+    member _.RefreshAllLater (after: unit -> unit) =
         if form.IsHandleCreated then
+            withRefreshing (fun () -> commitNumbers form)
+            changedTimer.Stop()
+            unstored <- false
             form.BeginInvoke(Action(fun () ->
-                if not form.IsDisposed then
-                    readLists <- true
-                    try refresh () finally readLists <- false)) |> ignore
+                try
+                    if not form.IsDisposed then
+                        readLists <- true
+                        try refresh () finally readLists <- false
+                finally
+                    after ())) |> ignore
+        else
+            after ()
 
     // From the onClick of a button that drops the change waiting to be stored (dropPending): it
     // waits again, stored as it would have been (nothing if there was none)

@@ -61,9 +61,9 @@ type private Windows11Renderer() =
             let r = e.AffectedBounds
             e.Graphics.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1)
 
-    // The highlight inset in the menu, rounded
+    // The highlight inset in the menu, rounded. Pressed: an item whose submenu is open.
     override _.OnRenderMenuItemBackground(e) =
-        if e.Item.Selected && e.Item.Enabled then
+        if (e.Item.Selected || e.Item.Pressed) && e.Item.Enabled then
             let s = scaled e.ToolStrip
             let r = Rectangle(s 4, 0, e.Item.Width - s 8, e.Item.Height)
             let g = e.Graphics
@@ -78,6 +78,11 @@ type private Windows11Renderer() =
     override _.OnRenderItemText(e) =
         e.TextColor <- if e.Item.Enabled then foreground() else SystemColors.GrayText
         base.OnRenderItemText(e)
+
+    // The arrow of an item with a submenu, in the color of its text
+    override _.OnRenderArrow(e) =
+        e.ArrowColor <- if e.Item.Enabled then foreground() else SystemColors.GrayText
+        base.OnRenderArrow(e)
 
     override _.OnRenderSeparator(e) =
         let s = scaled e.ToolStrip
@@ -98,10 +103,9 @@ type private Windows11Renderer() =
                                   TextFormatFlags.HorizontalCenter ||| TextFormatFlags.VerticalCenter ||| TextFormatFlags.NoPadding)
         | None -> base.OnRenderItemCheck(e)
 
-// The spacing of the menus of Windows 11, in the units of the display (the menu can open on a
+// The spacing of the menus of Windows 11, in the units (s) of the display (the menu can open on a
 // display of another DPI than before)
-let private setSpacing (menu: ContextMenuStrip) =
-    let s (n: int) = menu.LogicalToDeviceUnits(n)
+let private setSpacingOf (s: int -> int) (menu: ToolStripDropDown) =
     // Taller items, as Windows 11 lays them out. Not wider: the menu ignores the horizontal padding
     // of its items, and a minimum width would not widen them (nor their highlight).
     for item in menu.Items do
@@ -119,12 +123,34 @@ let private setSpacing (menu: ContextMenuStrip) =
         first.Margin <- Padding(0, s 4, 0, first.Margin.Bottom)
         last.Margin <- Padding(0, last.Margin.Top, 0, s 4)
 
-// Draws menu as the menus of Windows 11 (not in high contrast)
+// The items of menu that have a submenu
+let private submenusOf (menu: ToolStrip) =
+    menu.Items |> Seq.cast<ToolStripItem>
+    |> Seq.choose (function :? ToolStripMenuItem as i when i.HasDropDownItems -> Some i.DropDown | _ -> None)
+    |> List.ofSeq
+
+let private applyTo (menu: ToolStripDropDownMenu) =
+    // The check mark in a margin of its own, no margin of images (there are none)
+    menu.ShowImageMargin <- false
+    menu.ShowCheckMargin <- true
+    menu.HandleCreated.Add(fun _ -> roundCorners menu)
+
+// Draws menu as the menus of Windows 11 (not in high contrast). Its items made at each Opening are to
+// be made by a handler added before this.
 let apply (menu: ContextMenuStrip) =
     if not SystemInformation.HighContrast then
         menu.Renderer <- new Windows11Renderer()
-        // The check mark in a margin of its own, no margin of images (there are none)
-        menu.ShowImageMargin <- false
-        menu.ShowCheckMargin <- true
-        menu.Opening.Add(fun _ -> setSpacing menu)
-        menu.HandleCreated.Add(fun _ -> roundCorners menu)
+        applyTo menu
+        menu.Opening.Add(fun _ ->
+            let s (n: int) = menu.LogicalToDeviceUnits(n)
+            setSpacingOf s menu
+            // The submenus too, before they open: they are placed by their size (on the display of
+            // the menu, whose units are taken)
+            for sub in submenusOf menu do setSpacingOf s sub)
+
+// The submenu of an item of menu as it (its renderer is that of menu already)
+let applyToSubmenu (item: ToolStripMenuItem) =
+    if not SystemInformation.HighContrast then
+        match item.DropDown with
+        | :? ToolStripDropDownMenu as sub -> applyTo sub
+        | _ -> ()

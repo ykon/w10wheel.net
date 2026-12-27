@@ -51,6 +51,30 @@ let mutable callNextMouseHook: nativeint -> int -> nativeint -> WinAPI.MSLLHOOKS
 let mutable callNextKeyboardHook: nativeint -> int -> nativeint -> WinAPI.KBDLLHOOKSTRUCT -> nativeint =
     fun hhk nCode wParam info -> WinAPI.CallNextHookExK(hhk, nCode, wParam, info)
 
+// The keyboard hook installed (SetWindowsHookEx): its handle, 0 if it could not be
+let mutable installKeyboardHook: WinAPI.LowLevelKeyboardProc -> nativeint =
+    fun proc -> WinAPI.SetWindowsHookExK(WinAPI.WH_KEYBOARD_LL, proc, WinAPI.GetModuleHandle(null), 0u)
+
+// A hook removed (UnhookWindowsHookEx): whether it was
+let mutable removeHook: nativeint -> bool =
+    fun hhk -> WinAPI.UnhookWindowsHookEx(hhk)
+
+// An error shown in a message box (its text, its title), until it is closed: in front of owner (null:
+// of the active window of W10Wheel, if there is one)
+let mutable showErrorBox: System.Windows.Forms.IWin32Window -> string -> string -> unit =
+    fun owner text title ->
+        System.Windows.Forms.MessageBox.Show(owner, text, title, System.Windows.Forms.MessageBoxButtons.OK,
+                                             System.Windows.Forms.MessageBoxIcon.Error) |> ignore
+
+// A message or a question (TaskDialog) shown until it is answered, its button: modal to and centered
+// on owner, or with no owner (null) in the center of the screen (ShowDialog does not take a null one)
+let mutable showTaskDialog: System.Windows.Forms.IWin32Window -> System.Windows.Forms.TaskDialogPage -> System.Windows.Forms.TaskDialogButton =
+    fun owner page ->
+        if isNull owner then
+            System.Windows.Forms.TaskDialog.ShowDialog(page, System.Windows.Forms.TaskDialogStartupLocation.CenterScreen)
+        else
+            System.Windows.Forms.TaskDialog.ShowDialog(owner, page, System.Windows.Forms.TaskDialogStartupLocation.CenterOwner)
+
 // The cursor position (GetCursorPos): None if it cannot be read
 let mutable getCursorPos: unit -> WinAPI.POINT option =
     fun () ->

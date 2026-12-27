@@ -1007,6 +1007,13 @@ let private makeSetBooleanEvent id =
 // list of the properties again when they have been loaded (or a file added or deleted), and its
 // texts when the language has changed
 let mutable private refreshSettingsDialog: unit -> unit = (fun () -> ())
+// The same, then what is given is run once the dialog is refreshed (at once if it is not made yet)
+let mutable private refreshSettingsDialogThen: (unit -> unit) -> unit = (fun after -> after ())
+// Of the settings dialog too, for a switch of the properties (switchProperties): its changes stored
+// (CommitChanges), whether something is being done in it (IsBusy), and the owner of the questions
+let mutable private commitSettingsDialog: unit -> unit = (fun () -> ())
+let mutable private isSettingsDialogBusy: unit -> bool = (fun () -> false)
+let mutable private settingsDialogIfShown: unit -> IWin32Window = (fun () -> null)
 let mutable private retextSettingsDialog: unit -> unit = (fun () -> ())
 let mutable private retextRemapDialog: unit -> unit = (fun () -> ())
 let mutable private refreshRemapAdmin: unit -> unit = (fun () -> ())
@@ -1159,8 +1166,9 @@ let private needsKeyboardHook (b: bool) =
 // keyboardHookInstalled, the other keys pass anyway). Installed again when the pause ends
 // (reinstallKeyboardHook). The mouse hook is removed too (see Pause.Mode).
 // From the UI thread: the hook installed and the handler of the keys told on the input thread (the
-// hook is called on the thread that installs it), the failure shown here.
-let private setKeyboardHookOf (b: bool) =
+// hook is called on the thread that installs it). The error if it could not be installed, not shown
+// here: a load shows it once all its settings are applied (see loadReadWith).
+let private tryKeyboardHookOf (b: bool): string option =
     let failed =
         InputThread.invoke (fun () ->
             let b = needsKeyboardHook b
@@ -1182,17 +1190,25 @@ let private setKeyboardHookOf (b: bool) =
             | _ ->
                 changeKeyboardTrigger (getTargetVKCode()) false
                 None)
-    match failed with
-    | Some err ->
-        // Not installed (there was none): off, as the settings dialog shows (refreshed after the
-        // change or the load). Not stored (as stored too: the file keeps it, it is tried again at
-        // the next start or load), as at a load: also before the dialog, during which the settings
-        // can be stored (e.g. a change in it). Both before anything else on this thread, which
-        // stores (storeProperties): a store sees both or neither (it would write the one without
-        // the other).
-        storedSettings.SetBool(DataID.keyboardHook, false)
-        Dialog.errorMessage (sprintf "%s: %s" (convLang "Failed keyboard hook install") err) (convLang "Error")
-    | None -> ()
+    // Not installed (there was none): off, as the settings dialog shows (refreshed after the
+    // change or the load). Not stored (as stored too: the file keeps it, it is tried again at
+    // the next start or load), as at a load: also before the error is shown, during which the
+    // settings can be stored (e.g. a change in the dialog). Both before anything else on this
+    // thread, which stores (storeProperties): a store sees both or neither (it would write the one
+    // without the other).
+    if failed.IsSome then storedSettings.SetBool(DataID.keyboardHook, false)
+    failed
+
+// In front of the settings dialog if it is shown: it may not be active (e.g. --sendReloadProp)
+let private showErrorInFront (text: string) =
+    Host.showErrorBox (settingsDialogIfShown ()) text (convLang "Error")
+
+let private showKeyboardHookError (err: string) =
+    showErrorInFront (sprintf "%s: %s" (convLang "Failed keyboard hook install") err)
+
+// Not at a load: the failure shown at once
+let private setKeyboardHookOf (b: bool) =
+    tryKeyboardHookOf b |> Option.iter showKeyboardHookError
 
 // Set at the end of this file: the mouse hook has been replaced, and Windows had removed the old one
 let mutable private mouseHookLost: unit -> unit = (fun () -> ())
@@ -1630,8 +1646,10 @@ let storeNoAdminCheck () =
     with
         | e -> Debug.WriteLine("storeNoAdminCheck: " + e.Message)
 
-// Applies the settings in prop (a load, or a reset to the default values)
-let private applyProperties () =
+// Applies the settings in prop (a load, or a reset to the default values). The error of the keyboard
+// hook if it could not be installed, not shown here (tryKeyboardHookOf): nothing else is handled on
+// this thread until all is applied, no message box is shown in between.
+let private applyProperties (): string option =
     setTriggerOfProperty()
     setAccelOfProperty()
     setCustomAccelOfProperty()
@@ -1643,7 +1661,7 @@ let private applyProperties () =
 
     BooleanNames |> Array.filter (fun n -> n <> DataID.reverseHorizontalScroll) |> Array.iter setBooleanOfProperty
     setReverseHorizontalOfProperty()
-    setKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
+    let hookError = tryKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
 
     Debug.WriteLine("setNumberOfProperties")
     let setNum = setNumberOfProperty
@@ -1667,12 +1685,13 @@ let private applyProperties () =
 
     // The scroll settings are read when scroll mode starts (Windows.initScroll): a scroll in
     // progress (Reload, switching properties) ends once they are set, so that the new ones
-    // apply from the next (also one started meanwhile, e.g. during the error dialog of the
-    // keyboard hook). Not if the file could not be read: the settings have not changed. The
-    // mouse triggers' has ended already if the trigger changed (changeTrigger), and the keyboard
-    // trigger's if its key changed or its hook was turned off or lost (setKeyboardHookOf). Their
-    // trigger's up (and the trigger key's repeats) are still suppressed.
+    // apply from the next (also one started meanwhile, on the input thread). Not if the file could
+    // not be read: the settings have not changed. The mouse triggers' has ended already if the
+    // trigger changed (changeTrigger), and the keyboard trigger's if its key changed or its hook was
+    // turned off or lost (tryKeyboardHookOf). Their trigger's up (and the trigger key's repeats) are
+    // still suppressed.
     exitScrollMode()
+    hookError
 
 let private saveDefaults () =
     if not defaultSaved then
@@ -1807,15 +1826,51 @@ let private loadLists (name: string) (writtenLists: string[] list option) =
 
 // The settings of prop applied, and loaded: stored from now on (those changed since, see
 // storeProperties), the errors cleared. The lists of programs of the properties read too
-// (writtenLists: those just written, in the order of programListFiles).
-let private applyLoaded (writtenLists: string[] list option) =
+// (writtenLists: those just written, in the order of programListFiles). The error of the keyboard
+// hook, to be shown (applyProperties).
+let private applyLoaded (writtenLists: string[] list option): string option =
     propertiesFile.loaded <- true
     propertiesFile.loadError <- None
     propertiesFile.storeError <- None
     Debug.WriteLine("Start load")
-    applyProperties ()
+    let hookError = applyProperties ()
     storedSettings <- currentSettings ()
     loadLists (getSelectedProperties()) writtenLists
+    hookError
+
+// The switches of the properties under way, and the errors of a load being shown (or to be: the
+// keyboard hook, the file not read at startup): the properties are not switched from outside the
+// settings dialog meanwhile (isSwitchBlocked). Counted: they may overlap (e.g. the errors of two
+// loads). On the UI thread.
+let mutable private switchHolds = 0
+
+// Held from now until what is returned is called (once: again does nothing)
+let private holdSwitch (): unit -> unit =
+    switchHolds <- switchHolds + 1
+    let held = ref true
+    fun () ->
+        if held.Value then
+            held.Value <- false
+            switchHolds <- switchHolds - 1
+
+// The error of a load shown (showError) by show (later, e.g. once the settings dialog is refreshed):
+// the switches held from now until it is closed. Not shown once the exit is asked (e.g. by the
+// Restart Manager): the exit would wait for its answer.
+let private showLoadErrorWith (show: (unit -> unit) -> unit) (showError: unit -> unit) =
+    let release = holdSwitch ()
+    try
+        show (fun () ->
+            try
+                if not (isExitRequested ()) then showError ()
+            finally
+                release ())
+    with
+        | _ ->
+            release ()
+            reraise ()
+
+// The error of the keyboard hook of the load at startup, shown by showStartupLoadError
+let mutable private startupHookError: string option = None
 
 // The properties of name read: Error if they cannot be (e.g. locked by another program). Default may
 // have no file yet: empty (all the settings have their default values, see setOrDefault). The others
@@ -1843,12 +1898,13 @@ let private readProperties (name: string): Result<Properties.Properties, exn> =
 let loadProperties (): unit =
     saveDefaults ()
     propertiesFile.loaded <- false
+    startupHookError <- None
     prop.Clear()
     match readProperties (getSelectedProperties()) with
     | Ok p ->
         prop.CopyFrom(p)
         try
-            applyLoaded None
+            startupHookError <- applyLoaded None
         with
             | e -> Debug.WriteLine("load: " + (e.ToString()))
     | Error e ->
@@ -1859,19 +1915,26 @@ let loadProperties (): unit =
         Debug.WriteLine("load: " + (e.ToString()))
 
 // The properties of name selected and loaded from what has been read of them (p): in prop (the
-// keys of the previous file not kept, they would be stored in this file), applied
+// keys of the previous file not kept, they would be stored in this file), applied. The error of the
+// keyboard hook is shown at the end, once the settings dialog is refreshed: shown before, a number
+// being typed in it would be set (its box loses the focus) and stored in the properties loaded.
 let private loadReadWith (name: string) (p: Properties.Properties) (writtenLists: string[] list option) =
     Debug.WriteLine("loadRead: " + name)
     saveDefaults ()
     setSelectedProperties name
     prop.CopyFrom(p)
-    try
-        applyLoaded writtenLists
-    with
-        | e -> Debug.WriteLine("load: " + (e.ToString()))
-    refreshSettingsDialog()
+    let hookError =
+        try
+            applyLoaded writtenLists
+        with
+            | e ->
+                Debug.WriteLine("load: " + (e.ToString()))
+                None
     // The tip of the tray icon has the name of the properties
     notifyIcon.Text <- getTrayText Pause.Mode
+    match hookError with
+    | Some err -> showLoadErrorWith refreshSettingsDialogThen (fun () -> showKeyboardHookError err)
+    | None -> refreshSettingsDialog()
 
 let private loadRead (name: string) (p: Properties.Properties) =
     loadReadWith name p None
@@ -1900,8 +1963,9 @@ let private changedSettings (current: Properties.Properties) =
 // Only the settings changed since they were loaded (or stored) are written, in the file as it is
 // now: what was edited in it meanwhile (other settings too), its other keys (e.g.
 // customAccelThreshold), its comments and the order of its lines are kept. A setting changed in
-// both is written. The file of Default not found is written with all the settings (the first
-// store). Other properties exist when they are loaded (see tryLoadProperties): their file not
+// both is written. The file of Default not found is written with all the settings once one has
+// changed (the first store), not before (e.g. switched to other properties, nothing changed).
+// Other properties exist when they are loaded (see tryLoadProperties): their file not
 // found has been renamed or deleted outside W10Wheel since. It is not written again (it would
 // come back under the old name, without the comments and the custom table): if settings have
 // changed, they are not stored, which is told (switching and restarting as administrator ask). Not
@@ -1920,24 +1984,22 @@ let storeProperties () =
             Debug.WriteLine("Not loaded properties")
         else
             let current = currentSettings ()
+            let changed = changedSettings current
             if not exists && name <> Properties.DEFAULT_DEF then
                 let notFound () = FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path)
                 // The lists changed are not stored either (not for these properties): told as their
                 // error, also if only they have changed (none if they are as stored)
                 for f in programListFiles do
                     f.file.storeError <- if f.Unstored then Some(notFound ()) else None
-                if not (changedSettings current).IsEmpty then
+                if not changed.IsEmpty then
                     raise (notFound ())
-                Debug.WriteLine("Properties file not found, not changed")
-            elif not exists then
+            if changed.IsEmpty then
+                Debug.WriteLine("Not changed properties")
+            elif exists then
+                current.Update(path, changed)
+            else
                 Debug.WriteLine("First write properties")
                 current.Store(path)
-            else
-                let changed = changedSettings current
-                if changed.IsEmpty then
-                    Debug.WriteLine("Not changed properties")
-                else
-                    current.Update(path, changed)
             storedSettings <- current
             propertiesFile.storeError <- None
     with
@@ -1989,11 +2051,12 @@ let private whyInvalidPropertiesName (name: string) =
     | None when Properties.exists name -> Some "Properties of this name already exist"
     | None -> None
 
-// A message of an action of the settings dialog, modal to and centered on it (owner)
+// A message of an action of the settings dialog, modal to and centered on it (owner: null if it is
+// not shown, see Host.showTaskDialog)
 let private showMessage (icon: TaskDialogIcon) (owner: IWin32Window) (heading: string) (text: string) =
     let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = icon, Heading = heading, Text = text)
     page.Buttons.Add(TaskDialogButton.OK)
-    TaskDialog.ShowDialog(owner, page, TaskDialogStartupLocation.CenterOwner) |> ignore
+    Host.showTaskDialog owner page |> ignore
 
 let private showError (owner: IWin32Window) (heading: string) (e: exn) =
     showMessage TaskDialogIcon.Error owner heading e.Message
@@ -2057,7 +2120,8 @@ let private addProperties (owner: IWin32Window) =
         | e -> Dialog.errorMessageE e
 
 // The confirmation of an action that cannot be undone, modal to and centered on owner (the settings
-// dialog): its button says what it does, and Cancel is the default (Enter does not do it by mistake)
+// dialog, null if it is not shown): its button says what it does, and Cancel is the default (Enter
+// does not do it by mistake)
 let private confirmWith (icon: TaskDialogIcon) (owner: IWin32Window) (heading: string) (text: string) (actionText: string) =
     let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = icon,
                               Heading = heading, Text = text, AllowCancel = true)
@@ -2066,7 +2130,7 @@ let private confirmWith (icon: TaskDialogIcon) (owner: IWin32Window) (heading: s
     page.Buttons.Add(action)
     page.Buttons.Add(cancel)
     page.DefaultButton <- cancel
-    TaskDialog.ShowDialog(owner, page, TaskDialogStartupLocation.CenterOwner) = action
+    Host.showTaskDialog owner page = action
 
 let private confirm = confirmWith TaskDialogIcon.Warning
 
@@ -2074,17 +2138,31 @@ let private confirm = confirmWith TaskDialogIcon.Warning
 let private shownPropertiesName name =
     if name = DEFAULT_DEF then convLang name else name
 
+// The names of the properties to choose from (the settings dialog, the tray menu), Default first.
+// Only it and the selected ones if the folder cannot be read. Not the selected ones if their file
+// has been deleted outside W10Wheel.
+let private propertiesNames (): string list =
+    DEFAULT_DEF ::
+        (try
+            Properties.getPropFiles () |> Array.map Properties.getUserDefName |> List.ofArray
+         with
+            | e ->
+                Debug.WriteLine("propertiesNames: " + e.Message)
+                [ getSelectedProperties() ] |> List.filter (fun name -> name <> DEFAULT_DEF))
+
 // At startup, once the hooks are installed (Program.main): the error of the properties that could not
 // be read (loadProperties), shown from the message loop. W10Wheel runs with the default settings
 // then, and does not store them: nothing else would tell it until the settings dialog is opened. Not
 // if Exit has been asked meanwhile (e.g. by the Restart Manager): the exit would wait for its answer.
+// The error of the keyboard hook too, if they could be read.
 let showStartupLoadError () =
+    let show = showLoadErrorWith InputThread.postUI
+    startupHookError |> Option.iter (fun err -> show (fun () -> showKeyboardHookError err))
+    startupHookError <- None
     propertiesFile.loadError |> Option.iter (fun e ->
-        InputThread.postUI (fun () ->
-            if not (isExitRequested ()) then
-                Dialog.errorMessage (sprintf "%s: %s\n\n%s" (convLang "The properties file could not be read")
-                                             (shownPropertiesName (getSelectedProperties())) e.Message)
-                                    (convLang "Error")))
+        show (fun () ->
+            showErrorInFront (sprintf "%s: %s\n\n%s" (convLang "The properties file could not be read")
+                                      (shownPropertiesName (getSelectedProperties())) e.Message)))
 
 // The files of the lists of programs, whose errors are told: those whose changes are left first
 // (not one only not read, unchanged), each in its order
@@ -2149,8 +2227,8 @@ let mutable private restarting = false
 let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
     if not restarting then
         restarting <- true
-        // The button grayed until the answer
-        refreshSettingsDialog()
+        // The button grayed until the answer (nothing is loaded: a number being typed is kept)
+        refreshSettingsLater()
         refreshRemapAdmin()
         // Stored first: the new instance reads them (again when this one has exited, which does not
         // store them). If some could not be (e.g. a read-only file), the new one would load the file
@@ -2159,7 +2237,7 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
         if not (confirmUnstoredLoss owner "Restarting loses the changes that could not be saved."
                                     "Restart as administrator") then
             restarting <- false
-            refreshSettingsDialog()
+            refreshSettingsLater()
             refreshRemapAdmin()
         else
             let ui = SynchronizationContext.Current
@@ -2171,7 +2249,7 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
                     | AdminCanceled
                     | AdminFailed _ ->
                         restarting <- false
-                        refreshSettingsDialog()
+                        refreshSettingsLater()
                         refreshRemapAdmin()
                         match res with
                         | AdminFailed e -> Dialog.errorMessageE e
@@ -2381,7 +2459,8 @@ let private resetToDefaults () =
     keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
 
     try
-        applyProperties ()
+        // No error of the keyboard hook: it is off by default, only removed
+        applyProperties () |> ignore
     with
         | e -> Debug.WriteLine("reset: " + (e.ToString()))
     // The lists of programs back to their defaults (no program excluded): their files deleted,
@@ -2435,22 +2514,44 @@ let private askPrograms (title: string) (owner: IWin32Window) (): string[] =
 let private askWindows (title: string) (owner: IWin32Window) (): string[] =
     SettingsForm.askWindows owner convLang (convLang title) Apps.openWindows
 
-// From the settings dialog (owner). The settings of the selected properties are stored first: if
-// some could not be (e.g. a read-only file, or properties not loaded: then none), switching loses
-// them, which is asked. The properties switched to are loaded only if they can be read (also if
-// they become locked while it is asked): else nothing changes (the selected properties, their
-// settings, their changes not stored), and why is shown.
+// Modal to owner (the settings dialog, null if it is not shown). The settings of the selected
+// properties are stored first, with a number being typed in the dialog and the changes waiting in it
+// (after the switch they would go to the other properties): if some could not be (e.g. a read-only
+// file, or properties not loaded: then none), switching loses them, which is asked. The properties
+// switched to are loaded only if they can be read (also if they become locked while it is asked):
+// else nothing changes (the selected properties, their settings, their changes not stored), and why
+// is shown. Not switched if the exit is asked during the question.
 let private switchProperties (owner: IWin32Window) name =
-    storeProperties()
-    if not (confirmUnstoredLoss owner "Switching loses the changes that could not be saved." "Switch") then
-        // The current properties selected again in the list
-        refreshSettingsDialog()
-    else
-        match tryLoadProperties name with
-        | Some e ->
+    let release = holdSwitch ()
+    try
+        commitSettingsDialog ()
+        storeProperties()
+        if not (confirmUnstoredLoss owner "Switching loses the changes that could not be saved." "Switch")
+           || isExitRequested () then
+            // The current properties selected again in the list
             refreshSettingsDialog()
-            showError owner (convLang "The properties file could not be read") e
-        | None -> ()
+        else
+            match tryLoadProperties name with
+            | Some e ->
+                refreshSettingsDialog()
+                showError owner (convLang "The properties file could not be read") e
+            | None -> ()
+    finally
+        release ()
+
+// Whether the properties cannot be switched from outside the settings dialog now (the tray menu,
+// --sendLoadProp): something is being done with the selected ones, which would go on with the others
+// (e.g. the question of Reset to defaults, the drag of a slider). While they are switched, while the
+// error of a load is shown (switchHolds), and while UAC is answered: the new instance is started
+// with their name.
+let isSwitchBlocked () =
+    switchHolds > 0 || restarting || isSettingsDialogBusy ()
+
+// The properties switched from outside the settings dialog, to a name of the list (findListed). Not
+// the selected ones: their file is not read again (Reload does).
+let switchPropertiesTo (name: string) =
+    if not (isExitRequested ()) && not (isSwitchBlocked ()) && name <> getSelectedProperties() then
+        switchProperties (settingsDialogIfShown ()) name
 
 // Not None: it is Mouse unchecked in the settings dialog
 let private triggerItems =
@@ -2570,11 +2671,7 @@ let private createSettingsDialog () =
 
     dialog.AddPropertiesLabel "Properties"
     dialog.AddPropertiesComboBox(
-        (fun () ->
-            // Only Default is translated: the other names are the user's
-            (DEFAULT_DEF, convLang DEFAULT_DEF) ::
-            (Properties.getPropFiles() |> Array.map Properties.getUserDefName
-             |> Array.map (fun name -> name, name) |> List.ofArray)),
+        (fun () -> propertiesNames () |> List.map (fun name -> name, shownPropertiesName name)),
         (fun name -> name = getSelectedProperties()),
         switchProperties dialog.Owner)
     dialog.AddPropertiesButton("Add", (fun () -> addProperties dialog.Owner))
@@ -2852,7 +2949,11 @@ let private createSettingsDialog () =
                             "README", (fun () -> Dialog.shellOpen (Locale.readmeUrl (getUILanguage()))) ])
     about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
 
-    refreshSettingsDialog <- dialog.RefreshAllLater
+    refreshSettingsDialog <- (fun () -> dialog.RefreshAllLater ignore)
+    refreshSettingsDialogThen <- dialog.RefreshAllLater
+    commitSettingsDialog <- dialog.CommitChanges
+    isSettingsDialogBusy <- (fun () -> dialog.IsBusy)
+    settingsDialogIfShown <- (fun () -> dialog.OwnerIfShown)
     refreshSettingsLater <- dialog.RefreshLater
     retextSettingsDialog <- dialog.RetextLater
     dialog
@@ -2906,17 +3007,53 @@ let private createRemapMenuItem () =
     let item = createMenuItem_NonID "Remap Settings..."
     addClick item (fun _ -> showRemapDialog ())
 
+// The submenu of the properties, those selected checked
+let private createPropertiesMenuItem () =
+    let item = createMenuItem_NonID "Properties"
+    MenuStyle.applyToSubmenu item
+    item
+
+// Its items made again, each time the menu opens: the files may have been added or deleted. Not shown
+// while there is only Default to choose. The names are the user's: not translated with the language
+// (no Tag, see resetMenuText; Default is, being made again), and their & shown as it is (it would
+// underline the next character).
+let private updatePropertiesMenuItem (item: ToolStripMenuItem) =
+    let names = propertiesNames ()
+    let selected = getSelectedProperties()
+    let old = item.DropDownItems |> Seq.cast<ToolStripItem> |> Array.ofSeq
+    item.DropDownItems.Clear()
+    for i in old do i.Dispose()
+    for name in names do
+        let i = new ToolStripMenuItem((shownPropertiesName name).Replace("&", "&&"), Checked = (name = selected))
+        // Once the menu has closed, not in the click: a question may be shown until it is answered,
+        // and the menu opened again meanwhile disposes the item
+        i.Click.Add(fun _ -> InputThread.postUI (fun () -> switchPropertiesTo name))
+        item.DropDownItems.Add(i) |> ignore
+    item.Visible <- names <> [ DEFAULT_DEF ] || selected <> DEFAULT_DEF
+    item.Enabled <- not (isSwitchBlocked ())
+
 let private createContextMenuStrip (): ContextMenuStrip =
     let menu = new ContextMenuStrip()
+    let settings = createSettingsMenuItem()
+    let properties = createPropertiesMenuItem()
+    let info = createInfoMenuItem()
+    // Before MenuStyle.apply: it spaces the items shown when the menu opens
+    menu.Opening.Add(fun _ ->
+        updatePropertiesMenuItem properties
+        // Not opened during a switch or the error of a load: their questions and errors have no owner
+        // if the settings dialog is not shown, a setting could be changed meanwhile
+        settings.Enabled <- (switchHolds = 0)
+        info.Enabled <- (switchHolds = 0))
     MenuStyle.apply menu
     let add = fun (item: ToolStripMenuItem) -> menu.Items.Add(item) |> ignore
     // The settings are in the dialog. Pause is also switched by a double click on the icon.
-    add (createSettingsMenuItem())
+    add settings
     add (createRemapMenuItem())
+    add properties
     add (createPauseMenuItem())
     addSeparator menu.Items
 
-    add (createInfoMenuItem())
+    add info
     add (createExitMenuItem())
 
     menu
@@ -3106,6 +3243,14 @@ module internal ForTests =
     let reloadProperties () = (tryReloadProperties ()).IsNone
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()
+    // While UAC is answered (restartAsAdminWith)
+    let setRestarting (b: bool) = restarting <- b
+    // The menu of the tray icon (not shown), its texts translated with the language
+    let newTrayMenu () =
+        notifyIcon.ContextMenuStrip <- createContextMenuStrip ()
+        notifyIcon.ContextMenuStrip
+    let removeTrayMenu () = notifyIcon.ContextMenuStrip <- null
+    let setUILanguage (lang: string) = setUILanguage lang
     // A settings dialog of its own (not that of the menu, kept once made)
     let newSettingsDialog () = createSettingsDialog ()
     // The remap dialog of the menu (made on first use, as when it is opened)

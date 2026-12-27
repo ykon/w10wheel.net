@@ -127,7 +127,7 @@ let ``do not ask again is stored in the properties selected, not in a new file o
 [<Fact>]
 let ``the lists of programs are read and stored though the properties are not read at startup``() =
     loadEmpty ()
-    Ctx.storeProperties ()
+    File.WriteAllText(propertiesPath (), "pollTimeout=300\r\n")
     Properties.writeExclusions (exclusionsPath ()) [| EXCLUDED_PROGRAM |]
     use _f = locked (propertiesPath ())
     Ctx.loadProperties ()
@@ -417,13 +417,13 @@ let ``the properties are listed by name without case``() =
     Assert.True(Apps.entryOrder "A" "a" < 0)
 
 [<Fact>]
-let ``a file of the name Default is not found by its name either, whatever its case`` () =
+let ``Default is found whatever its case, not a file of that name`` () =
     loadEmpty ()
     let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
     for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
     try
-        for name in [ "default"; "DEFAULT" ] do Assert.Equal(None, Properties.findName name)
-        Assert.Equal(Some "Default", Properties.findName "Default")
+        for name in [ "Default"; "default"; "DEFAULT" ] do
+            Assert.Equal(Some "Default", Properties.findName name)
         Assert.Equal(Some "Defaults", Properties.findName "defaults")
         Assert.Equal(None, Properties.findName "Missing")
     finally

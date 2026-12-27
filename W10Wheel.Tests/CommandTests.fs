@@ -10,6 +10,7 @@
 // finds every W10Wheel running, the user's included).
 
 open System
+open System.Runtime.InteropServices
 open Xunit
 
 open W10Message
@@ -23,6 +24,7 @@ let ``the values of the commands are those of the protocol`` () =
     Assert.Equal(0x0FC8C5BD, W10_MESSAGE_PAUSE)
     Assert.Equal(0x0FC8C5BE, W10_MESSAGE_RELOAD_PROP)
     Assert.Equal(0x0FC8C5BF, W10_MESSAGE_INIT_STATE)
+    Assert.Equal(0x0FC8C5C0, W10_MESSAGE_LOAD_PROP)
 
 [<Fact>]
 let ``each command is read from its value`` () =
@@ -49,6 +51,41 @@ let ``other values and a parameter other than 0 are refused`` () =
         Assert.Equal(None, decode value 0L)
     Assert.Equal(None, decode 0x0FC8C5BCL 1L)
     Assert.Equal(None, decode 0x0FC8C5BDL -1L)
+
+// A COPYDATASTRUCT with bytes at lpData (none: null)
+let private decodeData (dwData: uint64) (cbData: uint32) (bytes: byte[] option) =
+    let p = Marshal.AllocHGlobal(1024)
+    let data = Marshal.AllocHGlobal(Marshal.SizeOf<WinAPI.COPYDATASTRUCT>())
+    try
+        bytes |> Option.iter (fun b -> Marshal.Copy(b, 0, p, b.Length))
+        let mutable cds = WinAPI.COPYDATASTRUCT()
+        cds.dwData <- unativeint dwData
+        cds.cbData <- cbData
+        cds.lpData <- if bytes.IsSome then p else IntPtr.Zero
+        Marshal.StructureToPtr(cds, data, false)
+        W10Message.ForTests.decodeLoadProp data
+    finally
+        Marshal.FreeHGlobal(data)
+        Marshal.FreeHGlobal(p)
+
+[<Fact>]
+let ``the name of LOAD_PROP is read from the data of WM_COPYDATA`` () =
+    // As it is sent
+    for name in [ "Game"; "a b"; "ゲーム用"; "x"; String('x', 255) ] do
+        Assert.Equal(Some name, W10Message.ForTests.withLoadPropData name W10Message.ForTests.decodeLoadProp)
+    for name in [ ""; String('x', 256) ] do
+        Assert.Equal(None, W10Message.ForTests.withLoadPropData name W10Message.ForTests.decodeLoadProp)
+
+    // Its bytes: UTF-16LE, only those of cbData
+    let game = Array.append (Text.Encoding.Unicode.GetBytes("Gameboy")) (Array.zeroCreate 1000)
+    let LOAD_PROP = 0x0FC8C5C0UL
+    Assert.Equal(Some "Game", decodeData LOAD_PROP 8u (Some game))
+    for number in [ 0UL; 0x0FC8C5BEUL; 0x0FC8C5C1UL; 0x1FC8C5C0UL; 0x1_0FC8C5C0UL; 0xFFFFFFFF_0FC8C5C0UL ] do
+        Assert.Equal(None, decodeData number 8u (Some game))
+    for size in [ 0u; 1u; 7u; 511u; 512u; 0x80000008u; 0xFFFFFFFEu ] do
+        Assert.Equal(None, decodeData LOAD_PROP size (Some game))
+    Assert.Equal(None, decodeData LOAD_PROP 8u None)
+    Assert.Equal(None, W10Message.ForTests.decodeLoadProp IntPtr.Zero)
 
 [<Fact>]
 let ``only a file locked or denied is another instance running``() =
