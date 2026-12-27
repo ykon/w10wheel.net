@@ -337,7 +337,7 @@ GitHub のアカウントがない場合は[メール](mailto:ykon0x1@gmail.com)
 
 | コマンド | |
 |---|---|
-| `--sendPause [true\|false]` | 一時停止をオン (`true` または省略) かオフ (`false`) にする |
+| `--sendPause [true\|false\|toggle]` | 一時停止をオン (`true` または省略) かオフ (`false`) にする。`toggle` ならオンとオフを切り替える |
 | `--sendReloadProp` | 設定ファイルを読み込み直す |
 | `--sendLoadProp <名前>` | その名前の設定に切り替える |
 | `--sendInitState` | 状態を初期化する (Esc + クリックと同じ) |

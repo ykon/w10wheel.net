@@ -146,6 +146,9 @@ let private procArgv (argv: string[]) =
     let sent =
         match argv |> Array.toList with
         | "--sendExit" :: _ -> Some(W10Message.sendExit ())
+        // In any case, as true and false are read
+        | "--sendPause" :: arg :: _ when arg.Equals("toggle", StringComparison.OrdinalIgnoreCase) ->
+            Some(W10Message.sendPauseToggle ())
         | "--sendPause" :: rest -> Some(W10Message.sendPause (getBool(rest)))
         | "--sendReloadProp" :: _ -> Some(W10Message.sendReloadProp ())
         | "--sendInitState" :: _ -> Some(W10Message.sendInitState ())

@@ -32,6 +32,8 @@ open System.Threading
 //   The others are read as they are: no bit of the top 4 set.
 //     RELOAD_PROP 0x0FC8C5BE
 //     INIT_STATE  0x0FC8C5BF
+//     PAUSE_TOGGLE 0x0FC8C5C1 (off if W10Wheel is paused when it runs the command, else on). A version
+//                 without it refuses it. Not a bit of PAUSE: that version would read it as on.
 //   lParam: 0 (reserved: a message with another lParam, or another wParam, is refused).
 // - LOAD_PROP (switch to the properties of a name) is sent as WM_COPYDATA instead, to the same
 //   windows: its text does not fit in the message above (refused with this number).
@@ -60,6 +62,7 @@ let W10_MESSAGE_PAUSE = W10_MESSAGE_BASE + 2
 let W10_MESSAGE_RELOAD_PROP = W10_MESSAGE_BASE + 3
 let W10_MESSAGE_INIT_STATE = W10_MESSAGE_BASE + 4
 let W10_MESSAGE_LOAD_PROP = W10_MESSAGE_BASE + 5
+let W10_MESSAGE_PAUSE_TOGGLE = W10_MESSAGE_BASE + 6
 let private MAX_NAME_BYTES = 510u
 
 let private CLASS_NAME = "W10Wheel.Command"
@@ -154,6 +157,14 @@ let private recvPause (b: bool) =
     Debug.WriteLine("recv W10_MESSAGE_PAUSE")
     Ctx.setPaused b
 
+let sendPauseToggle () =
+    Debug.WriteLine("send W10_MESSAGE_PAUSE_TOGGLE")
+    sendMessage W10_MESSAGE_PAUSE_TOGGLE false
+
+let private recvPauseToggle () =
+    Debug.WriteLine("recv W10_MESSAGE_PAUSE_TOGGLE")
+    Ctx.togglePaused ()
+
 let sendReloadProp () =
     Debug.WriteLine("send W10_MESSAGE_RELOAD_PROP")
     sendMessage W10_MESSAGE_RELOAD_PROP false
@@ -218,6 +229,7 @@ let private takeLoadProp (lParam: nativeint): (unit -> unit) option =
 type internal Command =
     | Exit
     | Pause of bool
+    | PauseToggle
     | ReloadProp
     | InitState
 
@@ -230,6 +242,7 @@ let private decode (wParam: nativeint) (lParam: nativeint): Command option =
         let msg = int (uint32 w)
         if msg = W10_MESSAGE_EXIT then Some Exit
         elif getFlag msg = W10_MESSAGE_PAUSE then Some (Pause (getBoolBit msg))
+        elif msg = W10_MESSAGE_PAUSE_TOGGLE then Some PauseToggle
         elif msg = W10_MESSAGE_RELOAD_PROP then Some ReloadProp
         elif msg = W10_MESSAGE_INIT_STATE then Some InitState
         else None
@@ -238,6 +251,7 @@ let private run (command: Command) =
     match command with
     | Exit -> recvExit ()
     | Pause b -> recvPause b
+    | PauseToggle -> recvPauseToggle ()
     | ReloadProp -> recvReloadProp ()
     | InitState -> recvInitState ()
 

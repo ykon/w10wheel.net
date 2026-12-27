@@ -886,6 +886,9 @@ let isPaused () =
 let setPaused b =
     Pause.Mode <- b
 
+let togglePaused () =
+    Pause.toggleMode ()
+
 type HookInfo = WinAPI.MSLLHOOKSTRUCT
 type KHookInfo = WinAPI.KBDLLHOOKSTRUCT
 
