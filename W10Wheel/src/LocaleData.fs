@@ -341,7 +341,7 @@ let private JapaneseMessage =
         "Check for updates", "更新を確認";
         "Asks GitHub for the latest version", "GitHub で新しいバージョンを確認します";
         "Checking for updates...", "更新を確認しています...";
-        "W10Wheel is up to date", "W10Wheel は最新の状態です";
+        "W10Wheel is up to date", "最新バージョンです";
         "Version {0} is available", "新しいバージョン {0} があります";
         "Could not check for updates", "更新を確認できませんでした";
         "Release page", "リリースのページ";
