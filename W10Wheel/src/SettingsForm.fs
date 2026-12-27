@@ -1105,6 +1105,16 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     let colorOnCard (b: Button) =
         register { refresh = ignore; retext = (fun () -> b.BackColor <- Card.ButtonColor) }
 
+    // The buttons of links on a card: their texts and what they do (e.g. open GitHub in the browser)
+    let linkButtons (links: (string * (unit -> unit)) list) =
+        links |> List.map (fun (engText, onClick) ->
+            let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
+                               Padding = Padding(8, 2, 8, 2))
+            colorOnCard b
+            b.Click.Add(fun _ -> onClick ())
+            register { refresh = ignore; retext = (fun () -> b.Text <- conv engText) }
+            b :> Control)
+
     // The controls on the right of a card, side by side
     let side (controls: Control list) =
         let panel = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -1349,10 +1359,11 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // a display of another DPI). enabled: as AddCheck (e.g. not while the action is in progress),
     // the button only; shownIf: as AddCheck; indent: as AddCheck (e.g. an action of the choice above). warning: the name
     // of the card, after the warning icon (what the button is for, e.g. not running as
-    // administrator), as it is while the button is disabled. key: as AddCheck (e.g. the settings
-    // that the action makes).
+    // administrator), as it is while the button is disabled. links: more buttons after it, as those of
+    // AddInfo. key: as AddCheck (e.g. the settings that the action makes).
     member _.AddButton (engText: string, onClick: unit -> unit, ?icon: StockIconId, ?enabled: unit -> bool,
-                        ?shownIf: unit -> bool, ?tip: string, ?indent: bool, ?warning: string, ?key: string) =
+                        ?shownIf: unit -> bool, ?tip: string, ?indent: bool, ?warning: string,
+                        ?links: (string * (unit -> unit)) list, ?key: string) =
         // GrowAndShrink: GrowOnly kept a size scaled twice with an image (twice as high at 175%)
         let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
                            TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2))
@@ -1384,8 +1395,10 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                         l.Padding <- Padding(image.Width + l.LogicalToDeviceUnits(4), 0, 0, 0)
                         l.Invalidate()) }
                 l)
-        let words = engText :: Option.toList warning
-        card words title None tip (Some b) None (defaultArg indent false) key |> ignore
+        let links = defaultArg links []
+        let right = if links.IsEmpty then b :> Control else side (b :: linkButtons links) :> Control
+        let words = engText :: List.map fst links @ Option.toList warning
+        card words title None tip (Some right) None (defaultArg indent false) key |> ignore
         let usable = usedIf shownIf enabled
         register { refresh = (fun () -> b.Enabled <- usable()); retext = ignore }
         keyTipOn [b] key
@@ -1412,14 +1425,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                     v.Text <- value ()) }
             grid.Controls.Add(n, 0, i)
             grid.Controls.Add(v, 1, i))
-        let buttons =
-            defaultArg links [] |> List.map (fun (engText, onClick) ->
-                let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
-                                   Padding = Padding(8, 2, 8, 2))
-                colorOnCard b
-                b.Click.Add(fun _ -> onClick ())
-                register { refresh = ignore; retext = (fun () -> b.Text <- conv engText) }
-                b :> Control)
+        let buttons = linkButtons (defaultArg links [])
         let right = if buttons.IsEmpty then None else Some(side buttons :> Control)
         let words = heading :: List.map fst rows @ List.map fst (defaultArg links [])
         card words (Some title) None None right (Some grid) false None |> ignore
@@ -1810,6 +1816,9 @@ type SettingsDialog(conv: string -> string) =
     let mutable status: unit -> (NoteKind * string) option = (fun () -> None)
     // Called when the dialog is activated (OnActivated)
     let mutable activated: unit -> unit = ignore
+
+    // Called when the dialog is closed (OnClosed)
+    let mutable closed: unit -> unit = ignore
 
     // A number has been changed, to be stored a little later (changedLater)
     let changedTimer = new System.Windows.Forms.Timer(Interval = 300)
@@ -2363,6 +2372,7 @@ type SettingsDialog(conv: string -> string) =
             // (Esc, the close box, the exit of W10Wheel): the changes are not canceled
             commitNumbers form
             flushChanged ()
+            closed ()
             if e.CloseReason = CloseReason.UserClosing then
                 e.Cancel <- true
                 form.Hide()
@@ -2387,6 +2397,10 @@ type SettingsDialog(conv: string -> string) =
     // Called when the dialog is activated (shown, or back from another window or a message box):
     // to read again what may have changed outside W10Wheel (e.g. the task of the auto start)
     member _.OnActivated with set (f: unit -> unit) = activated <- f
+
+    // Called when the dialog is closed (hidden, or at the exit of W10Wheel): to end what was only for
+    // the time it was open (e.g. the check for updates)
+    member _.OnClosed with set (f: unit -> unit) = closed <- f
 
     member _.AddPage (engText: string) =
         let index = pages.Count

@@ -10,9 +10,12 @@
 
 open System
 open System.Collections.Concurrent
+open System.Drawing
 open System.Net
+open System.Runtime.ExceptionServices
 open System.Threading
 open System.Threading.Tasks
+open System.Windows.Forms
 open Xunit
 open UpdateCheck
 
@@ -174,3 +177,173 @@ let ``a check cleared is canceled, and its late answer dropped`` () =
     // Nothing in progress: the result only
     checker.Clear()
     Assert.Equal(NotChecked, checker.State)
+
+// The card of the check in the settings dialog (Ctx.addUpdateCheck), shown hidden and never activated
+// (SettingsForm.showHiddenForTests)
+
+let private runOnSta (action: unit -> unit) =
+    let mutable err: exn option = None
+    let t = Thread(fun () ->
+        try action ()
+        with e -> err <- Some e)
+    t.SetApartmentState(ApartmentState.STA)
+    t.Start()
+    t.Join()
+    err |> Option.iter (fun e -> ExceptionDispatchInfo.Capture(e).Throw())
+
+let private pump () =
+    for _ in 1 .. 5 do
+        Application.DoEvents()
+        Thread.Sleep(10)
+
+let rec private all (c: Control) : Control seq =
+    seq {
+        yield c
+        for child in c.Controls do yield! all child }
+
+let private NEWER = "Version {0} is available"
+
+// A dialog with the check on its second page, as About: its answers, and how many times the page of
+// the release has been opened. conv: the language.
+let private withCheck (conv: string -> string) (test: SettingsForm.SettingsDialog -> Answers -> (unit -> int) -> unit) =
+    runOnSta (fun () ->
+        SettingsForm.showHiddenForTests <- true
+        let d = SettingsForm.SettingsDialog(conv)
+        d.AddPage("General").AddCheck("Setting", (fun () -> true), ignore)
+        let about = d.AddPage "About"
+        about.AddInfo("W10Wheel.NET", [ "Version", (fun () -> "2.23.0") ])
+        let answers = Answers()
+        let mutable opened = 0
+        Ctx.addUpdateCheck d about conv (Version(2, 23, 0)) answers.Fetch answers.Post (fun () -> opened <- opened + 1)
+        about.AddInfo("Libraries", [ "Library", (fun () -> "MIT") ])
+        d.SelectPage "About"
+        d.Show()
+        try
+            pump ()
+            test d answers (fun () -> opened)
+        finally
+            d.Form.Dispose())
+
+let private buttonOf (form: Form) (text: string) =
+    all form |> Seq.pick (function :? Button as b when b.Text = text -> Some b | _ -> None)
+
+// The label shown that has the text, if any
+let private shownLabel (form: Form) (text: string) =
+    all form |> Seq.tryPick (function :? Label as l when l.Visible && l.Text = text -> Some l | _ -> None)
+
+let private isShown (form: Form) (text: string) = (shownLabel form text).IsSome
+
+let private answer (answers: Answers) (latest: Version option) =
+    (fst (answers.Next())).SetResult latest
+    answers.Run()
+    pump ()
+
+let private press (form: Form) (text: string) =
+    (buttonOf form text).PerformClick()
+    pump ()
+
+[<Fact>]
+let ``the result is shown under the button`` () =
+    withCheck id (fun d answers opened ->
+        let form = d.Form
+        let check = buttonOf form "Check for updates"
+        let results = [ "Checking..."; "No newer version is available"; "Version 2.24.0 is available"
+                        "Could not check for updates" ]
+        let shown () = results |> List.filter (isShown form)
+        Assert.Empty(shown ())
+        press form "Check for updates"
+        Assert.Equal<string list>([ "Checking..." ], shown ())
+        // Not grayed: the focus stays on it. Pressed again, nothing more is asked.
+        Assert.True(check.Enabled)
+        press form "Check for updates"
+        answer answers (Some(Version(2, 24, 0)))
+        Assert.Equal(0, answers.AskedCount)
+        Assert.Equal<string list>([ "Version 2.24.0 is available" ], shown ())
+        // What was asked for: not gray, as the explanations are
+        Assert.Equal(SystemColors.ControlText, (shownLabel form "Version 2.24.0 is available").Value.ForeColor)
+        press form "Check for updates"
+        answer answers None
+        Assert.Equal<string list>([ "Could not check for updates" ], shown ())
+        press form "Check for updates"
+        answer answers (Some(Version(2, 23, 0)))
+        Assert.Equal<string list>([ "No newer version is available" ], shown ())
+        // The other page and back: kept
+        d.SelectPage "General"
+        pump ()
+        d.SelectPage "About"
+        pump ()
+        Assert.Equal<string list>([ "No newer version is available" ], shown ())
+        // Opened only by its button
+        Assert.Equal(0, opened ())
+        press form "Release page"
+        Assert.Equal(1, opened ()))
+
+[<Fact>]
+let ``the check ends when the dialog is closed`` () =
+    withCheck id (fun d answers _ ->
+        let form = d.Form
+        press form "Check for updates"
+        let first, cancel = answers.Next()
+        form.Close()
+        Assert.False(form.Visible)
+        Assert.True(cancel.IsCancellationRequested)
+        d.Show()
+        pump ()
+        Assert.False(isShown form "Checking...")
+        // The late answer of the check before
+        first.SetResult(Some(Version(9, 0, 0)))
+        answers.Run()
+        pump ()
+        Assert.False(isShown form "Version 9.0.0 is available")
+        press form "Check for updates"
+        answer answers (Some(Version(2, 24, 0)))
+        Assert.True(isShown form "Version 2.24.0 is available")
+        // A result too
+        form.Close()
+        d.Show()
+        pump ()
+        Assert.False(isShown form "Version 2.24.0 is available"))
+
+[<Fact>]
+let ``the result follows the language`` () =
+    let mutable japanese = false
+    let conv (s: string) = if japanese then LocaleData.get_ja s else s
+    withCheck conv (fun d answers _ ->
+        let form = d.Form
+        let turn (b: bool) =
+            japanese <- b
+            d.RetextLater()
+            pump ()
+        press form "Check for updates"
+        turn true
+        Assert.True(isShown form "確認しています...")
+        answer answers (Some(Version(2, 24, 0)))
+        Assert.True(isShown form "新しいバージョン 2.24.0 があります")
+        turn false
+        Assert.True(isShown form "Version 2.24.0 is available"))
+
+// The card, its two buttons and its result are found as one, by the text of either button
+[<Theory>]
+[<InlineData("updates")>]
+[<InlineData("release")>]
+let ``the search finds the check with its result`` (query: string) =
+    withCheck id (fun d answers _ ->
+        let form = d.Form
+        let search = all form |> Seq.pick (function :? SearchBox.SearchBox as t -> Some t | _ -> None)
+        search.Text <- query
+        pump ()
+        Assert.True((buttonOf form "Check for updates").Visible)
+        Assert.True((buttonOf form "Release page").Visible)
+        // Only it
+        Assert.False(isShown form "Libraries")
+        press form "Check for updates"
+        answer answers (Some(Version(2, 24, 0)))
+        Assert.True(isShown form "Version 2.24.0 is available")
+        Assert.True((buttonOf form "Release page").Enabled))
+
+[<Fact>]
+let ``the texts of the check are in Japanese`` () =
+    for text in [ "Check for updates"; "Asks GitHub for the latest version"; "Checking..."; "No newer version is available"
+                  NEWER; "Could not check for updates"; "Release page" ] do
+        Assert.NotEqual<string>(text, LocaleData.get_ja text)
+    Assert.Contains("{0}", LocaleData.get_ja NEWER)

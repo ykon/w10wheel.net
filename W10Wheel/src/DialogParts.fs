@@ -87,12 +87,12 @@ let centerOn (form: Form) (screen: Screen) =
 
 // The kind of a note (e.g. of a page of the settings: SettingsPage.AddNote, AddStatus): its icon (the
 // stock icons of Windows) and its color. Warning: a setting does not work as it is set (e.g. no
-// trigger), in the color of the texts; Info: an explanation (e.g. what a setting depends on), in
-// gray; Plain: in gray without an icon, as the explanation of the setting above it (e.g. the state
-// of the custom table): the text where the text of its check box starts, and the icons only on the
-// notes.
+// trigger), in the color of the texts; Notice: what the user asked for (e.g. a newer version), in
+// the color of the texts too; Info: an explanation (e.g. what a setting depends on), in gray; Plain:
+// in gray without an icon, as the explanation of the setting above it (e.g. the state of the custom
+// table): the text where the text of its check box starts, and the icons only on the notes.
 [<RequireQualifiedAccess>]
-type NoteKind = Info | Warning | Plain
+type NoteKind = Info | Notice | Warning | Plain
 
 // A note: the icon of its kind before its text (showNote). Its row, the icon, the label and the
 // setter of the icon: as high as a line of the text, made again when the font changes (another DPI)
@@ -116,10 +116,10 @@ let showNote (icon: PictureBox) (label: Label) (setIcon: StockIconId -> unit) (k
     label.Text <- text
     label.ForeColor <-
         match kind with
-        | NoteKind.Warning -> SystemColors.ControlText
+        | NoteKind.Warning | NoteKind.Notice -> SystemColors.ControlText
         | _ -> SystemColors.GrayText
     // Hidden: the text moves to its place
     match kind with
     | NoteKind.Warning -> setIcon StockIconId.Warning; icon.Visible <- true
-    | NoteKind.Info -> setIcon StockIconId.Info; icon.Visible <- true
+    | NoteKind.Info | NoteKind.Notice -> setIcon StockIconId.Info; icon.Visible <- true
     | NoteKind.Plain -> icon.Visible <- false
