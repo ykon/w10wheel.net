@@ -229,7 +229,8 @@ let private buttonOf (form: Form) (text: string) =
 
 // The label shown that has the text, if any
 let private shownLabel (form: Form) (text: string) =
-    all form |> Seq.tryPick (function :? Label as l when l.Visible && l.Text = text -> Some l | _ -> None)
+    // Its lines broken between words (wrapBalanced)
+    all form |> Seq.tryPick (function :? Label as l when l.Visible && l.Text.Replace("\n", " ") = text -> Some l | _ -> None)
 
 let private isShown (form: Form) (text: string) = (shownLabel form text).IsSome
 
@@ -243,36 +244,43 @@ let private press (form: Form) (text: string) =
     pump ()
 
 [<Fact>]
-let ``the result is shown under the button`` () =
+let ``the result is shown in the card of the button`` () =
     withCheck id (fun d answers opened ->
         let form = d.Form
         let check = buttonOf form "Check for updates"
-        let results = [ "Checking..."; "No newer version is available"; "Version 2.24.0 is available"
+        let results = [ "Checking for updates..."; "W10Wheel is up to date"; "Version 2.24.0 is available"
                         "Could not check for updates" ]
         let shown () = results |> List.filter (isShown form)
+        let explanation = "Asks GitHub for the latest version"
         Assert.Empty(shown ())
+        Assert.True(isShown form explanation)
         press form "Check for updates"
-        Assert.Equal<string list>([ "Checking..." ], shown ())
+        Assert.Equal<string list>([ "Checking for updates..." ], shown ())
         // Not grayed: the focus stays on it. Pressed again, nothing more is asked.
         Assert.True(check.Enabled)
         press form "Check for updates"
         answer answers (Some(Version(2, 24, 0)))
         Assert.Equal(0, answers.AskedCount)
         Assert.Equal<string list>([ "Version 2.24.0 is available" ], shown ())
-        // What was asked for: not gray, as the explanations are
-        Assert.Equal(SystemColors.ControlText, (shownLabel form "Version 2.24.0 is available").Value.ForeColor)
+        // In place of the explanation, on the left of the button, and easier to see than it
+        Assert.False(isShown form explanation)
+        let result = (shownLabel form "Version 2.24.0 is available").Value
+        let rec cardOf (c: Control) = match c with :? SettingsForm.Card as card -> card | _ -> cardOf c.Parent
+        Assert.Same(cardOf check, cardOf result)
+        Assert.True(result.Font.Bold && result.Font.Size > check.Font.Size)
+        Assert.Equal(SystemColors.ControlText, result.ForeColor)
         press form "Check for updates"
         answer answers None
         Assert.Equal<string list>([ "Could not check for updates" ], shown ())
         press form "Check for updates"
         answer answers (Some(Version(2, 23, 0)))
-        Assert.Equal<string list>([ "No newer version is available" ], shown ())
+        Assert.Equal<string list>([ "W10Wheel is up to date" ], shown ())
         // The other page and back: kept
         d.SelectPage "General"
         pump ()
         d.SelectPage "About"
         pump ()
-        Assert.Equal<string list>([ "No newer version is available" ], shown ())
+        Assert.Equal<string list>([ "W10Wheel is up to date" ], shown ())
         // Opened only by its button
         Assert.Equal(0, opened ())
         press form "Release page"
@@ -289,7 +297,7 @@ let ``the check ends when the dialog is closed`` () =
         Assert.True(cancel.IsCancellationRequested)
         d.Show()
         pump ()
-        Assert.False(isShown form "Checking...")
+        Assert.False(isShown form "Checking for updates...")
         // The late answer of the check before
         first.SetResult(Some(Version(9, 0, 0)))
         answers.Run()
@@ -302,7 +310,8 @@ let ``the check ends when the dialog is closed`` () =
         form.Close()
         d.Show()
         pump ()
-        Assert.False(isShown form "Version 2.24.0 is available"))
+        Assert.False(isShown form "Version 2.24.0 is available")
+        Assert.True(isShown form "Asks GitHub for the latest version"))
 
 [<Fact>]
 let ``the result follows the language`` () =
@@ -316,7 +325,7 @@ let ``the result follows the language`` () =
             pump ()
         press form "Check for updates"
         turn true
-        Assert.True(isShown form "確認しています...")
+        Assert.True(isShown form "更新を確認しています...")
         answer answers (Some(Version(2, 24, 0)))
         Assert.True(isShown form "新しいバージョン 2.24.0 があります")
         turn false
@@ -343,7 +352,7 @@ let ``the search finds the check with its result`` (query: string) =
 
 [<Fact>]
 let ``the texts of the check are in Japanese`` () =
-    for text in [ "Check for updates"; "Asks GitHub for the latest version"; "Checking..."; "No newer version is available"
+    for text in [ "Check for updates"; "Asks GitHub for the latest version"; "Checking for updates..."; "W10Wheel is up to date"
                   NEWER; "Could not check for updates"; "Release page" ] do
         Assert.NotEqual<string>(text, LocaleData.get_ja text)
     Assert.Contains("{0}", LocaleData.get_ja NEWER)

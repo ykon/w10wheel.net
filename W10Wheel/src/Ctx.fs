@@ -2625,22 +2625,23 @@ let private editCustomTable (dialog: SettingsForm.SettingsDialog) =
     | None -> ()
 
 // The check for updates in the About page: a button, the page of the latest release opened beside it
-// (always shown: the search shows or hides a card as a whole), and the result under them until the
-// dialog is closed. fetch, post: as UpdateCheck.Checker; openPage: opens the page of the release.
+// (always shown: the search shows or hides a card as a whole), and the result in the same card until
+// the dialog is closed. fetch, post: as UpdateCheck.Checker; openPage: opens the page of the release.
 let addUpdateCheck (dialog: SettingsForm.SettingsDialog) (page: SettingsForm.SettingsPage) (conv: string -> string)
                    (current: Version) (fetch: CancellationToken -> Tasks.Task<Version option>)
                    (post: (unit -> unit) -> unit) (openPage: unit -> unit) =
     let checker = UpdateCheck.Checker(current, fetch, post, dialog.RefreshLater)
     // Not grayed while checking: the focus would move to the next control
     page.AddButton("Check for updates", checker.Start, tip = "Asks GitHub for the latest version",
-                   links = [ "Release page", openPage ])
-    page.AddStatus(fun () ->
-        match checker.State with
-        | UpdateCheck.NotChecked -> None
-        | UpdateCheck.Checking -> Some(DialogParts.NoteKind.Plain, conv "Checking...")
-        | UpdateCheck.NoNewer -> Some(DialogParts.NoteKind.Plain, conv "No newer version is available")
-        | UpdateCheck.Newer v -> Some(DialogParts.NoteKind.Notice, String.Format(conv "Version {0} is available", v))
-        | UpdateCheck.Failed -> Some(DialogParts.NoteKind.Warning, conv "Could not check for updates"))
+                   links = [ "Release page", openPage ],
+                   result = (fun () ->
+                       let info = Some Drawing.StockIconId.Info
+                       match checker.State with
+                       | UpdateCheck.NotChecked -> None
+                       | UpdateCheck.Checking -> Some(None, conv "Checking for updates...")
+                       | UpdateCheck.NoNewer -> Some(info, conv "W10Wheel is up to date")
+                       | UpdateCheck.Newer v -> Some(info, String.Format(conv "Version {0} is available", v))
+                       | UpdateCheck.Failed -> Some(Some Drawing.StockIconId.Warning, conv "Could not check for updates")))
     dialog.OnClosed <- checker.Clear
 
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray

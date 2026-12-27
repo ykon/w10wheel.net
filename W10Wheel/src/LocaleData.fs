@@ -340,10 +340,10 @@ let private JapaneseMessage =
         "Libraries", "ライブラリ";
         "Check for updates", "更新を確認";
         "Asks GitHub for the latest version", "GitHub で新しいバージョンを確認します";
-        "Checking...", "確認しています...";
-        "No newer version is available", "新しいバージョンはありません";
+        "Checking for updates...", "更新を確認しています...";
+        "W10Wheel is up to date", "W10Wheel は最新の状態です";
         "Version {0} is available", "新しいバージョン {0} があります";
-        "Could not check for updates", "確認できませんでした";
+        "Could not check for updates", "更新を確認できませんでした";
         "Release page", "リリースのページ";
 
         "Delete these properties?", "この設定ファイルを削除しますか？";

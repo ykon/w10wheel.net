@@ -1105,6 +1105,22 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     let colorOnCard (b: Button) =
         register { refresh = ignore; retext = (fun () -> b.BackColor <- Card.ButtonColor) }
 
+    // The setter of the icon (a stock icon of Windows, none if None) before the text of a label: drawn
+    // in its left padding (in the middle of its height), not its Image, drawn inside its padding (over
+    // the text)
+    let labelIconSetter (l: Label) =
+        let mutable image: Image = null
+        let mutable shown = false
+        let setImage = stockIconSetter l l (fun () -> image) (fun i -> image <- i)
+        l.Paint.Add(fun e ->
+            if shown && not (isNull image) then
+                e.Graphics.DrawImage(image, 0, (l.Height - image.Height) / 2, image.Width, image.Height))
+        fun (icon: StockIconId option) ->
+            icon |> Option.iter setImage
+            shown <- icon.IsSome
+            l.Padding <- if shown then Padding(image.Width + l.LogicalToDeviceUnits(4), 0, 0, 0) else Padding.Empty
+            l.Invalidate()
+
     // The buttons of links on a card: their texts and what they do (e.g. open GitHub in the browser)
     let linkButtons (links: (string * (unit -> unit)) list) =
         links |> List.map (fun (engText, onClick) ->
@@ -1360,10 +1376,13 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // the button only; shownIf: as AddCheck; indent: as AddCheck (e.g. an action of the choice above). warning: the name
     // of the card, after the warning icon (what the button is for, e.g. not running as
     // administrator), as it is while the button is disabled. links: more buttons after it, as those of
-    // AddInfo. key: as AddCheck (e.g. the settings that the action makes).
+    // AddInfo. result: what the action has come to (its icon if any and its text, already converted;
+    // None if none), in place of the explanation, bold and larger: seen when it comes. key: as AddCheck
+    // (e.g. the settings that the action makes).
     member _.AddButton (engText: string, onClick: unit -> unit, ?icon: StockIconId, ?enabled: unit -> bool,
                         ?shownIf: unit -> bool, ?tip: string, ?indent: bool, ?warning: string,
-                        ?links: (string * (unit -> unit)) list, ?key: string) =
+                        ?links: (string * (unit -> unit)) list,
+                        ?result: unit -> (StockIconId option * string) option, ?key: string) =
         // GrowAndShrink: GrowOnly kept a size scaled twice with an image (twice as high at 175%)
         let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
                            TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2))
@@ -1378,27 +1397,36 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             retext = (fun () ->
                 b.Text <- conv engText
                 icon |> Option.iter setIcon) }
-        // The icon drawn in the left padding of the label (in the middle of its height), its text
-        // after it: not its Image, drawn inside its padding (over the text)
         let title =
-            warning |> Option.map (fun engText ->
+            match warning, result with
+            | Some engText, _ ->
                 let l = label engText
-                let mutable image: Image = null
-                let setWarning = stockIconSetter l l (fun () -> image) (fun i -> image <- i)
-                l.Paint.Add(fun e ->
-                    if not (isNull image) then
-                        e.Graphics.DrawImage(image, 0, (l.Height - image.Height) / 2, image.Width, image.Height))
-                register {
-                    refresh = ignore
-                    retext = (fun () ->
-                        setWarning StockIconId.Warning
-                        l.Padding <- Padding(image.Width + l.LogicalToDeviceUnits(4), 0, 0, 0)
-                        l.Invalidate()) }
-                l)
+                let setIcon = labelIconSetter l
+                register { refresh = ignore; retext = (fun () -> setIcon (Some StockIconId.Warning)) }
+                Some l
+            | None, Some _ -> Some(new Label(AutoSize = true, Anchor = AnchorStyles.Left, Visible = false))
+            | None, None -> None
         let links = defaultArg links []
         let right = if links.IsEmpty then b :> Control else side (b :: linkButtons links) :> Control
         let words = engText :: List.map fst links @ Option.toList warning
-        card words title None tip (Some right) None (defaultArg indent false) key |> ignore
+        let c = card words title None tip (Some right) None (defaultArg indent false) key
+        match result, title with
+        | Some get, Some l ->
+            let setFont = fontSetter l 1.2f FontStyle.Bold
+            let setIcon = labelIconSetter l
+            let show () =
+                let r = get()
+                r |> Option.iter (fun (icon, text) ->
+                    l.Text <- text
+                    setIcon icon)
+                l.Visible <- r.IsSome
+                for t in c.Grays do t.Visible <- r.IsNone
+            register {
+                refresh = show
+                retext = (fun () ->
+                    setFont ()
+                    show ()) }
+        | _ -> ()
         let usable = usedIf shownIf enabled
         register { refresh = (fun () -> b.Enabled <- usable()); retext = ignore }
         keyTipOn [b] key
