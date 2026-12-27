@@ -337,7 +337,7 @@ Run `W10Wheel.exe` with one of these to control the W10Wheel already running:
 
 | Command | |
 |---|---|
-| `--sendPause [true\|false]` | Turns Pause on (`true`, or no value) or off (`false`) |
+| `--sendPause [true\|false\|toggle]` | Turns Pause on (`true`, or no value) or off (`false`), or switches between them (`toggle`) |
 | `--sendReloadProp` | Reads the settings file again |
 | `--sendLoadProp <name>` | Switches to the settings of that name |
 | `--sendInitState` | Resets the state, as Esc + click does |

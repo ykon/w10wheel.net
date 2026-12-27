@@ -25,6 +25,7 @@ let ``the values of the commands are those of the protocol`` () =
     Assert.Equal(0x0FC8C5BE, W10_MESSAGE_RELOAD_PROP)
     Assert.Equal(0x0FC8C5BF, W10_MESSAGE_INIT_STATE)
     Assert.Equal(0x0FC8C5C0, W10_MESSAGE_LOAD_PROP)
+    Assert.Equal(0x0FC8C5C1, W10_MESSAGE_PAUSE_TOGGLE)
 
 [<Fact>]
 let ``each command is read from its value`` () =
@@ -33,6 +34,7 @@ let ``each command is read from its value`` () =
     Assert.Equal(Some (Pause true), decode 0x1FC8C5BDL 0L)
     Assert.Equal(Some ReloadProp, decode 0x0FC8C5BEL 0L)
     Assert.Equal(Some InitState, decode 0x0FC8C5BFL 0L)
+    Assert.Equal(Some PauseToggle, decode 0x0FC8C5C1L 0L)
 
 [<Fact>]
 let ``Pause is on with any of the top 4 bits`` () =
@@ -41,16 +43,17 @@ let ``Pause is on with any of the top 4 bits`` () =
 
 [<Fact>]
 let ``the other commands are refused with a top bit set`` () =
-    for value in [ 0x0FC8C5BCL; 0x0FC8C5BEL; 0x0FC8C5BFL ] do
+    for value in [ 0x0FC8C5BCL; 0x0FC8C5BEL; 0x0FC8C5BFL; 0x0FC8C5C1L ] do
         for top in [ 0x1L; 0x8L; 0xFL ] do
             Assert.Equal(None, decode ((top <<< 28) ||| value) 0L)
 
 [<Fact>]
 let ``other values and a parameter other than 0 are refused`` () =
-    for value in [ 0L; 0x0FC8C5BBL; 0x0FC8C5C0L; 0xFFFFFFFFL; -1L; 0x1_0FC8C5BCL ] do
+    for value in [ 0L; 0x0FC8C5BBL; 0x0FC8C5C0L; 0x0FC8C5C2L; 0xFFFFFFFFL; -1L; 0x1_0FC8C5BCL ] do
         Assert.Equal(None, decode value 0L)
     Assert.Equal(None, decode 0x0FC8C5BCL 1L)
     Assert.Equal(None, decode 0x0FC8C5BDL -1L)
+    Assert.Equal(None, decode 0x0FC8C5C1L 1L)
 
 // A COPYDATASTRUCT with bytes at lpData (none: null)
 let private decodeData (dwData: uint64) (cbData: uint32) (bytes: byte[] option) =
