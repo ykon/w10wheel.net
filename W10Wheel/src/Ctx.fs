@@ -2984,28 +2984,6 @@ let private createSettingsDialog () =
     retextSettingsDialog <- dialog.RetextLater
     dialog
 
-// Made when it is opened first (not at startup), then kept: closing hides it
-let private settingsDialog = lazy (createSettingsDialog())
-
-// Also at startup after a restart from the dialog (Program: OPEN_SETTINGS_ARG)
-let showSettingsDialog () =
-    // Maybe changed outside W10Wheel since it was shown (e.g. in Task Scheduler): read before Show,
-    // which refreshes a hidden dialog; a dialog already shown is not (only activated, maybe not
-    // raising Activated if it was active), refreshed here if it does not show the state
-    let dialog = settingsDialog.Value
-    readAutoStartStatus ()
-    dialog.Show()
-    if autoStartKey autoStartStatus <> autoStartShown then dialog.RefreshValues()
-
-// From the tray menu: the settings dialog on its last page, About
-let private showAbout () =
-    settingsDialog.Value.SelectPage AboutPage
-    showSettingsDialog ()
-
-let private createInfoMenuItem () =
-    let item = createMenuItem_NonID "About"
-    addClick item (fun _ -> showAbout())
-
 let private createRemapDialog () =
     let dialog =
         new RemapForm.RemapDialog(convLang, (fun msg -> Locale.convRemapTarget (getUILanguage()) msg), isAdmin,
@@ -3017,11 +2995,78 @@ let private createRemapDialog () =
     refreshRemapState <- dialog.RefreshState
     dialog
 
-let private remapDialog = lazy (createRemapDialog())
+// The dialogs, made when they are opened first (not at startup), then kept: closing hides them. Made
+// again in another color mode (followColorMode), where they were left.
+let mutable private settingsDialog: SettingsForm.SettingsDialog option = None
+let mutable private settingsLeft: (DialogParts.Place option * string) option = None
+let mutable private remapDialog: RemapForm.RemapDialog option = None
+let mutable private remapLeft: DialogParts.Place option = None
+
+let private getSettingsDialog () =
+    match settingsDialog with
+    | Some dialog -> dialog
+    | None ->
+        let dialog = createSettingsDialog ()
+        settingsLeft |> Option.iter dialog.StartAt
+        settingsDialog <- Some dialog
+        dialog
+
+let private getRemapDialog () =
+    match remapDialog with
+    | Some dialog -> dialog
+    | None ->
+        let dialog = createRemapDialog ()
+        dialog.StartAt remapLeft
+        remapDialog <- Some dialog
+        dialog
+
+// The mode of Windows (that of the tests: ForTests)
+let mutable private windowsColorMode: unit -> SystemColorMode = DialogParts.windowsColorMode
+
+// A change of the mode of Windows, dark or light, followed: before a dialog or the menu is opened. The
+// controls already made keep some of the colors of the mode before (a mix of both, hard to read): the
+// dialogs, hidden, are disposed and made again when they are opened. Not while one is shown: followed
+// once it is closed. Nor while the properties are switched or UAC is answered (isSwitchBlocked): what
+// ends it may be posted to a dialog (refreshSettingsDialogThen), and would be lost with it.
+let private followColorMode () =
+    let mode = windowsColorMode ()
+    if mode <> Application.ColorMode && not (isSwitchBlocked ())
+       && not (Application.OpenForms |> Seq.cast<Form> |> Seq.exists (fun f -> f.Visible)) then
+        settingsDialog |> Option.iter (fun dialog ->
+            settingsLeft <- Some dialog.Left
+            settingsDialog <- None
+            dialog.Dispose())
+        remapDialog |> Option.iter (fun dialog ->
+            remapLeft <- dialog.Left
+            remapDialog <- None
+            (dialog :> IDisposable).Dispose())
+        Application.SetColorMode(mode)
+
+// Also at startup after a restart from the dialog (Program: OPEN_SETTINGS_ARG)
+let showSettingsDialog () =
+    // Maybe changed outside W10Wheel since it was shown (e.g. in Task Scheduler): read before Show,
+    // which refreshes a hidden dialog; a dialog already shown is not (only activated, maybe not
+    // raising Activated if it was active), refreshed here if it does not show the state
+    followColorMode ()
+    let dialog = getSettingsDialog ()
+    readAutoStartStatus ()
+    dialog.Show()
+    if autoStartKey autoStartStatus <> autoStartShown then dialog.RefreshValues()
+
+// From the tray menu: the settings dialog on its last page, About
+let private showAbout () =
+    followColorMode ()
+    getSettingsDialog().SelectPage AboutPage
+    showSettingsDialog ()
+
+let private createInfoMenuItem () =
+    let item = createMenuItem_NonID "About"
+    addClick item (fun _ -> showAbout())
 
 // Also at startup after a restart from the dialog (Program: OPEN_REMAP_ARG)
 let showRemapDialog () =
-    remapDialog.Value.Show()
+    followColorMode ()
+    getRemapDialog().Show()
 
 // In bold: the main item of the menu (the double click on the icon switches Pause)
 let private createSettingsMenuItem () =
@@ -3065,6 +3110,7 @@ let private createContextMenuStrip (): ContextMenuStrip =
     let info = createInfoMenuItem()
     // Before MenuStyle.apply: it spaces the items shown when the menu opens
     menu.Opening.Add(fun _ ->
+        followColorMode ()
         updatePropertiesMenuItem properties
         // Not opened during a switch or the error of a load: their questions and errors have no owner
         // if the settings dialog is not shown, a setting could be changed meanwhile
@@ -3279,8 +3325,18 @@ module internal ForTests =
     let setUILanguage (lang: string) = setUILanguage lang
     // A settings dialog of its own (not that of the menu, kept once made)
     let newSettingsDialog () = createSettingsDialog ()
-    // The remap dialog of the menu (made on first use, as when it is opened)
-    let remapDialog () = remapDialog.Value
+    // The dialogs of the menu (made on first use, as when they are opened), and whether they are made
+    let dialogsMade () = settingsDialog.IsSome, remapDialog.IsSome
+    // The next ones made anew, as at the start (those made are left to the test, to dispose)
+    let forgetDialogs () =
+        settingsDialog <- None
+        settingsLeft <- None
+        remapDialog <- None
+        remapLeft <- None
+    let settingsDialog () = getSettingsDialog ()
+    let remapDialog () = getRemapDialog ()
+    // The mode of Windows, not that of the computer of the tests
+    let setWindowsColorMode (mode: SystemColorMode) = windowsColorMode <- (fun () -> mode)
     let storeStatus () = storeStatus ()
     let splitPrograms (files: string[]) = splitPrograms files
     let unstoredReason (settingsUnstored: bool) = unstoredReason settingsUnstored

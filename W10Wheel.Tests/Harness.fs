@@ -348,6 +348,8 @@ let private initialized = lazy (
     Properties.USER_DIR <- userDir.Value
     // Before any test changes a setting: the defaults (Reset to defaults) are those of a start
     Ctx.ForTests.saveDefaults ()
+    // Light, as the tests start (Application.SetColorMode is not called), whatever Windows is
+    Ctx.ForTests.setWindowsColorMode Windows.Forms.SystemColorMode.Classic
     installHost ()
     Program.initSetFunctions ())
 

@@ -27,6 +27,15 @@ let contrastRatio (a: Color) (b: Color) =
     let la, lb = relativeLuminance a, relativeLuminance b
     (max la lb + 0.05f) / (min la lb + 0.05f)
 
+// The mode of the apps of Windows now, dark or light (Classic). Always light before Windows 11 and with
+// a high contrast theme (Application.SystemColorMode). Set by Program.main, and followed when a dialog
+// or the menu is opened (Ctx.followColorMode). Not SystemColorMode.System: WinForms does not follow a
+// change with it (SystemColors keep the colors of the mode it was set in), but IsDarkModeEnabled reads
+// the mode of Windows each time, so the controls drawn after a change (buttons, check boxes, some
+// number boxes) took the new mode on the background of the old one.
+let windowsColorMode () =
+    if Application.SystemColorMode = SystemColorMode.Dark then SystemColorMode.Dark else SystemColorMode.Classic
+
 // The text of the default button (the focused one, else the AcceptButton). In the visual styles of
 // .NET 11 (Program.main) it is drawn in the accent color of Windows, with the text, black or white,
 // of the higher contrast: black on the default blue (#0078D4: 4.64, white 4.53), hard to read. White
@@ -130,6 +139,38 @@ let centerOn (form: Form) (screen: Screen) =
     let wa = screen.WorkingArea
     form.Location <- Point(max wa.Left (wa.Left + (wa.Width - form.Width) / 2),
                            max wa.Top (wa.Top + (wa.Height - form.Height) / 2))
+
+// Where a dialog was left, for the one made in its place (in another color mode: Ctx.followColorMode)
+type Place =
+    { bounds: Rectangle     // Not maximized
+      maximized: bool
+      dpi: int }
+
+// None if it has never been shown
+let placeOf (form: Form): Place option =
+    if form.IsHandleCreated then
+        let normal = form.WindowState = FormWindowState.Normal
+        Some { bounds = (if normal then form.Bounds else form.RestoreBounds)
+               maximized = (form.WindowState = FormWindowState.Maximized)
+               dpi = form.DeviceDpi }
+    else None
+
+// Before the dialog is first shown: its window made on the display of place (at its DPI)
+let startAt (form: Form) (place: Place) =
+    form.StartPosition <- FormStartPosition.Manual
+    form.Location <- place.bounds.Location
+
+// When the dialog is first shown (Load), fitted: put where place tells, else centered (none, or its
+// display is gone). Its size too if it is one that the user sizes (at the same DPI: in pixels).
+let putAt (form: Form) (place: Place option) =
+    match place with
+    | Some p when Screen.AllScreens |> Array.exists (fun s -> s.WorkingArea.IntersectsWith(p.bounds)) ->
+        form.Location <- p.bounds.Location
+        if form.FormBorderStyle = FormBorderStyle.Sizable && p.dpi = form.DeviceDpi then form.Size <- p.bounds.Size
+        moveIntoWorkingArea form
+        if p.maximized then form.WindowState <- FormWindowState.Maximized
+    | Some _ -> centerOn form (Screen.FromPoint(Cursor.Position))
+    | None -> centerOn form (Screen.FromControl(form))
 
 // The kind of a note (e.g. of a page of the settings: SettingsPage.AddNote, AddStatus): its icon (the
 // stock icons of Windows) and its color. Warning: a setting does not work as it is set (e.g. no
