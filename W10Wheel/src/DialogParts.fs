@@ -16,6 +16,36 @@ let isModernStyles () =
     Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
     Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
 
+// The text of the default button (the focused one, else the AcceptButton). In the visual styles of
+// .NET 11 (Program.main) it is drawn in the accent color of Windows, with a text that .NET picks by
+// contrast: black on the default blue (#0078D4), hard to read. White then on a dark accent (perceived
+// brightness), as the default buttons of the Java version (FlatLaf); left to .NET (Empty) on a light
+// one (e.g. yellow: black), and in high contrast, where the buttons are drawn in the classic style,
+// not in the accent color (white would be lost on a light theme).
+let defaultButtonText (accent: Color) (modern: bool) (highContrast: bool) =
+    let brightness = (299 * int accent.R + 587 * int accent.G + 114 * int accent.B) / 1000
+    if modern && not highContrast && brightness < 128 then Color.White else Color.Empty
+
+// A button of the dialogs: its text as defaultButtonText while it is the default one, else in the
+// color of the dialog (Empty: not set), also when disabled (not drawn in the accent color then)
+type DialogButton() =
+    inherit Button()
+
+    member private this.SetTextColor () =
+        this.ForeColor <-
+            if this.IsDefault && this.Enabled then
+                defaultButtonText Application.SystemVisualSettings.AccentColor (isModernStyles ())
+                                  SystemInformation.HighContrast
+            else Color.Empty
+
+    override this.NotifyDefault (value: bool) =
+        base.NotifyDefault(value)
+        this.SetTextColor()
+
+    override this.OnEnabledChanged (e: System.EventArgs) =
+        this.SetTextColor()
+        base.OnEnabledChanged(e)
+
 // The font of the icons of Windows drawn as text (e.g. the check mark of the menu): Segoe Fluent Icons
 // (Windows 11), Segoe MDL2 Assets (Windows 10), or none
 let glyphFont =

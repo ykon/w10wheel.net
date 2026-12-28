@@ -1388,3 +1388,27 @@ let ``the speeds and the reverse scrolls in the Scroll page`` () =
         // settings of this test in it (e.g. the trigger), which another test would load
         load language
         IO.File.Delete(path)
+
+// The text of the default button, drawn in the accent color: white on a dark one, left to .NET on a
+// light one, in the classic styles and in high contrast
+[<Theory>]
+[<InlineData(0x00, 0x78, 0xD4, true, false, true)>]
+[<InlineData(0xFF, 0xB9, 0x00, true, false, false)>]
+[<InlineData(0x00, 0x78, 0xD4, false, false, false)>]
+[<InlineData(0x00, 0x78, 0xD4, true, true, false)>]
+let ``the text of the default button is white on a dark accent color`` (r: int, g: int, b: int, modern: bool, highContrast: bool, white: bool) =
+    let expected = if white then Color.White else Color.Empty
+    Assert.Equal(expected, DialogParts.defaultButtonText (Color.FromArgb(r, g, b)) modern highContrast)
+
+[<Fact>]
+let ``the buttons of the dialog take the text color of the default button`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddButton("Action", ignore, links = ["Link", ignore])
+        page.AddInfo("Info", [], links = ["Info link", ignore])
+        d.AddPropertiesButton("Properties", ignore)
+        d.AddBottomButton("Bottom", ignore)) (fun form ->
+        let buttons = all form |> Seq.choose (function :? Button as b -> Some b | _ -> None) |> Array.ofSeq
+        // These and Close
+        Assert.Equal(6, buttons.Length)
+        for b in buttons do Assert.IsType<DialogParts.DialogButton>(b) |> ignore)

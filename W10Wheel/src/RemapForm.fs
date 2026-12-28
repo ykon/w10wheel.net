@@ -66,11 +66,11 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     let bottom = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                       ColumnCount = 2, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
                                       Margin = Padding(0, 6, 0, 0))
-    let clearButton = new Button(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0, 0, 12, 0))
+    let clearButton = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0, 0, 12, 0))
     let rightButtons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                            WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty)
-    let applyButton = new Button(AutoSize = true, Margin = Padding(0, 0, 6, 0))
-    let closeButton = new Button(AutoSize = true, Margin = Padding.Empty)
+    let applyButton = new DialogButton(AutoSize = true, Margin = Padding(0, 0, 6, 0))
+    let closeButton = new DialogButton(AutoSize = true, Margin = Padding.Empty)
 
     let tips = new ToolTip(AutoPopDelay = 20000, InitialDelay = 500)
 
@@ -312,9 +312,9 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             adminPanel.Margin <- Padding(3, 0, 3, 6)
             root.Controls.Add(adminPanel)
 
-            let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
-                               TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2),
-                               Margin = Padding(3, 0, 3, 8))
+            let b = new DialogButton(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
+                                     TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2),
+                                     Margin = Padding(3, 0, 3, 8))
             let setShield = stockIconSetter b b (fun () -> b.Image) (fun i -> b.Image <- i)
             b.Click.Add(fun _ -> restartAsAdmin (form :> IWin32Window))
             restartButton <- Some b

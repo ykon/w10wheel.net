@@ -217,8 +217,8 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
     let box = new TextBox(Width = 300, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
     let label = new Label(AutoSize = true)
     let error = new Label(AutoSize = true)
-    let ok = new Button(AutoSize = true, DialogResult = DialogResult.OK)
-    let cancel = new Button(AutoSize = true, DialogResult = DialogResult.Cancel)
+    let ok = new DialogButton(AutoSize = true, DialogResult = DialogResult.OK)
+    let cancel = new DialogButton(AutoSize = true, DialogResult = DialogResult.Cancel)
     // OK on the left of Cancel, both on the right: added in this order, so that Tab goes from the
     // box to OK, then Cancel (RightToLeft with Cancel added first went to Cancel first)
     let buttons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -312,8 +312,8 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     let multiplierColumn = column ()
     // How a move is accelerated (Windows.getNearestIndex), above the grid
     let hint = new Label(AutoSize = true, ForeColor = SystemColors.GrayText, Margin = Padding(3, 0, 3, 6))
-    let insert = new Button(AutoSize = true)
-    let delete = new Button(AutoSize = true)
+    let insert = new DialogButton(AutoSize = true)
+    let delete = new DialogButton(AutoSize = true)
     let rowButtons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                          WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(0, 6, 0, 0))
     rowButtons.Controls.Add(insert)
@@ -321,7 +321,7 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     // Copy from: a table chosen, copied by Copy
     let copyLabel = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
     let tablesBox = new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left)
-    let copy = new Button(AutoSize = true, Anchor = AnchorStyles.Left)
+    let copy = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left)
     let copyRow = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                       WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(0, 6, 0, 0))
     copyRow.Controls.Add(copyLabel)
@@ -329,8 +329,8 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     copyRow.Controls.Add(copy)
     let noteRow, noteIcon, error, setNoteIcon = makeNoteRow ()
     noteRow.Margin <- Padding(3, 8, 3, 0)
-    let ok = new Button(AutoSize = true)
-    let cancel = new Button(AutoSize = true, DialogResult = DialogResult.Cancel)
+    let ok = new DialogButton(AutoSize = true)
+    let cancel = new DialogButton(AutoSize = true, DialogResult = DialogResult.Cancel)
     // OK on the left of Cancel, both on the right (as askText)
     let buttons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                       WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding(0, 8, 0, 0))
@@ -555,9 +555,9 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
     let entry = new PathLabel(AutoSize = false, UseMnemonic = false, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
                               Margin = Padding(3, 6, 3, 0))
     let note = new Label(AutoSize = true, ForeColor = SystemColors.GrayText, Margin = Padding(3, 6, 3, 0))
-    let refresh = new Button(AutoSize = true, Anchor = AnchorStyles.Left)
-    let ok = new Button(AutoSize = true, DialogResult = DialogResult.OK, Enabled = false)
-    let cancel = new Button(AutoSize = true, DialogResult = DialogResult.Cancel)
+    let refresh = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left)
+    let ok = new DialogButton(AutoSize = true, DialogResult = DialogResult.OK, Enabled = false)
+    let cancel = new DialogButton(AutoSize = true, DialogResult = DialogResult.Cancel)
     // Refresh on the left, OK and Cancel on the right
     let bottom = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
                                       Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding(0, 8, 0, 0))
@@ -1124,8 +1124,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // The buttons of links on a card: their texts and what they do (e.g. open GitHub in the browser)
     let linkButtons (links: (string * (unit -> unit)) list) =
         links |> List.map (fun (engText, onClick) ->
-            let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
-                               Padding = Padding(8, 2, 8, 2))
+            let b = new DialogButton(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
+                                     Padding = Padding(8, 2, 8, 2))
             colorOnCard b
             b.Click.Add(fun _ -> onClick ())
             register { refresh = ignore; retext = (fun () -> b.Text <- conv engText) }
@@ -1384,8 +1384,8 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                         ?links: (string * (unit -> unit)) list,
                         ?result: unit -> (StockIconId option * string) option, ?key: string) =
         // GrowAndShrink: GrowOnly kept a size scaled twice with an image (twice as high at 175%)
-        let b = new Button(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
-                           TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2))
+        let b = new DialogButton(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
+                                 TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2))
         colorOnCard b
         let setIcon = stockIconSetter b b (fun () -> b.Image) (fun i -> b.Image <- i)
         // A number waiting to be stored first, as the buttons of the dialog do
@@ -1568,9 +1568,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let mutable described: (string * bool)[] = [||]
         let addButtons =
             adds |> List.map (fun (text, ask) ->
-                text, ask, new Button(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0, 0, 6, 0)))
-        let remove = new Button(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0),
-                                Enabled = false)  // Nothing selected: also when there is no item (never shown)
+                text, ask, new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0, 0, 6, 0)))
+        let remove = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0),
+                                      Enabled = false)  // Nothing selected: also when there is no item (never shown)
         let buttons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                           WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(3, 3, 3, 3))
         for (_, _, add) in addButtons do buttons.Controls.Add(add)
@@ -1899,7 +1899,7 @@ type SettingsDialog(conv: string -> string) =
                                       ColumnCount = 3, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
     let bottomLeft = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                          WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(0))
-    let closeButton = new Button(AutoSize = true, Anchor = AnchorStyles.Right)
+    let closeButton = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Right)
 
     let register (b: Binding) = bindings.Add b
 
@@ -2532,7 +2532,7 @@ type SettingsDialog(conv: string -> string) =
     // settings over the file edited outside W10Wheel, which is about to be read); onClick makes it
     // wait again if nothing could be read (RestorePending)
     member _.AddPropertiesButton (engText: string, onClick: unit -> unit, ?enabled: unit -> bool, ?dropPending: bool) =
-        let b = new Button(AutoSize = true, Anchor = AnchorStyles.Left)
+        let b = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left)
         b.Click.Add(fun _ ->
             if defaultArg dropPending false then
                 dropped <- changedTimer.Enabled
@@ -2547,7 +2547,7 @@ type SettingsDialog(conv: string -> string) =
 
     // A button at the bottom left, for the whole dialog (e.g. Reset to defaults)
     member _.AddBottomButton (engText: string, onClick: unit -> unit) =
-        let b = new Button(AutoSize = true, Anchor = AnchorStyles.Left)
+        let b = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left)
         b.Click.Add(fun _ ->
             flushChanged ()
             onClick ())
