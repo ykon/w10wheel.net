@@ -114,6 +114,27 @@ let ``the remap dialog is made again in the new mode, where it was left`` () =
         Assert.Equal(bounds, darkForm.Bounds))
 
 [<Fact>]
+let ``the mode is followed once all the dialogs are closed`` () =
+    inLight (fun () ->
+        let settings = openSettings ()
+        Ctx.showRemapDialog ()
+        pump ()
+        let remap =
+            Application.OpenForms |> Seq.cast<Form>
+            |> Seq.find (fun f -> f.Visible && not (obj.ReferenceEquals(f, settings.Form)))
+        Ctx.ForTests.setWindowsColorMode DARK
+
+        // The remap dialog still open: the settings dialog in the same mode as it
+        settings.Form.Close()
+        Assert.Same(settings, openSettings ())
+        Assert.Equal(LIGHT, Application.ColorMode)
+
+        settings.Form.Close()
+        remap.Close()
+        Assert.NotSame(settings, openSettings ())
+        Assert.Equal(DARK, Application.ColorMode))
+
+[<Fact>]
 let ``the menu follows the mode, the dialogs made again when they are opened`` () =
     inLight (fun () ->
         (openSettings ()).Form.Close()

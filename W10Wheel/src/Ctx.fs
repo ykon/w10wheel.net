@@ -3025,8 +3025,8 @@ let mutable private windowsColorMode: unit -> SystemColorMode = DialogParts.wind
 
 // A change of the mode of Windows, dark or light, followed: before a dialog or the menu is opened. The
 // controls already made keep some of the colors of the mode before (a mix of both, hard to read): the
-// dialogs, hidden, are disposed and made again when they are opened. Not while one is shown: followed
-// once it is closed. Nor while the properties are switched or UAC is answered (isSwitchBlocked): what
+// dialogs, hidden, are disposed and made again when they are opened. Not while one is shown (all
+// in the same mode): followed once they are all closed. Nor while the properties are switched or UAC is answered (isSwitchBlocked): what
 // ends it may be posted to a dialog (refreshSettingsDialogThen), and would be lost with it.
 let private followColorMode () =
     let mode = windowsColorMode ()
