@@ -42,10 +42,10 @@ type DialogButton() =
     inherit Button()
 
     member private this.SetTextColor () =
+        let settings = Application.SystemVisualSettings
         this.ForeColor <-
             if this.IsDefault && this.Enabled then
-                defaultButtonText Application.SystemVisualSettings.AccentColor (isModernStyles ())
-                                  SystemInformation.HighContrast
+                defaultButtonText settings.AccentColor (isModernStyles ()) settings.HighContrastEnabled
             else Color.Empty
 
     override this.NotifyDefault (value: bool) =
@@ -55,6 +55,12 @@ type DialogButton() =
     override this.OnEnabledChanged (e: System.EventArgs) =
         this.SetTextColor()
         base.OnEnabledChanged(e)
+
+    // The accent color or high contrast changed while the dialog is open. Not OnSystemColorsChanged:
+    // SystemVisualSettings still has the accent color of before the change then.
+    override this.OnSystemVisualSettingsChanged (e: SystemVisualSettingsChangedEventArgs) =
+        this.SetTextColor()
+        base.OnSystemVisualSettingsChanged(e)
 
 // The font of the icons of Windows drawn as text (e.g. the check mark of the menu): Segoe Fluent Icons
 // (Windows 11), Segoe MDL2 Assets (Windows 10), or none
