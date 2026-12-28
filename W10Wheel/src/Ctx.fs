@@ -1006,23 +1006,33 @@ let private makeSetBooleanEvent id =
         let b = item.Checked
         setBooleanOfName id b
 
-// Set when the settings dialog is made (see createSettingsDialog): it shows the settings and the
-// list of the properties again when they have been loaded (or a file added or deleted), and its
-// texts when the language has changed
-let mutable private refreshSettingsDialog: unit -> unit = (fun () -> ())
-// The same, then what is given is run once the dialog is refreshed (at once if it is not made yet)
-let mutable private refreshSettingsDialogThen: (unit -> unit) -> unit = (fun after -> after ())
-// Of the settings dialog too, for a switch of the properties (switchProperties): its changes stored
-// (CommitChanges), whether something is being done in it (IsBusy), and the owner of the questions
-let mutable private commitSettingsDialog: unit -> unit = (fun () -> ())
-let mutable private isSettingsDialogBusy: unit -> bool = (fun () -> false)
-let mutable private settingsDialogIfShown: unit -> IWin32Window = (fun () -> null)
-let mutable private retextSettingsDialog: unit -> unit = (fun () -> ())
-let mutable private retextRemapDialog: unit -> unit = (fun () -> ())
-let mutable private refreshRemapAdmin: unit -> unit = (fun () -> ())
-let mutable private refreshRemapState: unit -> unit = (fun () -> ())
+// The dialogs, made when they are opened first (not at startup: getSettingsDialog, getRemapDialog),
+// then kept: closing hides them. Made again in another color mode (followColorMode).
+let mutable private settingsDialog: SettingsForm.SettingsDialog option = None
+let mutable private remapDialog: RemapForm.RemapDialog option = None
+
+// The settings dialog shows the settings and the list of the properties again when they have been
+// loaded (or a file added or deleted), then what is given is run (at once if it is not made yet)
+let private refreshSettingsDialogThen (after: unit -> unit) =
+    match settingsDialog with
+    | Some dialog -> dialog.RefreshAllLater after
+    | None -> after ()
+let private refreshSettingsDialog () = refreshSettingsDialogThen ignore
 // The settings shown again, nothing having been loaded (a number being typed kept)
-let mutable private refreshSettingsLater: unit -> unit = (fun () -> ())
+let private refreshSettingsLater () = settingsDialog |> Option.iter (fun d -> d.RefreshLater())
+// For a switch of the properties (switchProperties): the changes of the settings dialog stored
+// (CommitChanges), whether something is being done in it (IsBusy), and the owner of the questions
+let private commitSettingsDialog () = settingsDialog |> Option.iter (fun d -> d.CommitChanges())
+let private isSettingsDialogBusy () = settingsDialog |> Option.exists (fun d -> d.IsBusy)
+let private settingsDialogIfShown (): IWin32Window =
+    match settingsDialog with
+    | Some dialog -> dialog.OwnerIfShown
+    | None -> null
+// The texts when the language has changed
+let private retextSettingsDialog () = settingsDialog |> Option.iter (fun d -> d.RetextLater())
+let private retextRemapDialog () = remapDialog |> Option.iter (fun d -> d.RetextLater())
+let private refreshRemapAdmin () = remapDialog |> Option.iter (fun d -> d.RefreshAdminState())
+let private refreshRemapState () = remapDialog |> Option.iter (fun d -> d.RefreshState())
 
 // Called with whether the trigger has changed (not on every properties load)
 let mutable private changeTrigger: (bool -> unit) = (fun _ -> ())
@@ -2974,32 +2984,16 @@ let private createSettingsDialog () =
     addUpdateCheck dialog about convLang (Version.Parse AppDef.PROGRAM_VERSION) UpdateCheck.fetchLatest
                    InputThread.postUI (fun () -> Dialog.shellOpen AppDef.LATEST_RELEASE_URL)
     about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
-
-    refreshSettingsDialog <- (fun () -> dialog.RefreshAllLater ignore)
-    refreshSettingsDialogThen <- dialog.RefreshAllLater
-    commitSettingsDialog <- dialog.CommitChanges
-    isSettingsDialogBusy <- (fun () -> dialog.IsBusy)
-    settingsDialogIfShown <- (fun () -> dialog.OwnerIfShown)
-    refreshSettingsLater <- dialog.RefreshLater
-    retextSettingsDialog <- dialog.RetextLater
     dialog
 
 let private createRemapDialog () =
-    let dialog =
-        new RemapForm.RemapDialog(convLang, (fun msg -> Locale.convRemapTarget (getUILanguage()) msg), isAdmin,
-            (fun owner -> restartAsAdminWith owner (Some OPEN_REMAP_ARG)),
-            (fun () -> restarting),
-            onApplied = (fun () -> refreshSettingsLater ()))
-    retextRemapDialog <- dialog.RetextLater
-    refreshRemapAdmin <- dialog.RefreshAdminState
-    refreshRemapState <- dialog.RefreshState
-    dialog
+    new RemapForm.RemapDialog(convLang, (fun msg -> Locale.convRemapTarget (getUILanguage()) msg), isAdmin,
+        (fun owner -> restartAsAdminWith owner (Some OPEN_REMAP_ARG)),
+        (fun () -> restarting),
+        onApplied = refreshSettingsLater)
 
-// The dialogs, made when they are opened first (not at startup), then kept: closing hides them. Made
-// again in another color mode (followColorMode), where they were left.
-let mutable private settingsDialog: SettingsForm.SettingsDialog option = None
+// Where the dialogs disposed by followColorMode were left: those made in their place are shown there
 let mutable private settingsLeft: (DialogParts.Place option * string) option = None
-let mutable private remapDialog: RemapForm.RemapDialog option = None
 let mutable private remapLeft: DialogParts.Place option = None
 
 let private getSettingsDialog () =
@@ -3025,9 +3019,10 @@ let mutable private windowsColorMode: unit -> SystemColorMode = DialogParts.wind
 
 // A change of the mode of Windows, dark or light, followed: before a dialog or the menu is opened. The
 // controls already made keep some of the colors of the mode before (a mix of both, hard to read): the
-// dialogs, hidden, are disposed and made again when they are opened. Not while one is shown (all
-// in the same mode): followed once they are all closed. Nor while the properties are switched or UAC is answered (isSwitchBlocked): what
-// ends it may be posted to a dialog (refreshSettingsDialogThen), and would be lost with it.
+// dialogs, hidden, are disposed and made again when they are opened. Not while one is shown (all in
+// the same mode): followed once they are all closed. Nor while the properties are switched or UAC is
+// answered (isSwitchBlocked): what ends it may be posted to a dialog (refreshSettingsDialogThen), and
+// would be lost with it.
 let private followColorMode () =
     let mode = windowsColorMode ()
     if mode <> Application.ColorMode && not (isSwitchBlocked ())
@@ -3323,8 +3318,11 @@ module internal ForTests =
         notifyIcon.ContextMenuStrip
     let removeTrayMenu () = notifyIcon.ContextMenuStrip <- null
     let setUILanguage (lang: string) = setUILanguage lang
-    // A settings dialog of its own (not that of the menu, kept once made)
-    let newSettingsDialog () = createSettingsDialog ()
+    // A new settings dialog, that of the menu from then on (the one before is left to the test, to dispose)
+    let newSettingsDialog () =
+        let dialog = createSettingsDialog ()
+        settingsDialog <- Some dialog
+        dialog
     // The dialogs of the menu (made on first use, as when they are opened), and whether they are made
     let dialogsMade () = settingsDialog.IsSome, remapDialog.IsSome
     // The next ones made anew, as at the start (those made are left to the test, to dispose)
