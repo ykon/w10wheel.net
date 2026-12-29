@@ -135,6 +135,39 @@ let ``a file that cannot be read is told and not written, a Reload keeps the set
         Assert.Equal<string[]>(toLines [| APP, ALL |], File.ReadAllLines(path ())))
 
 [<Fact>]
+let ``Add copies the programs to the new properties, Delete deletes their file`` () =
+    withFiles (fun () ->
+        let programs = [| APP, ALL; OTHER_APP, noOverrides |]
+        set (List.ofArray programs)
+        Ctx.ForTests.addProperties "Test"
+        Assert.Equal("Test", Ctx.getSelectedProperties ())
+        Assert.Equal<(string * Overrides)[]>(programs, Ctx.programSettings.Programs)
+        Assert.Equal<string[]>(toLines programs, File.ReadAllLines(pathOf "Test"))
+        // Its own: those copied stay as they are
+        set [ OTHER_APP, ALL ]
+        Ctx.storeProperties ()
+        Assert.Equal<string[]>(toLines [| OTHER_APP, ALL |], File.ReadAllLines(pathOf "Test"))
+        Assert.Equal<string[]>(toLines programs, File.ReadAllLines(path ()))
+
+        // Canceled, then confirmed
+        Ctx.ForTests.deleteProperties ()
+        Assert.Equal("Test", Ctx.getSelectedProperties ())
+        Assert.True(File.Exists(pathOf "Test"))
+        answerDialog <- (fun _ -> true)
+        Ctx.ForTests.deleteProperties ()
+        Assert.Equal(Properties.DEFAULT_DEF, Ctx.getSelectedProperties ())
+        Assert.False(File.Exists(pathOf "Test"))
+        Assert.Equal<(string * Overrides)[]>(programs, Ctx.programSettings.Programs)
+        Assert.Equal<string[]>(toLines programs, File.ReadAllLines(path ()))
+
+        // With no program: not those of a file left of earlier properties of the name
+        set []
+        File.WriteAllLines(pathOf "Test", toLines programs)
+        Ctx.ForTests.addProperties "Test"
+        Assert.Empty(Ctx.programSettings.Programs)
+        Assert.False(File.Exists(pathOf "Test")))
+
+[<Fact>]
 let ``Reset to defaults removes the programs, also those only in the file`` () =
     withFiles (fun () ->
         set [ APP, ALL ]

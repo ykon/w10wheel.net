@@ -2116,10 +2116,10 @@ let private showMessage (icon: TaskDialogIcon) (owner: IWin32Window) (heading: s
 let private showError (owner: IWin32Window) (heading: string) (e: exn) =
     showMessage TaskDialogIcon.Error owner heading e.Message
 
-// The new properties are a copy of the selected ones (see below), and selected
-let private addProperties (owner: IWin32Window) =
-    let res = SettingsForm.askText owner convLang (convLang "Add Properties") (convLang "Properties Name")
-                                   whyInvalidPropertiesName
+// The new properties are a copy of the selected ones (see below), and selected. ask: their name, None
+// if canceled.
+let private addPropertiesWith (ask: unit -> string option) =
+    let res = ask ()
 
     try
         res |> Option.iter (fun name ->
@@ -2173,6 +2173,11 @@ let private addProperties (owner: IWin32Window) =
         )
     with
         | e -> Dialog.errorMessageE e
+
+let private addProperties (owner: IWin32Window) =
+    addPropertiesWith (fun () ->
+        SettingsForm.askText owner convLang (convLang "Add Properties") (convLang "Properties Name")
+                             whyInvalidPropertiesName)
 
 // The confirmation of an action that cannot be undone, modal to and centered on owner (the settings
 // dialog, null if it is not shown): its button says what it does, and Cancel is the default (Enter
@@ -3444,6 +3449,9 @@ module internal ForTests =
     let reloadProperties () = (tryReloadProperties ()).IsNone
     // The settings of the programs set as by a load, or by Reset to defaults
     let loadProgramSettings (lines: string[]) = programSettingsFile.Load lines
+    // Add with a name, and Delete of the selected properties (its confirmation: Host.showTaskDialog)
+    let addProperties (name: string) = addPropertiesWith (fun () -> Some name)
+    let deleteProperties () = deleteProperties null
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()
     // While UAC is answered (restartAsAdminWith)
