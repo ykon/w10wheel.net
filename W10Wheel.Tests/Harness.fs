@@ -483,6 +483,7 @@ let reset (trigger: string) (targetVK: string) =
     Ctx.ForTests.setBoolean DataID.keyboardHook false
     Ctx.setExcludedPrograms [||]
     Ctx.setHScrollPrograms [||]
+    Ctx.programSettings.SetPrograms [||]
     posted.Clear()
     notchesPlayed.Clear()
     postsLeft <- Int32.MaxValue

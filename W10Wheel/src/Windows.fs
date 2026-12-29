@@ -812,13 +812,18 @@ let applyDirectRemap (button: int) (isDown: bool) (info: HookInfo) (passOriginal
                 sendRemapDown button id targetBtn info.pt
                 IntPtr(1)
 
+// Whether VH Adjuster is used in the scroll in progress (initScroll): the program scrolled may have
+// its own Horizontal Scroll
+let mutable private vhAdjusting = false
+let isVhAdjusting () = vhAdjusting
+
 // It has scrolled: the press of the drag trigger is a drag (see EventHandler.dragStart). Its cursor is
 // changed now if the cursor has not moved (e.g. a drag toward the edge of the screen it is at).
 let private setScrolled () =
     if not (Ctx.isScrolled()) then
         Ctx.setScrolled()
         if Ctx.isDragTrigger() && not (Ctx.isKeyboardScrollMode())
-           && Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
+           && Ctx.isCursorChange() && not vhAdjusting then
             WinCursor.changeVOnce()
 
 // The wheel events of scroll mode
@@ -1306,25 +1311,25 @@ let checkEscState () = checkAsyncKeyState(VK_ESCAPE)
 // Whether the key is down now (the state of the keyboard, not of the messages taken so far)
 let checkKeyState (vk: int) = checkAsyncKeyState(vk)
 
-let private initFuncs () =
+let private initFuncs (settings: ProgramSettings.ScrollSettings) =
     addAccelIf <- if Ctx.isAccelTable() then addAccel else passInt
     swapIf <- if Ctx.isSwapScroll() then swapIfOn else swapIfOff
 
     reverseIfV <- if Ctx.isReverseVerticalScroll() then passInt else reverseIfFlip
     reverseIfH <- if Ctx.isReverseHorizontalScroll() then reverseIfFlip else passInt
 
-    sendVWheel <- if Ctx.isRealWheelMode() then sendRealVWheel else sendDirectVWheel
-    sendHWheel <- if Ctx.isRealWheelMode() then sendRealHWheel else sendDirectHWheel
+    sendVWheel <- if settings.realWheel then sendRealVWheel else sendDirectVWheel
+    sendHWheel <- if settings.realWheel then sendRealHWheel else sendDirectHWheel
 
-    sendWheelIf <- if Ctx.isHorizontalScroll() && Ctx.isVhAdjusterMode() then sendWheelVHA else sendWheelStd
+    sendWheelIf <- if vhAdjusting then sendWheelVHA else sendWheelStd
 
 let private initAccelTable () =
     accelThreshold <- Ctx.getAccelThreshold()
     accelMultiplier <- Ctx.getAccelMultiplier()
 
-let private initSpeed () =
-    vSpeed <- Ctx.getVerticalScrollSpeed()
-    hSpeed <- Ctx.getHorizontalScrollSpeed()
+let private initSpeed (settings: ProgramSettings.ScrollSettings) =
+    vSpeed <- settings.verticalSpeed
+    hSpeed <- settings.horizontalSpeed
     vSpeedRest <- 0
     hSpeedRest <- 0
 
@@ -1342,66 +1347,53 @@ let private initVhAdjusterMode () =
     switchingThreshold <- Ctx.getSwitchingThreshold()
     switchVHDif <- if Ctx.isVhAdjusterSwitching() then switchVHD else switchVHDifNone
 
-let private initStdMode () =
+let private initStdMode (settings: ProgramSettings.ScrollSettings) =
     verticalThreshold <- Ctx.getVerticalThreshold()
     horizontalThreshold <- Ctx.getHorizontalThreshold()
-    sendWheelStdIfHorizontal <- if Ctx.isHorizontalScroll() then sendWheelStdHorizontal else sendWheelStdNone
+    sendWheelStdIfHorizontal <- if settings.horizontal then sendWheelStdHorizontal else sendWheelStdNone
 
-// The program of a process in a list (Ctx.ProgramList): by its path, or by its app (a packaged
-// program, or the CoreWindow of a UWP app), each looked up only if one of its kind is in the list
-let private isListedProcess (list: Ctx.ProgramList) (processId: uint32): bool =
-    let byPath () =
-        list.HasPaths &&
-        match Host.fullPathOfProcess processId with
-        | Some path -> list.ContainsPath path
-        | None -> false
-    let byApp () =
-        list.HasApps &&
-        match Host.appIdOfProcess processId with
-        | Some id -> list.ContainsApp id
-        | None -> false
-    byPath () || byApp ()
+// What the program of a process has in a list (Ctx.ProgramLookup): by its path, or by its app (a
+// packaged program, or the CoreWindow of a UWP app), each looked up only if one of its kind is in
+// the list
+let private findProcess (list: Ctx.ProgramLookup<'a>) (processId: uint32): 'a option =
+    let byPath () = if list.HasPaths then Host.fullPathOfProcess processId |> Option.bind list.OfPath else None
+    let byApp () = if list.HasApps then Host.appIdOfProcess processId |> Option.bind list.OfApp else None
+    byPath () |> Option.orElseWith byApp
 
-// A frame of a UWP app (of ApplicationFrameHost.exe) whose app is in a list
-let private isListedFrame (list: Ctx.ProgramList) (hWnd: nativeint): bool =
-    list.HasApps &&
-    match Host.appIdOfFrame hWnd with
-    | Some id -> list.ContainsApp id
-    | None -> false
+// What the app of a frame of a UWP app (of ApplicationFrameHost.exe) has in a list
+let private findFrame (list: Ctx.ProgramLookup<'a>) (hWnd: nativeint): 'a option =
+    if list.HasApps then Host.appIdOfFrame hWnd |> Option.bind list.OfApp else None
 
-// Whether a window found at a point (WindowFromPoint, 0 if none; the point of the hook: physical
-// coordinates, as WindowFromPoint takes them, W10Wheel being per-monitor DPI aware) is of a program
-// in a list (e.g. Ctx.exclusions), the one the input goes to. The program of its top-level window too, if it is another: a child window can
+// What the program of a window has in a list (e.g. Ctx.exclusions), None if it is not in it. The
+// window: one found at a point (WindowFromPoint, 0 if none; the point of the hook: physical
+// coordinates, as WindowFromPoint takes them, W10Wheel being per-monitor DPI aware), the one the
+// input goes to. The program of its top-level window next, if it is another: a child window can
 // be of another process, e.g. the content of WebView2 (msedgewebview2.exe) in the window of an app.
 // A UWP app: the window found is often of ApplicationFrameHost.exe (its frame, the top-level
 // window), not of the app: the app of the frame (Host.appIdOfFrame) is looked up then. It runs in
 // the hook (e.g. at a down of a trigger only): with an empty list (e.g. no program excluded, the
 // default), nothing is looked up; with no app in it, only the paths.
-let private isListedWindow (list: Ctx.ProgramList) (hWnd: nativeint): bool =
-    if hWnd = IntPtr.Zero then
-        false
+let private findWindow (list: Ctx.ProgramLookup<'a>) (hWnd: nativeint): 'a option =
+    if hWnd = IntPtr.Zero || not list.HasAny then
+        None
     else
+        let ofProcess pid = if pid <> 0u then findProcess list pid else None
         let pid = Host.processIdOfWindow hWnd
-        if pid <> 0u && isListedProcess list pid then
-            true
-        else
+        ofProcess pid |> Option.orElseWith (fun () ->
             let root = Host.rootWindow hWnd
             let root = if root = IntPtr.Zero then hWnd else root
             let rootPid = if root = hWnd then pid else Host.processIdOfWindow root
-            (rootPid <> pid && rootPid <> 0u && isListedProcess list rootPid) || isListedFrame list root
-
-// The same for the window at pt, found only if the list has any. Not for a window whose scroll bar
-// is looked for then (initHScroll): found again, it could be another meanwhile (e.g. a popup).
-let private isListedWindowAt (list: Ctx.ProgramList) (pt: WinAPI.POINT): bool =
-    list.HasAny && isListedWindow list (Host.windowFromPoint pt)
+            (if rootPid <> pid then ofProcess rootPid else None)
+            |> Option.orElseWith (fun () -> findFrame list root))
 
 // The window at pt is of an excluded program (Ctx.exclusions)
 let isExcludedWindowAt (pt: WinAPI.POINT): bool =
-    isListedWindowAt Ctx.exclusions pt
+    let list = Ctx.exclusions.Lookup
+    list.HasAny && (findWindow list (Host.windowFromPoint pt)).IsSome
 
 // For the keyboard trigger: the window under the cursor, where it scrolls
 let isExcludedWindowAtCursor (): bool =
-    if not Ctx.exclusions.HasAny then
+    if not Ctx.exclusions.Lookup.HasAny then
         false
     else
         match Host.getCursorPos () with
@@ -1473,17 +1465,15 @@ let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
     else
         onlyBarIn ()
 
-// When scroll mode starts: the scroll bar of H-Scroll Compatibility at its start point if the
-// horizontal scroll is used and the window there is of a program in its list (looked up only then:
-// with an empty list, nothing; nor if the start point is not known), else None (WM_MOUSEHWHEEL)
-let private initHScroll (hasPoint: bool) =
+// When scroll mode starts: the scroll bar of H-Scroll Compatibility in the window at its start point
+// (window, found when it is asked) if the horizontal scroll is used and the window is of a program
+// in its list (looked up only then: with an empty list, nothing), else None (WM_MOUSEHWHEEL)
+let private initHScroll (settings: ProgramSettings.ScrollSettings) (window: Lazy<nativeint>) =
     hScrollRest <- 0L
     hScrollTarget <-
-        if hasPoint && Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
-            // The window found once: the one in the list is the one scrolled
-            let pt = WinAPI.POINT(fst scrollStartPoint, snd scrollStartPoint)
-            let hWnd = Host.windowFromPoint pt
-            if isListedWindow Ctx.hScrollPrograms hWnd then hScrollTargetOf hWnd else None
+        if settings.horizontal && Ctx.hScrollPrograms.Lookup.HasAny
+           && (findWindow Ctx.hScrollPrograms.Lookup window.Value).IsSome then
+            hScrollTargetOf window.Value
         else
             None
     if hScrollTarget.IsSome then
@@ -1492,25 +1482,42 @@ let private initHScroll (hasPoint: bool) =
         hScrollChars <- if hScrollPage then 1 else int (min chars HSCROLL_CHARS_MAX)
         Debug.WriteLine(sprintf "initHScroll: %A, %d chars, page: %b" hScrollTarget.Value hScrollChars hScrollPage)
 
+// The settings of the scroll: those of all the programs, with those of the program of the window at
+// its start point, if it has some of its own (Ctx.programSettings). Decided here for the whole
+// scroll: nothing after it reads them again (Ctx), also if the cursor is over another program then.
 // hasPoint: false if the start point is not known (the keyboard trigger's, if the cursor position
-// cannot be read)
+// cannot be read): no window then.
 let initScroll (hasPoint: bool) =
     scrollStartPoint <- Ctx.getScrollStartPoint()
-    initFuncs()
+    // Found once, if it is needed: the program with settings and the one of H-Scroll Compatibility are
+    // those of the window scrolled (found again, it could be another meanwhile, e.g. a popup)
+    let window =
+        lazy (if hasPoint then Host.windowFromPoint (WinAPI.POINT(fst scrollStartPoint, snd scrollStartPoint))
+              else IntPtr.Zero)
+    let settings =
+        let common = Ctx.commonScrollSettings()
+        let programs = Ctx.programSettings.Lookup
+        if programs.HasAny then
+            findWindow programs window.Value |> Option.map (ProgramSettings.withOverrides common)
+            |> Option.defaultValue common
+        else
+            common
+    vhAdjusting <- Ctx.usesVhAdjuster settings
+    initFuncs settings
 
     if Ctx.isAccelTable() then
         initAccelTable()
-    initSpeed()
-    if Ctx.isRealWheelMode() then
+    initSpeed settings
+    if settings.realWheel then
         initRealWheelMode()
 
-    if Ctx.isVhAdjusterMode() then
+    if vhAdjusting then
         initVhAdjusterMode()
     else
-        initStdMode()
+        initStdMode settings
 
-    initHScroll hasPoint
-    Inertia.begin' (not (Ctx.isRealWheelMode()))
+    initHScroll settings window
+    Inertia.begin' (settings.inertial && not settings.realWheel)
 
 // A wheel delta of the inertial scroll, sent where scroll mode started as those of the moves
 let private sendInertia (axis: Inertia.Axis) (delta: int) =

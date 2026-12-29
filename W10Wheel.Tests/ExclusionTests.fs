@@ -69,8 +69,8 @@ let ``the entries of the apps are kept as written, once, beside the paths`` () =
     Ctx.setExcludedPrograms [| " AUMID: " + UWP_APP + " "; EXCLUDED_PROGRAM; app.ToUpperInvariant(); "aumid:" |]
     // "aumid:" alone has no AUMID: kept as a path (never matched), as an older version keeps it
     Assert.Equal<string[]>([| app; EXCLUDED_PROGRAM; "aumid:" |], Ctx.getExcludedPrograms ())
-    Assert.True(Ctx.exclusions.ContainsApp (UWP_APP.ToLowerInvariant()))
-    Assert.False(Ctx.exclusions.ContainsPath app)
+    Assert.True((Ctx.exclusions.Lookup.OfApp (UWP_APP.ToLowerInvariant())).IsSome)
+    Assert.False((Ctx.exclusions.Lookup.OfPath app).IsSome)
 
 [<Fact>]
 let ``the programs are compared without case as Windows compares the names of files`` () =
@@ -80,15 +80,15 @@ let ``the programs are compared without case as Windows compares the names of fi
     // sign and the Greek capital mu, the Greek capital beta and the beta symbol
     for a, b in [ ("\u00B5", "\u039C"); ("\u0392", "\u03D0") ] do
         Ctx.setExcludedPrograms [| path a |]
-        Assert.True(Ctx.exclusions.ContainsPath (path a))
-        Assert.False(Ctx.exclusions.ContainsPath (path b))
+        Assert.True((Ctx.exclusions.Lookup.OfPath (path a)).IsSome)
+        Assert.False((Ctx.exclusions.Lookup.OfPath (path b)).IsSome)
         Ctx.setExcludedPrograms [| path a; path b |]
         Assert.Equal<string[]>([| path a; path b |], Ctx.getExcludedPrograms ())
     // The same file in another case
     for a, b in [ ("game", "GAME"); ("\u00E9t\u00E9", "\u00C9T\u00C9"); ("\u03BC", "\u039C") ] do
         Ctx.setExcludedPrograms [| path a; path b |]
         Assert.Equal<string[]>([| path a |], Ctx.getExcludedPrograms ())
-        Assert.True(Ctx.exclusions.ContainsPath ((path b).ToUpperInvariant()))
+        Assert.True((Ctx.exclusions.Lookup.OfPath ((path b).ToUpperInvariant())).IsSome)
 
 [<Fact>]
 let ``an entry is an app's only with its prefix`` () =

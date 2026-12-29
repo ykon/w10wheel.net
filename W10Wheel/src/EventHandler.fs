@@ -390,7 +390,7 @@ let private dragStart (info: HookInfo) =
         let threshold = Ctx.getDragThreshold()
         if dragMoveX > threshold || dragMoveY > threshold then
             Ctx.releaseScrollHeld()
-            if Ctx.isCursorChange() && not (Ctx.isVhAdjusterMode()) then
+            if Ctx.isCursorChange() && not (Windows.isVhAdjusting()) then
                 WinCursor.changeVOnce()
 
             drag <- dragDefault

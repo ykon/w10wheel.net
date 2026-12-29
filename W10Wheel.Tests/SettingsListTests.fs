@@ -61,9 +61,10 @@ let private runIn (form: Form) (test: unit -> unit) =
     finally Application.ThreadException.RemoveHandler handler
     err |> Option.iter (fun e -> ExceptionDispatchInfo.Capture(e).Throw())
 
-// A page with a list of items (described by describe) in a form shown hidden; the list and the
-// items as they are set
-let private withList (items: string[]) (describe: string -> string * bool) (test: ListView -> (unit -> string[]) -> unit) =
+// A page with a list of items (described by describe), with the settings of an item under it
+// (details), in a form shown hidden; the list and the items as they are set
+let private withListOf (details: SettingsForm.ListDetails option) (items: string[]) (describe: string -> string * bool)
+                       (test: ListView -> (unit -> string[]) -> unit) =
     runOnSta (fun () ->
         use form = new DialogParts.DialogForm(true, ShowInTaskbar = false, Opacity = 0.0, AutoSize = true,
                                               StartPosition = FormStartPosition.Manual, Location = Point(-32000, -32000))
@@ -72,18 +73,21 @@ let private withList (items: string[]) (describe: string -> string * bool) (test
         let bindings = ResizeArray<SettingsForm.Binding>()
         let mutable current = items
         let refreshing = ref false
-        let refresh () =
+        let withRefreshing (f: unit -> unit) =
             refreshing.Value <- true
-            try for b in bindings do b.refresh () finally refreshing.Value <- false
+            try f () finally refreshing.Value <- false
+        let refresh () = withRefreshing (fun () -> for b in bindings do b.refresh ())
         let page = SettingsForm.SettingsPage(id, table, bindings.Add, (fun () -> refreshing.Value), refresh, ignore,
                                              ignore, (fun _ _ _ -> ()), (fun () -> false), ignore, ignore,
-                                             SettingsForm.SearchPage(), ignore)
-        page.AddList((fun () -> current), (fun i -> current <- i), [], "Remove", describe)
+                                             SettingsForm.SearchPage(), ignore, withRefreshing)
+        page.AddList((fun () -> current), (fun i -> current <- i), [], "Remove", describe, ?details = details)
         let list = table.Controls |> Seq.cast<Control> |> Seq.pick (function :? ListView as l -> Some l | _ -> None)
         // Filled before it is shown, as the settings dialog does (its handles made after)
         for b in bindings do b.retext ()
         refresh ()
         runIn form (fun () -> test list (fun () -> current)))
+
+let private withList = withListOf None
 
 let private texts (list: ListView) = list.Items |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Text) |> List.ofSeq
 let private selected (list: ListView) = list.SelectedItems |> Seq.cast<ListViewItem> |> Seq.map (fun i -> i.Text) |> List.ofSeq
@@ -128,6 +132,54 @@ let ``with all the items found, the list has no icons`` () =
     withList [| "a.exe"; "b.exe" |] describe (fun list _ ->
         pump ()
         Assert.False(hasIcons list))
+
+// COMBOBOXINFO, with its two rectangles as numbers
+[<Struct; StructLayout(LayoutKind.Sequential, Pack = 4)>]
+type private COMBOBOXINFO =
+    val mutable cbSize: int
+    val mutable item0: int64
+    val mutable item1: int64
+    val mutable button0: int64
+    val mutable button1: int64
+    val mutable state: int
+    val mutable hwndCombo: nativeint
+    val mutable hwndItem: nativeint
+    val mutable hwndList: nativeint
+
+[<DllImport("user32.dll")>]
+extern bool private GetComboBoxInfo(nativeint hWnd, COMBOBOXINFO& info)
+
+let private LB_SETCURSEL, LB_GETCURSEL = 0x186u, 0x188u
+
+[<Fact>]
+let ``the title follows the name looked up, a choice open keeps the item highlighted`` () =
+    let titleOf (_: string) (text: string) = "Title " + text
+    let details: SettingsForm.ListDetails =
+        { title = titleOf; hint = "Hint"
+          add = (fun page _ ->
+            page.AddChoice("Choice", [ for id in [ "a"; "b"; "c" ] -> id, (fun () -> id) ], (fun () -> []),
+                           (fun id -> id = "a"), ignore)) }
+    use lookup = new ManualResetEventSlim(false)
+    withListOf (Some details) [| "app!1"; "a.exe" |] (fun item -> lookup.Wait(); describe item) (fun list _ ->
+        try
+            list.Items.[0].Selected <- true
+            pump ()
+            let panel = list.Parent.Controls |> Seq.cast<Control> |> Seq.pick (function :? TableLayoutPanel as p -> Some p | _ -> None)
+            let rec all (c: Control): Control seq = seq { yield c; for child in c.Controls do yield! all child }
+            let hasTitle (text: string) = all panel |> Seq.exists (fun c -> c :? Label && c.Visible && c.Text = text)
+            Assert.True(hasTitle "Title app!1")
+            // As the mouse on the last item of the open list (not opened: it would be shown)
+            let choice = all panel |> Seq.pick (function :? ComboBox as c -> Some c | _ -> None)
+            let mutable info = COMBOBOXINFO(cbSize = Marshal.SizeOf<COMBOBOXINFO>())
+            Assert.True(GetComboBoxInfo(choice.Handle, &info))
+            let highlighted () = int (WinAPI.SendMessage(info.hwndList, LB_GETCURSEL, 0n, 0n))
+            Assert.Equal(0, highlighted ())
+            WinAPI.SendMessage(info.hwndList, LB_SETCURSEL, 2n, 0n) |> ignore
+            lookup.Set()
+            until (fun () -> hasTitle "Title Zebra")
+            Assert.Equal(2, highlighted ())
+        finally
+            lookup.Set())
 
 // LVFINDINFOW
 [<Struct; StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)>]

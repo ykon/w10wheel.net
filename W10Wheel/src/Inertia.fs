@@ -250,14 +250,15 @@ let private startTimer () =
         ticking <- true
         Host.startGlideTimer tick
 
-// Scroll mode starts (Windows.initScroll): with inertia if available (not in Real Wheel Mode)
-let begin' (available: bool) =
+// Scroll mode starts (Windows.initScroll): with inertia if on (enabled, for all the programs or for
+// the one scrolled, and not in Real Wheel Mode)
+let begin' (on: bool) =
     clear ()
     movedAt <- 0.0
     stepAt <- struct (Host.milliseconds (), Host.tickCount ())
     handledAt <- 0.0
     stoppedAt <- None
-    active <- available && isEnabled ()
+    active <- on
 
 // Scroll mode has ended (Ctx.Scroll)
 let reset () =

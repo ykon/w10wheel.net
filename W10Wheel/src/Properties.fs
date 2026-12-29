@@ -372,12 +372,13 @@ type NewFile private (handle: SafeFileHandle, fs: FileStream) =
     // The Add is done: the file is released
     member self.Dispose () = fs.Dispose()
 
-// The lists of programs of the properties of name (the excluded programs, and those sent the
-// horizontal scroll as WM_HSCROLL) are in files of their own, beside theirs, one of each extension:
+// The lists of programs of the properties of name (the excluded programs, those sent the
+// horizontal scroll as WM_HSCROLL, and those with settings of their own) are in files of their own, beside theirs, one of each extension:
 // .W10Wheel.<ext> (Default), .W10Wheel.<name>.<ext>. Not keys of the properties: a path can have
 // "#", which starts a comment there. Not .txt files, which could be edited by mistake.
 let EXCLUSIONS_EXT = "exclusions"
 let HSCROLL_EXT = "hscroll"
+let PROGRAMS_EXT = "programs"
 
 let getListPath (ext:string) (name:string): string =
     if name = DEFAULT_DEF then
@@ -392,7 +393,7 @@ let private isDefaultList (defaults:string[]) (entries:string[]) =
     entries.Length = defaults.Length
     && Array.forall2 (fun (e:string) d -> Apps.entryComparer.Equals(e, d)) entries defaults
 
-// A path on each line (no comments), the spaces at the ends and the empty lines ignored. Not found:
+// A path on each line (no comments; the settings of the programs: see ProgramSettings.parse), the spaces at the ends and the empty lines ignored. Not found:
 // the defaults of the list (an empty file: none). Another error (e.g. locked) is thrown.
 let readList (path:string) (defaults:string[]): string[] =
     try

@@ -964,11 +964,15 @@ type internal SearchEntry() =
 type internal SearchPage() =
     member val Entries = ResizeArray<SearchEntry>()
     member val Gaps = ResizeArray<PageRow * int>()
+    // Those of the settings of an item of a list (AddList: details), in a row of the entry of the list:
+    // not found by the search one by one, shown with the list by their own uses
+    member val Inner = ResizeArray<SearchPage>()
 
     // Shows the entries that have a use or were found, and the others not. A space only between two
     // groups shown (before what follows the last entry, e.g. a note: after a group shown), none
     // while the search shows some of the entries only.
     member this.ShowUsed () =
+        for page in this.Inner do page.ShowUsed()
         let shown = [| for e in this.Entries -> e.Shown |]
         // A row of several entries (AddStatus) is shown with any of them
         let rows = Collections.Generic.HashSet<PageRow>(HashIdentity.Reference)
@@ -988,10 +992,20 @@ type internal SearchPage() =
 
     // All of it, e.g. to measure the page at its highest (ShowUsed after)
     member this.ShowAll () =
+        for page in this.Inner do page.ShowAll()
         for e in this.Entries do
             for row in e.Rows do row.Show true
             for part, _ in e.Parts do part.Show true
         for gap, _ in this.Gaps do gap.Show true
+
+// The settings of an item of a list (SettingsPage.AddList), in a page under it: title, that of an item
+// (from the item and its text in the list), already converted; hint: the text while none or several
+// are selected (English); add: adds the settings to the page, those of the item it is given (None
+// while they are not shown).
+type ListDetails =
+    { title: string -> string -> string
+      hint: string
+      add: SettingsPage -> (unit -> string option) -> unit }
 
 // A page: a card for each setting (Card: its name, its explanation and its controls), notes and
 // buttons between them. A change by the user sets the setting and calls changed (changedLater for
@@ -1003,11 +1017,13 @@ type internal SearchPage() =
 // the texts of the page at its width (the dialog calls it with the width when it fits the pages).
 // search: the entries of the page for the search of the dialog. setSmall: gives a text the size of the
 // explanations (the font of the dialog is that of the names and of the controls), at each retext.
-type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
+// withRefreshing: runs what sets the controls from the settings (isRefreshing meanwhile).
+and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
                             isRefreshing: unit -> bool, changed: unit -> unit, changedLater: unit -> unit,
                             flushChanged: unit -> unit, setTip: Control -> string option -> string option -> unit,
                             isReloading: unit -> bool, watchTips: Control -> unit, addFit: (int -> unit) -> unit,
-                            search: SearchPage, setSmall: Control -> unit) =
+                            search: SearchPage, setSmall: Control -> unit,
+                            withRefreshing: (unit -> unit) -> unit) =
     let mutable gap = false
 
     // The entry of the heading just added, for the list under it (AddHeading, AddList): none once a
@@ -1192,19 +1208,33 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             set ()
             changed ()
 
-    // items: the IDs of the choices and their texts; isCurrent: whether the ID is the setting
-    let comboBox (items: (string * string) list) (isCurrent: string -> bool) (set: string -> unit) =
+    // items: the IDs of the choices and their texts (converted, read again at each refresh: they may
+    // follow the settings); isCurrent: whether the ID is the setting. widest: the other texts that
+    // the items may have (its width does not change with them).
+    let comboBoxOf (items: (string * (unit -> string)) list) (widest: unit -> string list)
+                   (isCurrent: string -> bool) (set: string -> unit) =
         let ids = items |> List.map fst |> Array.ofList
         let cb = new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left)
         cb.SelectedIndexChanged.Add(fun _ ->
             if cb.SelectedIndex >= 0 then onChange (fun () -> set ids.[cb.SelectedIndex]))
         register {
-            refresh = (fun () -> cb.SelectedIndex <- Array.tryFindIndex isCurrent ids |> Option.defaultValue -1)
+            refresh = (fun () ->
+                items |> List.iteri (fun i (_, text) ->
+                    let text = text()
+                    if i < cb.Items.Count && string cb.Items.[i] <> text then cb.Items.[i] <- text)
+                cb.SelectedIndex <- Array.tryFindIndex isCurrent ids |> Option.defaultValue -1)
             retext = (fun () ->
-                cb.Items.Clear()
-                items |> List.iter (fun (_, text) -> cb.Items.Add(conv text) |> ignore)
-                fitComboBox cb) }
+                let fill (texts: string list) =
+                    cb.Items.Clear()
+                    for text in texts do cb.Items.Add(text) |> ignore
+                let texts = items |> List.map (fun (_, text) -> text())
+                fill (texts @ widest())
+                fitComboBox cb
+                fill texts) }
         cb
+
+    let comboBox (items: (string * string) list) (isCurrent: string -> bool) (set: string -> unit) =
+        comboBoxOf (items |> List.map (fun (id, engText) -> id, (fun () -> conv engText))) (fun () -> []) isCurrent set
 
     // Sets the font of c, scale times as large as that of the page (style), made at retext (at the DPI
     // of the dialog) when its size changes. The fonts made are disposed with c only: one replaced was
@@ -1255,15 +1285,16 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         addRow row
         row
 
-    // A switch with the control of its choice (input), shown while it is on (e.g. the keyboard trigger
-    // and its key): the switch on the right of the name and the explanation, the control on a line under
-    // them after choiceText, its name (as in the settings of Windows: the explanation as wide as the
-    // card, not beside the control). value: what it is set to, if it does not show it, before it.
-    // choices: their texts, for the search. enabled, shownIf: as AddCheck.
-    let switchWith (engText: string) (get: unit -> bool) (set: bool -> unit) (choiceText: string) (choices: string list)
-                   (value: Label option) (input: Control) (enabled: (unit -> bool) option)
+    // A setting (main: its control, e.g. a switch) with the control of a choice of it (input), shown
+    // while it has a use (choiceShown, e.g. the switch is on): main on the right of the name and the
+    // explanation, input on a line under them after choiceText, its name (as in the settings of
+    // Windows: the explanation as wide as the card, not beside input). value: what input is set to, if
+    // it does not show it, before it. choices: their texts, for the search. choiceEnabled: whether input
+    // can be changed; None: as main, while it has a use. enabled, shownIf: as AddCheck.
+    let choiceWith (engText: string) (main: Control) (choiceText: string) (choices: string list)
+                   (value: Label option) (input: Control) (choiceShown: unit -> bool)
+                   (choiceEnabled: (unit -> bool) option) (enabled: (unit -> bool) option)
                    (shownIf: (unit -> bool) option) (tip: string option) (key: string option) =
-        let check = checkBox true engText get set
         input.Anchor <- AnchorStyles.Right
         let choice = label choiceText
         let row = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3,
@@ -1275,24 +1306,35 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         value |> Option.iter (fun v -> row.Controls.Add(v, 1, 0))
         row.Controls.Add(input, 2, 0)
         let words = engText :: choiceText :: choices
-        let c = card words (Some(label engText)) None tip (Some check) (Some row) false key
-        search.Entries.[search.Entries.Count - 1].Parts.Add((PageRow row, (fun () -> check.Checked)))
+        let c = card words (Some(label engText)) None tip (Some main) (Some row) false key
+        search.Entries.[search.Entries.Count - 1].Parts.Add((PageRow row, choiceShown))
         let usable = usedIf shownIf enabled
-        // The control enabled by refresh (while the switch is on: the search shows it also while it is
-        // off), its name grayed with it: the row not disabled (a disabled label is unreadable in the
+        // The control enabled by refresh (while it has a use: the search shows it also when it has
+        // none), its name grayed with it: the row not disabled (a disabled label is unreadable in the
         // dark mode)
-        c.Inputs <- [ check ]
+        c.Inputs <- [ main ]
         c.Rows <- [ row ]
         watchTips row
         register {
             refresh = (fun () ->
                 let b = usable()
                 c.Active <- b
-                input.Enabled <- b && check.Checked
+                input.Enabled <- (match choiceEnabled with Some f -> f() | None -> b && choiceShown())
                 for l in choice :: Option.toList value do
                     l.ForeColor <- (if input.Enabled then Color.Empty else SystemColors.GrayText))
             retext = ignore }
-        keyTipOn ([ check; input; choice ] @ (Option.toList value |> List.map (fun v -> v :> Control))) key
+        keyTipOn ([ main; input; choice ] @ (Option.toList value |> List.map (fun v -> v :> Control))) key
+
+    // A switch with the control of its choice (choiceWith), shown while it is on (e.g. the keyboard
+    // trigger and its key)
+    let switchWith (engText: string) (get: unit -> bool) (set: bool -> unit) (choiceText: string) (choices: string list)
+                   (value: Label option) (input: Control) (choiceShown: (unit -> bool) option)
+                   (choiceEnabled: (unit -> bool) option) (enabled: (unit -> bool) option)
+                   (shownIf: (unit -> bool) option) (tip: string option) (key: string option) =
+        let check = checkBox true engText get set
+        let isOn () = check.Checked
+        choiceWith engText check choiceText choices value input (defaultArg choiceShown isOn) choiceEnabled
+                   enabled shownIf tip key
 
     // A slider (SliderBox) of a number from low to up by step, by its name engText, and its number with
     // its unit (e.g. %), to be shown before it: for a number that means little by itself (e.g. a
@@ -1351,6 +1393,22 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             addRow e
             entry.Rows.Add(PageRow e))
 
+    // A title in the page, larger and bold, on one line (its end left out if it is longer than it). getText:
+    // the text, already converted, that follows the settings. Returns what shows it again alone.
+    member _.AddTitle (getText: unit -> string): unit -> unit =
+        let l = new Label(AutoSize = false, AutoEllipsis = true, UseMnemonic = false,
+                          Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding(3, 0, 3, 6))
+        let setFont = fontSetter l 1.2f FontStyle.Bold
+        let showText () = l.Text <- getText ()
+        register {
+            refresh = showText
+            retext = (fun () ->
+                setFont ()
+                l.Height <- l.PreferredHeight) }
+        addRow l
+        addEntry [ l ] [] None |> ignore
+        showText
+
     // An on/off setting: a switch in its card. shownIf: whether it has a use with the other settings
     // of its page (e.g. Dragged Lock for a drag trigger only), else its card is not shown; enabled:
     // whether it can be changed, for a reason not on its page (e.g. a setting of another page), else
@@ -1397,14 +1455,35 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                                items: (string * string) list, isCurrent: string -> bool, setItem: string -> unit,
                                ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
         let cb = comboBox items isCurrent setItem
-        switchWith engText get set choiceText (List.map snd items) None cb enabled shownIf tip key
+        switchWith engText get set choiceText (List.map snd items) None cb None None enabled shownIf tip key
 
-    // A switch with the slider of its number (switchWith, slider)
+    // A switch with the slider of its number (switchWith, slider). choiceShown, choiceEnabled: whether
+    // the number has a use and can be changed, if not only by the switch (choiceWith).
     member _.AddCheckSlider (engText: string, get: unit -> bool, set: bool -> unit, choiceText: string,
                              low: int, up: int, getNumber: unit -> int, setNumber: int -> unit,
+                             ?choiceShown: unit -> bool, ?choiceEnabled: unit -> bool,
                              ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
         let s, value = slider choiceText low up 1 "" getNumber setNumber ignore
-        switchWith engText get set choiceText [] (Some value) s enabled shownIf tip key
+        switchWith engText get set choiceText [] (Some value) s choiceShown choiceEnabled enabled shownIf tip key
+
+    // A choice whose texts follow the settings (items, widest: comboBoxOf). enabled, shownIf: as AddCheck.
+    member _.AddChoice (engText: string, items: (string * (unit -> string)) list, widest: unit -> string list,
+                        isCurrent: string -> bool, set: string -> unit,
+                        ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
+        let cb = comboBoxOf items widest isCurrent set
+        let c = card [ engText ] (Some(label engText)) None tip (Some cb) None false key
+        activeIf c shownIf enabled
+        keyTipOn [cb] key
+
+    // As AddChoice, with the slider of a number shown with one of the choices (choiceShown)
+    member _.AddChoiceSlider (engText: string, items: (string * (unit -> string)) list, widest: unit -> string list,
+                              isCurrent: string -> bool, set: string -> unit,
+                              choiceText: string, low: int, up: int, step: int, unit: string,
+                              getNumber: unit -> int, setNumber: int -> unit, choiceShown: unit -> bool,
+                              ?enabled: unit -> bool, ?shownIf: unit -> bool, ?tip: string, ?key: string) =
+        let cb = comboBoxOf items widest isCurrent set
+        let s, value = slider engText low up step unit getNumber setNumber ignore
+        choiceWith engText cb choiceText [] (Some value) s choiceShown None enabled shownIf tip key
 
     // A number set with a slider in its card (slider), by step (1 if none), with its unit (e.g. %).
     // enabled, shownIf: as AddCheck.
@@ -1515,10 +1594,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // A note that follows the settings (getNote: its kind and its text, already converted; None if
     // none): e.g. the state of the custom table. indent: as AddCheck. ofPage: of the page (e.g.
     // scrolling disabled), else of the setting above it, shown with it and found with it by the search;
-    // settings: of how many above it (1 if none), shown with any of them.
-    member _.AddStatus (getNote: unit -> (NoteKind * string) option, ?indent: bool, ?ofPage: bool, ?settings: int) =
-        let row = PageRow(addNote getNote (defaultArg indent false))
-        if not (defaultArg ofPage false) then
+    // settings: of how many above it (1 if none), shown with any of them. shownIf: of the page, shown
+    // only then.
+    member _.AddStatus (getNote: unit -> (NoteKind * string) option, ?indent: bool, ?ofPage: bool, ?settings: int,
+                        ?shownIf: unit -> bool) =
+        let note = addNote getNote (defaultArg indent false)
+        let row = PageRow note
+        if shownIf.IsSome then
+            (addEntry [ note ] [] None).Used <- shownIf.Value
+        elif not (defaultArg ofPage false) then
             // One row in all of them: it knows whether it is shown
             let entries = search.Entries
             for i in max 0 (entries.Count - defaultArg settings 1) .. entries.Count - 1 do
@@ -1604,9 +1688,11 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // as it was, or as it is written and found. An item still being looked up (or waiting) is not
     // looked up again. A long item scrolls horizontally: the list keeps its width (that of the page).
     // No card: its explanation is that of the heading of the page (AddHeading). missingNote: what the
-    // warning icon means, under the list while some items are not found.
+    // warning icon means, under the list while some items are not found. details: the settings of an
+    // item, under the list while one is selected (ListDetails).
     member _.AddList (get: unit -> string[], set: string[] -> unit, adds: (string * (unit -> string[])) list,
-                      removeText: string, describe: string -> string * bool, ?key: string, ?missingNote: string) =
+                      removeText: string, describe: string -> string * bool, ?key: string, ?missingNote: string,
+                      ?details: ListDetails) =
         // One column with no header: the items not found in gray after a warning icon. A key typed
         // selects an item by its text shown now (the search of the list, on the texts of its items).
         let lv = new ListView(View = View.Details, HeaderStyle = ColumnHeaderStyle.None, FullRowSelect = true,
@@ -1700,6 +1786,13 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
             lv.BeginInvoke(Action(fun () -> if not lv.IsDisposed then fitList ())) |> ignore)
 
         let updateRemove () = remove.Enabled <- lv.SelectedIndices.Count > 0
+        // The item whose settings are shown (details), None if none or several are selected: set as they
+        // are refreshed, so that their controls set the item they show
+        let mutable chosen: string option = None
+        let choose () =
+            chosen <- if lv.SelectedIndices.Count = 1 then Array.tryItem lv.SelectedIndices.[0] shown else None
+        let mutable showDetails: unit -> unit = ignore
+        let mutable showTitle: unit -> unit = ignore
         // New items, as they are described: none selected
         let showDescribed (texts: (string * bool)[]) =
             described <- texts
@@ -1722,6 +1815,9 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                     described <- texts
                     texts |> Array.iteri (fun i t -> if i < lv.Items.Count then setRow lv.Items.[i] t)
                     fitList ()
+                    // The title of the details alone (the selection has not changed): refreshed too, a
+                    // choice open would lose the item highlighted in its list
+                    if chosen = Some item then showTitle ()
 
         // The items being looked up or waiting for it, those waiting, and how many threads look
         // up (only read and changed on the UI thread): a thread for each item (one that does not
@@ -1768,7 +1864,18 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 | _ -> (item, true)))
             describeLater ()
 
-        lv.SelectedIndexChanged.Add(fun _ -> updateRemove ())
+        // The details once a click or a key is handled (posted): another item selected, the one before is
+        // first unselected (none selected, for a moment)
+        let mutable detailsLater = false
+        let showDetailsLater () =
+            if details.IsSome && lv.IsHandleCreated && not detailsLater then
+                detailsLater <- true
+                lv.BeginInvoke(Action(fun () ->
+                    detailsLater <- false
+                    if not lv.IsDisposed then showDetails ())) |> ignore
+        lv.SelectedIndexChanged.Add(fun _ ->
+            updateRemove ()
+            showDetailsLater ())
         // The change shows the items again (changed refreshes the dialog): made again, the list has
         // no selection mark, a Shift selection goes on from the focus
         let setItems (items: string[]) = onChange (fun () -> set items)
@@ -1808,8 +1915,12 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
                 removeSelected ()
                 e.Handled <- true)
         register {
-            // Only if they have changed: the selection is kept
-            refresh = (fun () -> let items = get() in if items <> shown then show items)
+            // Only if they have changed: the selection is kept. The details refreshed after it (their
+            // bindings), also if the items have not changed (e.g. their settings: other properties).
+            refresh = (fun () ->
+                let items = get()
+                if items <> shown then show items
+                choose ())
             retext = (fun () ->
                 for (text, _, add) in addButtons do add.Text <- conv text
                 remove.Text <- conv removeText
@@ -1822,6 +1933,42 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let entry = headed |> Option.defaultWith (fun () -> addEntry [] [] None)
         headed <- None
         for row in [ lv :> Control; buttons ] do entry.Rows.Add(PageRow row)
+        details |> Option.iter (fun d ->
+            // A page in a row of this one: its settings, and a text while no item (or several) is
+            // selected. Its uses are its own (SearchPage.Inner): the search shows all the parts of an
+            // entry found.
+            let panel = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1,
+                                             Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
+                                             Margin = Padding(0, GAP, 0, 0))
+            panel.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+            let bindings = ResizeArray<Binding>()
+            let innerSearch = SearchPage()
+            let inner =
+                SettingsPage(conv, panel, (fun b -> bindings.Add b; register b), isRefreshing, changed, changedLater,
+                             flushChanged, setTip, isReloading, watchTips, addFit, innerSearch, setSmall, withRefreshing)
+            // On one line, its end left out if it is longer
+            showTitle <- inner.AddTitle(fun () ->
+                match chosen with
+                | Some item ->
+                    let text = Array.zip shown described |> Array.tryPick (fun (i, (t, _)) -> if i = item then Some t else None)
+                    d.title item (defaultArg text item)
+                | None -> "")
+            d.add inner (fun () -> chosen)
+            for e in innerSearch.Entries do
+                let used = e.Used
+                e.Used <- (fun () -> chosen.IsSome && used())
+            inner.AddStatus((fun () -> Some(NoteKind.Plain, conv d.hint)), shownIf = (fun () -> chosen.IsNone))
+            search.Inner.Add innerSearch
+            addRow panel
+            entry.Rows.Add(PageRow panel)
+            showDetails <- (fun () ->
+                choose ()
+                panel.SuspendLayout()
+                try
+                    withRefreshing (fun () -> for b in bindings do b.refresh())
+                    innerSearch.ShowUsed()
+                finally
+                    panel.ResumeLayout(true)))
         entry.Words.AddRange [ for (text, _) in adds do yield text
                                yield removeText ]
         entry.Keys.AddRange(Option.toList key)
@@ -2064,9 +2211,12 @@ type SettingsDialog(conv: string -> string) =
         watch
 
     // The controls set from the settings do not change them (see SettingsPage.onChange)
+    // Also inside another (e.g. an item of a list selected while the dialog is refreshed): refreshing
+    // until the outer one ends.
     let withRefreshing f =
+        let outer = refreshing
         refreshing <- true
-        try f () finally refreshing <- false
+        try f () finally refreshing <- outer
 
     // The texts of page i wrapped at the width of the pages, if not yet
     let wrapPage (i: int) =
@@ -2208,8 +2358,15 @@ type SettingsDialog(conv: string -> string) =
         // bar too, as wrapPages)
         let forCards =
             let textWidth = content.LogicalToDeviceUnits(MIN_TEXT_WIDTH)
-            pages |> Seq.collect (fun page -> page.Controls |> Seq.cast<Control>)
-            |> Seq.choose (function :? Card as c -> Some(c.LeastWidth textWidth) | _ -> None)
+            // Also those in a page inside another (ListDetails)
+            let rec cardsIn (page: Control): Card seq =
+                page.Controls |> Seq.cast<Control>
+                |> Seq.collect (function
+                    | :? Card as c -> Seq.singleton c
+                    | :? TableLayoutPanel as inner -> cardsIn inner
+                    | _ -> Seq.empty)
+            pages |> Seq.collect cardsIn
+            |> Seq.map (fun c -> c.LeastWidth textWidth)
             |> Seq.fold max 0
             |> fun w -> w + content.Padding.Horizontal + SystemInformation.GetVerticalScrollBarWidthForDpi(content.DeviceDpi)
         let least = max (content.LogicalToDeviceUnits(MIN_PAGE_WIDTH)) forCards
@@ -2531,7 +2688,7 @@ type SettingsDialog(conv: string -> string) =
 
         SettingsPage(conv, table, register, (fun () -> refreshing), applyChanged, changedLater,
                      flushChanged, setTip, (fun () -> readLists), watchTips, fits.[index].Add,
-                     searchPages.[index], fonts.SetSmall)
+                     searchPages.[index], fonts.SetSmall, withRefreshing)
 
     member _.AddPropertiesLabel (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left)

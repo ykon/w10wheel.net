@@ -60,6 +60,16 @@ let appIdOfEntry (entry: string): string option =
 let normalizeAppEntry (entry: string): string option =
     appIdOfEntry entry |> Option.map entryOfApp
 
+// An entry as the lists of programs keep it ("" if it is empty). A full path is written as Windows
+// gives the path of a process (e.g. "/" as "\", "..", the spaces at its ends): a relative one (e.g.
+// written in the file by hand) is kept as it is, it would be taken from the current folder. The
+// quotes around a path are dropped (e.g. pasted from Copy as path of Explorer): no path can have one.
+let normalizeEntry (entry: string): string =
+    let p = entry.Trim().Trim('"').Trim()
+    match normalizeAppEntry p with
+    | Some(app) -> app
+    | None -> if Path.IsPathFullyQualified(p) then (try Path.GetFullPath(p) with _ -> p) else p
+
 // The shell item of an app (shell:AppsFolder\<AUMID>, as the Start menu lists them): None if it
 // is not installed (for this user)
 let private withAppItem (appId: string) (f: nativeint -> 'a option): 'a option =
@@ -172,6 +182,19 @@ let describeEntry (entry: string): string * bool =
     | None ->
         let found = try Path.IsPathFullyQualified(entry) && File.Exists(entry) with _ -> false
         entry, found
+
+// The short name of an entry, from its text as describeEntry gives it: the name of an app (its AUMID if
+// it has none), the file name of a program
+let shortName (entry: string) (described: string): string =
+    match appIdOfEntry entry with
+    | Some(id) ->
+        let idPart = sprintf " (%s)" id
+        if described.EndsWith(idPart, StringComparison.Ordinal) then described.Substring(0, described.Length - idPart.Length)
+        else id
+    | None ->
+        match Path.GetFileName(entry) with
+        | "" -> entry
+        | name -> name
 
 // The entry that excludes the program of a top-level window, as the hooks match it
 // (Windows.isExcludedWindowAt): the app of a frame of a UWP app, else the app of its process (a
