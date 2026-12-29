@@ -45,6 +45,11 @@ let windowsColorMode () =
 let defaultButtonText (accent: Color) (modern: bool) (highContrast: bool) =
     if modern && not highContrast && contrastRatio Color.White accent >= 4.4f then Color.White else Color.Empty
 
+// The text on the highlight color of Windows (e.g. a selected cell): black in the dark mode of WinForms
+// (HighlightText), hard to read on its blue. White where it is readable, as defaultButtonText.
+let selectionText (highlight: Color) (highContrast: bool) =
+    if not highContrast && contrastRatio Color.White highlight >= 4.4f then Color.White else SystemColors.HighlightText
+
 // A button of the dialogs: its text as defaultButtonText while it is the default one, else in the
 // color of the dialog (Empty: not set), also when disabled (not drawn in the accent color then)
 type DialogButton() =

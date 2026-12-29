@@ -306,6 +306,7 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     style.ForeColor <- SystemColors.ControlText
     style.SelectionBackColor <- SystemColors.Control
     style.SelectionForeColor <- SystemColors.ControlText
+    grid.DefaultCellStyle.SelectionForeColor <- selectionText SystemColors.Highlight SystemInformation.HighContrast
     // Left aligned: the icon of a cell that is not a number is drawn on the right, over its text
     let column () =
         let c = new DataGridViewTextBoxColumn(SortMode = DataGridViewColumnSortMode.NotSortable)
