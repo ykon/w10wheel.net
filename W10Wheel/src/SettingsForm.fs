@@ -1827,7 +1827,7 @@ let mutable internal showHiddenForTests = false
 
 // The dialog: the properties at the top (AddPropertiesComboBox, AddPropertiesButton), the pages
 // (AddPage) with their list on the left, and Close. Closing hides it: it is made once, and shown
-// again (Show).
+// again (Show), until it is disposed (another is made in another color mode: Ctx.followColorMode).
 type SettingsDialog(conv: string -> string) =
     let bindings = ResizeArray<Binding>()
     let mutable refreshing = false
@@ -1860,6 +1860,8 @@ type SettingsDialog(conv: string -> string) =
     let mutable laidOut = false
     // Sized once, when it is first shown (fitPages): then as the user sizes it
     let mutable sized = false
+    // Where it is first shown (StartAt), None: centered
+    let mutable place: Place option = None
     // The rows across the dialog, the middle one (the list and the pages) taking the rest of its
     // height
     let root = new TableLayoutPanel(ColumnCount = 1, RowCount = 3, Dock = DockStyle.Fill, Padding = Padding(8))
@@ -2388,9 +2390,9 @@ type SettingsDialog(conv: string -> string) =
             // The texts measured again with the handle of the dialog (fitComboBox), and the pages
             // fitted
             retext ()
-            // Centered again at its fitted size: CenterScreen placed it at its size before
+            // Placed again at its fitted size: CenterScreen placed it at its size before
             form.PerformLayout()
-            centerOn form (Screen.FromControl(form)))
+            putAt form place)
         // After the controls have been scaled to the new DPI: the texts are measured again
         // (not if the dialog has been disposed meanwhile, as the posts below)
         form.DpiChanged.Add(fun _ -> form.BeginInvoke(Action(fun () -> if not form.IsDisposed then retext ())) |> ignore)
@@ -2590,6 +2592,15 @@ type SettingsDialog(conv: string -> string) =
             navButtons.[i].Checked <- true
             if form.Visible then form.ActiveControl <- navButtons.[i]
 
+    // Where the dialog was left (None: never shown) and its page, for the one made in its place, given
+    // there before its first Show (StartAt)
+    member _.Left = placeOf form, pageNames.[chosenPage]
+
+    member this.StartAt (left: Place option, page: string) =
+        place <- left
+        left |> Option.iter (startAt form)
+        this.SelectPage page
+
     // The dialog itself, and the tooltip that a control has now, for the tests
     member internal _.Form = form :> Form
     member internal _.TipOf (c: Control) = tips.GetToolTip(c)
@@ -2680,3 +2691,5 @@ type SettingsDialog(conv: string -> string) =
                 content.ResumeLayout(true)
 
         if not showHiddenForTests then form.Activate()
+
+    member _.Dispose () = form.Dispose()

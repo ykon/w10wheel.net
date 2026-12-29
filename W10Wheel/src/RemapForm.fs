@@ -34,6 +34,8 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     let onApplied = defaultArg onApplied ignore
     let form = new DialogForm(showHiddenForTests)
     let mutable laidOut = false
+    // Where it is first shown (StartAt), None: centered
+    let mutable place: Place option = None
     let mutable refreshing = false
 
     let root = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -361,7 +363,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         form.Load.Add(fun _ ->
             retext ()
             form.PerformLayout()
-            centerOn form (Screen.FromControl(form)))
+            putAt form place)
         form.DpiChanged.Add(fun _ ->
             form.BeginInvoke(Action(fun () -> if not form.IsDisposed then retext ())) |> ignore)
         form.FormClosing.Add(fun e ->
@@ -389,6 +391,14 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             form.Show()
 
         if not showHiddenForTests then form.Activate()
+
+    // Where the dialog was left, for the one made in its place, given there before its first Show
+    // (as SettingsDialog)
+    member _.Left = placeOf form
+
+    member _.StartAt (left: Place option) =
+        place <- left
+        left |> Option.iter (startAt form)
 
     member _.RetextLater () =
         if form.IsHandleCreated then form.BeginInvoke(Action(retext)) |> ignore

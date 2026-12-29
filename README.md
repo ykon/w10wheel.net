@@ -116,7 +116,7 @@ Choose **Settings...** in the tray menu. Changes are applied and saved immediate
 - To find a setting, type its name, part of its explanation or its name in the settings file into the box at the top left (Ctrl+F goes to the box, Esc ends the search).
 - Settings that do not apply to your current choices are hidden. For example, Dragged Lock appears when a Drag trigger is chosen.
 - **Reset to defaults** resets the settings of the selected settings file, and its lists of Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start and button remapping are kept.
-- On Windows 11, the dialog follows the dark or light mode that Windows had when W10Wheel started. Restart W10Wheel after changing the mode. On Windows 10, it is always light.
+- On Windows 11, the dialogs follow the dark or light mode of Windows. After the mode is changed, close all the open dialogs and open them again. On Windows 10, they are always light.
 
 All the settings are in the [list of settings](#list-of-settings).
 

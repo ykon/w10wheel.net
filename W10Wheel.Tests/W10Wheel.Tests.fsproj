@@ -27,6 +27,7 @@
     <Compile Include="CommandTests.fs" />
     <Compile Include="AutoStartTests.fs" />
     <Compile Include="UpdateCheckTests.fs" />
+    <Compile Include="ColorModeTests.fs" />
   </ItemGroup>
 
   <ItemGroup>
