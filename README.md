@@ -115,7 +115,7 @@ Choose **Settings...** in the tray menu. Changes are applied and saved immediate
 - Each setting has a short explanation. Hover over a switch, a number or a list to see its name in the settings file.
 - To find a setting, type its name, part of its explanation or its name in the settings file into the box at the top left (Ctrl+F goes to the box, Esc ends the search).
 - Settings that do not apply to your current choices are hidden. For example, Dragged Lock appears when a Drag trigger is chosen.
-- **Reset to defaults** resets the settings of the selected settings file, and its lists of Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start and button remapping are kept.
+- **Reset to defaults** resets the settings of the selected settings file, and its lists of Program Settings, Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start and button remapping are kept.
 - On Windows 11, the dialogs follow the dark or light mode of Windows. After the mode is changed, close all the open dialogs and open them again. On Windows 10, they are always light.
 
 All the settings are in the [list of settings](#list-of-settings).
@@ -229,6 +229,17 @@ Choose **Remap Settings...** in the tray menu, check **Enable button remapping**
 - Clicks sent by other software and by Send MiddleClick are not remapped.
 
 If a wrong setting makes the buttons hard to use, double-click the tray icon to pause W10Wheel. The original buttons work while it is paused.
+
+### Program settings
+
+The scroll can work differently in some programs. You can lower the speed only in a program that scrolls too fast, for example, or turn off the horizontal scroll only where it gets in the way.
+
+Add a program on the Program Settings page and select it in the list: its settings are shown below. You can change Horizontal Scroll, the vertical and the horizontal scroll speed, Inertial Scroll and Real Wheel Mode. A setting left at **Global setting** follows the other pages.
+
+- What counts is the window under the cursor when the scroll starts. The settings do not change until the scroll ends.
+- **Add from Window...** is the surest way to add a program: the file you start and the program that shows the window can be different (`soffice.exe` and `soffice.bin` of LibreOffice, for example). Otherwise programs are added as in [Excluded programs](#excluded-programs).
+- W10Wheel does not scroll in a program that is also in the list of excluded programs.
+- The finer settings, such as **Vertical move per notch** and the **Strength** of Inertial Scroll, are the same in all programs.
 
 ### Excluded programs
 
@@ -364,6 +375,7 @@ You can also switch with **Properties** in the tray menu, or with `W10Wheel.exe 
 | | Default | A set named `Test` |
 |---|---|---|
 | Settings | `.W10Wheel.properties` | `.W10Wheel.Test.properties` |
+| Program settings | `.W10Wheel.programs` | `.W10Wheel.Test.programs` |
 | Excluded programs | `.W10Wheel.exclusions` | `.W10Wheel.Test.exclusions` |
 | H-Scroll Compatibility | `.W10Wheel.hscroll` | `.W10Wheel.Test.hscroll` |
 | Button remapping | `.W10Wheel.remap` | (shared by all the sets) |
@@ -375,6 +387,14 @@ A name cannot start with `--`, have spaces at either end or characters not allow
 The files are text files in UTF-8. After editing one while W10Wheel is running, click **Reload** in the settings dialog or run `W10Wheel.exe --sendReloadProp`. `.W10Wheel.remap` is the exception: it is read again only when W10Wheel is restarted.
 
 - **`.properties`**: `name=value` on each line, with the names in the [list of settings](#list-of-settings). In an existing file, W10Wheel writes only the settings you change in the dialogs, so your other lines and comments (after `#`) are kept.
+- **`.programs`**: for each program, a line with the program between `[` and `]`, and under it the settings to change as `name=value`. The program is written as in `.exclusions`. The names are `horizontalScroll`, `verticalScrollSpeed`, `horizontalScrollSpeed`, `inertialScroll` and `realWheelMode`, with the same values as in `.properties`. A setting that is not written follows the global setting. Comments cannot be used.
+
+  ```
+  [C:\Program Files\LibreOffice\program\soffice.bin]
+  verticalScrollSpeed=50
+  horizontalScroll=false
+  ```
+
 - **`.exclusions`** and **`.hscroll`**: one program on each line, the full path of an `.exe` or `aumid:` followed by the ID of an app (AUMID). Comments cannot be used. Without a `.hscroll` file, only Explorer is in the list. An empty one means no program.
 - **`.remap`**: `name=value` on each line too, with `enabled` (`true` / `false`), and `left`, `right`, `middle`, `x1` and `x2` with what the button becomes: `NoChange`, `Left`, `Right`, `Middle`, `X1`, `X2` or `Disabled`. If a value is not valid, or no button is left for Left or Right, remapping is off. **Apply** in the remap dialog writes the whole file again, so comments are not kept.
 
@@ -382,7 +402,7 @@ The files are text files in UTF-8. After editing one while W10Wheel is running, 
 
 The settings by page of the settings dialog, with their names in the `.properties` file. A setting without other values listed is `true` or `false`.
 
-[Auto start](#auto-start), registered in Task Scheduler, is not listed here, nor are Excluded Programs, H-Scroll Compatibility and button remapping, which have files of their own.
+[Auto start](#auto-start), registered in Task Scheduler, is not listed here, nor are Program Settings, Excluded Programs, H-Scroll Compatibility and button remapping, which have files of their own.
 
 ### General
 
