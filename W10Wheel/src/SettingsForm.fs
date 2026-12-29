@@ -778,8 +778,10 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
 // A note of a page (makeNoteRow; getNote: its kind and its text, already converted; None: empty),
 // and how it is refreshed and retexted. It keeps the height of a line when empty, so that its page
 // does not grow beyond its area when it shows (the area is fitted at Show). Its wrap: the text
-// wrapped to fit in a width (that of a page: a long note does not go out of it).
-let private noteRow (getNote: unit -> (NoteKind * string) option): Control * Binding * (int -> unit) =
+// wrapped to fit in a width (that of a page: a long note does not go out of it). setSmall: gives a text
+// the size of the explanations (SettingsDialog).
+let private noteRow (setSmall: Control -> unit) (getNote: unit -> (NoteKind * string) option)
+                    : Control * Binding * (int -> unit) =
     let panel, icon, l, setIcon = makeNoteRow ()
     let show () =
         match getNote() with
@@ -792,6 +794,7 @@ let private noteRow (getNote: unit -> (NoteKind * string) option): Control * Bin
     panel :> Control,
     { refresh = show
       retext = (fun () ->
+          setSmall l
           l.MinimumSize <- Size(0, l.Font.Height)
           show ()) },
     wrap
@@ -957,12 +960,13 @@ type internal SearchPage() =
 // setting in its card; key: the name of the setting in the properties file, the tooltip of the
 // card and of its controls (setTip: to find it in the file and the Readme). addFit: what wraps
 // the texts of the page at its width (the dialog calls it with the width when it fits the pages).
-// search: the entries of the page for the search of the dialog.
+// search: the entries of the page for the search of the dialog. setSmall: gives a text the size of the
+// explanations (the font of the dialog is that of the names and of the controls), at each retext.
 type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
                             isRefreshing: unit -> bool, changed: unit -> unit, changedLater: unit -> unit,
                             flushChanged: unit -> unit, setTip: Control -> string option -> string option -> unit,
                             isReloading: unit -> bool, watchTips: Control -> unit, addFit: (int -> unit) -> unit,
-                            search: SearchPage) =
+                            search: SearchPage, setSmall: Control -> unit) =
     let mutable gap = false
 
     // The entry of the heading just added, for the list under it (AddHeading, AddList): none once a
@@ -1007,11 +1011,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         register { refresh = ignore; retext = (fun () -> l.Text <- conv engText) }
         l
 
-    // The explanation of a setting, in gray under its name
+    // The explanation of a setting, in gray under its name, smaller than it
     let explanation (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 2, 3, 0),
                           ForeColor = SystemColors.GrayText)
-        register { refresh = ignore; retext = (fun () -> l.Text <- conv engText) }
+        register {
+            refresh = ignore
+            retext = (fun () ->
+                setSmall l
+                l.Text <- conv engText) }
         l
 
     // A card added to the page (Card): title (the name of the setting, if any) and tip (its
@@ -1173,7 +1181,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // box (one of several choices, e.g. the modifier keys). The switch is drawn with the modern
     // styles only (isModernStyles): a check box with the classic ones. A switch has no text: its
     // card shows the name (engText, its accessible name). The switch is drawn as large as its font
-    // (28 x 14 with the font of the dialog at 96 DPI): its font is larger, as large as the switches of
+    // (28 x 14 with a font of 9 points at 96 DPI): its font is larger, as large as the switches of
     // Windows (40 x 20), made from that of the page at retext (at the DPI of the dialog) when its size
     // changes (fontSetter). byUser: called with what the user checked (not by refresh).
     let makeCheckBox (toggle: bool) (engText: string) (get: unit -> bool) (byUser: bool -> unit) =
@@ -1183,7 +1191,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let cb = if switch then new SwitchBox.SwitchBox() :> CheckBox else new CheckBox()
         cb.AutoSize <- true
         cb.Anchor <- AnchorStyles.Left
-        let setFont = fontSetter cb 1.4f table.Font.Style
+        let setFont = fontSetter cb 1.2f table.Font.Style
         cb.CheckedChanged.Add(fun _ -> if not (isRefreshing()) then byUser cb.Checked)
         register {
             refresh = (fun () -> cb.Checked <- get())
@@ -1199,7 +1207,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // A note of the page (noteRow), where the texts of the cards start (indent: of the indented
     // cards), wrapped at the width of the page. Its row returned (see SearchEntry).
     let addNote (getNote: unit -> (NoteKind * string) option) (indent: bool) =
-        let row, binding, wrap = noteRow getNote
+        let row, binding, wrap = noteRow setSmall getNote
         row.Margin <- Padding((if indent then INDENT else 0) + CARD_PADDING, 0, 3, 4)
         register binding
         addFit wrap
@@ -1523,6 +1531,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         n.Anchor <- AnchorStyles.None
         let range = new Label(AutoSize = true, Anchor = AnchorStyles.None, Text = rangeText,
                               ForeColor = SystemColors.GrayText)
+        register { refresh = ignore; retext = (fun () -> setSmall range) }
         let right = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1,
                                          Margin = Padding.Empty)
         right.Controls.Add(n, 0, 0)
@@ -1607,7 +1616,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
         let missing =
             missingNote |> Option.map (fun engText ->
-                let row, binding, wrap = noteRow (fun () -> Some(NoteKind.Plain, conv engText))
+                let row, binding, wrap = noteRow setSmall (fun () -> Some(NoteKind.Plain, conv engText))
                 row.Visible <- false
                 register binding
                 addFit wrap
@@ -1856,6 +1865,29 @@ type SettingsDialog(conv: string -> string) =
     let mutable dropped = false
 
     let form = new DialogForm(showHiddenForTests)
+    // The texts as large as in the settings of Windows: those of the dialog (the names, the controls, the
+    // list of the pages) larger than the font of the dialogs of Windows (at 96 DPI 14 pixels, not 12:
+    // 10.5 points, not 9), the explanations and the notes (setSmall) as large as it. The font of the
+    // dialogs follows the text size of Windows (Accessibility): when it has changed, seen at retext
+    // (each Show). Sizes in points of the DPI W10Wheel was started at: on another display, Windows Forms
+    // scales the font of the dialog. The fonts made are disposed with the dialog only (fontSetter).
+    let ITEM_SCALE = 10.5f / 9.0f
+    let fonts = ResizeArray<Font>()
+    let makeFont (like: Font) (size: float32) =
+        fonts.Add(new Font(like.FontFamily, size, like.Style, like.Unit))
+        fonts.[fonts.Count - 1]
+    let startDpi = form.DeviceDpi
+    let mutable dialogsFont: Font = null
+    let mutable smallFont: Font = null
+    let setFonts () =
+        let font = Control.DefaultFont
+        if not (font.Equals dialogsFont) then
+            dialogsFont <- font
+            form.Font <- makeFont font (font.Size * ITEM_SCALE * float32 form.DeviceDpi / float32 startDpi)
+        let size = form.Font.Size / ITEM_SCALE
+        if isNull smallFont || smallFont.Size <> size then smallFont <- makeFont form.Font size
+    let setSmall (c: Control) = c.Font <- smallFont
+    do setFonts ()
     // The layout is suspended until the first Show: see Show
     let mutable laidOut = false
     // Sized once, when it is first shown (fitPages): then as the user sizes it
@@ -2236,6 +2268,7 @@ type SettingsDialog(conv: string -> string) =
                 for c in inner do c.SuspendLayout()
                 try
                     withRefreshing (fun () ->
+                        setFonts ()
                         form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Settings")
                         for b in bindings do b.retext()
                         refreshControls ())
@@ -2318,7 +2351,7 @@ type SettingsDialog(conv: string -> string) =
             | _ -> ()
 
         let hint, hintBinding, _ =
-            noteRow (fun () ->
+            noteRow setSmall (fun () ->
                 match status () with
                 | Some note -> Some note
                 | None -> Some(NoteKind.Plain, conv "Changes are applied and saved at once"))
@@ -2412,7 +2445,8 @@ type SettingsDialog(conv: string -> string) =
         // The components that are not controls of the form are not disposed with it
         form.Disposed.Add(fun _ ->
             changedTimer.Dispose()
-            tips.Dispose())
+            tips.Dispose()
+            for f in fonts do f.Dispose())
 
         form.Activated.Add(fun _ -> activated ())
 
@@ -2479,7 +2513,7 @@ type SettingsDialog(conv: string -> string) =
 
         SettingsPage(conv, table, register, (fun () -> refreshing), applyChanged, changedLater,
                      flushChanged, setTip, (fun () -> readLists), watchTips, fits.[index].Add,
-                     searchPages.[index])
+                     searchPages.[index], setSmall)
 
     member _.AddPropertiesLabel (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left)

@@ -78,6 +78,24 @@ let ``a long explanation is wrapped in its card, the switch on its right`` () =
             // The name shown by the card, not by the switch
             Assert.Equal("", check.Text))
 
+// As in the settings of Windows: 14 and 12 pixels at 96 DPI (10.5 and 9 points)
+[<Fact>]
+let ``the names and the controls are larger than the font of Windows, the explanations are not`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddHeading("Heading", tip = "Heading tip")
+        page.AddCheck("Name", (fun () -> true), ignore, tip = "Explanation")
+        page.AddNumber("Number", 0, 500, (fun () -> 3), ignore)
+        page.AddButton("Button", ignore)
+        page.AddNote "Note") (fun form ->
+        let normal = Control.DefaultFont.Size
+        let sizeOf (text: string) = (all form |> Seq.find (fun c -> c.Text = text)).Font.Size
+        for text in [ "Name"; "Number"; "3"; "Button"; "Page"; "Close" ] do
+            Assert.Equal(normal * 10.5f / 9.0f, sizeOf text, 3)
+        for text in [ "Heading tip"; "Explanation"; "0 - 500"; "Note"; "Changes are applied and saved at once" ] do
+            Assert.Equal(normal, sizeOf text, 3)
+        Assert.True(sizeOf "Heading" > sizeOf "Name"))
+
 [<Fact>]
 let ``another page is shown from its top`` () =
     withDialog (fun d ->
