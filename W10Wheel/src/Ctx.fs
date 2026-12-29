@@ -703,8 +703,20 @@ type private VHAdjuster() =
         with get() = switchingThreshold
         and set n = switchingThreshold <- n    
 
+// Turned on in the settings. Used with the horizontal scroll only: isVhAdjusterMode, and that of the
+// scroll in progress (Windows.isVhAdjusting).
+let isVhAdjusterEnabled () = VHAdjuster.Mode
+
 let isVhAdjusterMode () =
     (isHorizontalScroll()) && VHAdjuster.Mode
+
+// The settings of the scroll of all the programs, those that a program can have of its own
+let commonScrollSettings (): ProgramSettings.ScrollSettings =
+    { horizontal = isHorizontalScroll ()
+      verticalSpeed = getVerticalScrollSpeed ()
+      horizontalSpeed = getHorizontalScrollSpeed ()
+      inertial = Inertia.isEnabled ()
+      realWheel = isRealWheelMode () }
 
 let private getVhAdjusterMethod () =
     VHAdjuster.Method
@@ -3340,6 +3352,8 @@ module internal ForTests =
     let setPaused (b: bool) = Pause.SetModeCore b
     // The properties files (in Properties.USER_DIR)
     let reloadProperties () = (tryReloadProperties ()).IsNone
+    // The settings of the programs set as by a load, or by Reset to defaults
+    let loadProgramSettings (lines: string[]) = programSettingsFile.Load lines
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()
     // While UAC is answered (restartAsAdminWith)
