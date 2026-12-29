@@ -11,6 +11,7 @@
 open System
 open System.Runtime.ExceptionServices
 open System.Threading
+open System.Drawing
 open System.Windows.Forms
 open Xunit
 
@@ -114,3 +115,44 @@ let ``Copy replaces the rows, Insert Row and Delete Row change them`` () =
         setCell d 1 1 "-1"
         Assert.Equal("multipliers", d.error.Text)
         Assert.Equal(None, d.table ()))
+
+// As in the settings dialog (DialogParts.DialogFonts): the rows as high as their larger font needs
+[<Fact>]
+let ``the table is in the larger font, its rows high enough, the reason in the font of Windows`` () =
+    withDialog ([| "1"; "x" |], [| "1.0"; "2.0" |]) (fun d ->
+        let normal = Control.DefaultFont.Size
+        for c in [ d.grid :> Control; d.ok; d.tables ] do Assert.Equal(normal * 10.5f / 9.0f, c.Font.Size, 3)
+        Assert.Equal(normal, d.error.Font.Size, 3)
+        d.insert.PerformClick()
+        for row in Seq.cast<DataGridViewRow> d.grid.Rows do Assert.True(row.Height > d.grid.Font.Height + 4, sprintf "Height %d" row.Height))
+
+// In the dark mode of WinForms the text of a selection is black on blue
+[<Fact>]
+let ``the text of a selected cell is white on the blue of Windows, left to Windows else`` () =
+    // The highlight colors of the dark and of the light mode
+    for blue in [ Color.FromArgb(0x28, 0x64, 0xB4); Color.FromArgb(0x00, 0x78, 0xD7) ] do
+        Assert.Equal(Color.White, DialogParts.selectionText blue false)
+    Assert.Equal(SystemColors.HighlightText, DialogParts.selectionText Color.Yellow false)
+    Assert.Equal(SystemColors.HighlightText, DialogParts.selectionText Color.Navy true)
+    withDialog ([| "1" |], [| "1.0" |]) (fun d ->
+        Assert.Equal(DialogParts.selectionText SystemColors.Highlight SystemInformation.HighContrast,
+                     d.grid.Rows.[0].Cells.[0].InheritedStyle.SelectionForeColor))
+
+// The dialog cannot be sized by the user: OK would be out of a small screen
+[<Fact>]
+let ``the grid is made lower for the dialog to fit in a small screen`` () =
+    withDialog ([| "1" |], [| "1.0" |]) (fun d ->
+        let bottomOfOk () = d.form.PointToClient(d.ok.PointToScreen(Point(0, d.ok.Height))).Y
+        d.fitHeight 10000
+        let size, grid = d.form.Size, d.grid.Height
+        let small = size.Height - grid / 3
+        d.fitHeight small
+        Assert.Equal(small, d.form.Height)
+        Assert.True(bottomOfOk () <= d.form.ClientSize.Height)
+        // High enough again (e.g. another display)
+        d.fitHeight 10000
+        Assert.Equal(size, d.form.Size)
+        Assert.Equal(grid, d.grid.Height)
+        // Not without its rows, however small
+        d.fitHeight 100
+        Assert.True(d.grid.Height >= 3 * d.grid.Rows.[0].Height))

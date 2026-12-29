@@ -212,6 +212,7 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
     f.AutoScaleDimensions <- SizeF(96.0f, 96.0f)
     f.AutoScaleMode <- AutoScaleMode.Dpi
 
+    let fonts = DialogFonts(f)
     let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                      ColumnCount = 1, Padding = Padding(12))
     let box = new TextBox(Width = 300, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
@@ -240,6 +241,7 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
     cancel.Text <- conv "Cancel"
     // The reason keeps a line when there is none (the dialog does not change its size as it is
     // typed): the reasons are short enough for a line (else they wrap at the width of the box)
+    fonts.SetSmall error
     error.MaximumSize <- Size(box.Width, 0)
     error.MinimumSize <- Size(0, error.Font.Height)
 
@@ -260,7 +262,9 @@ let multiplierText (d: double) =
 
 type internal CustomTableDialog =
     { form: Form; grid: DataGridView; tables: ComboBox; copy: Button; insert: Button; delete: Button
-      ok: Button; error: Label; table: unit -> (int[] * double[]) option }
+      ok: Button; error: Label; table: unit -> (int[] * double[]) option
+      // Fits the grid for the dialog to be at most this high (the working area)
+      fitHeight: int -> unit }
 
 // The custom accel table edited in a dialog (askCustomTable): a row for each step, its threshold and
 // its multiplier, in the order of the file (the thresholds ascending). Started from the texts of
@@ -286,7 +290,10 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
 
     let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                      ColumnCount = 1, Padding = Padding(12))
-    let grid = new DataGridView(Width = 300, Height = 320, AllowUserToAddRows = true, AllowUserToDeleteRows = false,
+    let fonts = DialogFonts(f)
+    // At 96 DPI, lower on a small display (fitHeight)
+    let GRID_HEIGHT = 360
+    let grid = new DataGridView(Width = 300, Height = GRID_HEIGHT, AllowUserToAddRows = true, AllowUserToDeleteRows = false,
                                 RowHeadersVisible = false,
                                 AllowUserToResizeRows = false, AllowUserToOrderColumns = false,
                                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
@@ -303,6 +310,7 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     style.ForeColor <- SystemColors.ControlText
     style.SelectionBackColor <- SystemColors.Control
     style.SelectionForeColor <- SystemColors.ControlText
+    grid.DefaultCellStyle.SelectionForeColor <- selectionText SystemColors.Highlight SystemInformation.HighContrast
     // Left aligned: the icon of a cell that is not a number is drawn on the right, over its text
     let column () =
         let c = new DataGridViewTextBoxColumn(SortMode = DataGridViewColumnSortMode.NotSortable)
@@ -432,16 +440,45 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     // a line when there is none (the dialog does not change its size as it is entered). Checked again:
     // the icon of the reason made at that DPI.
     let fit () =
+        fonts.Update()
+        fonts.SetSmall hint
+        fonts.SetSmall error
+        // The rows as high as their font needs (by default as that of the dialogs of Windows)
+        let height = grid.Font.Height + grid.LogicalToDeviceUnits(6)
+        grid.RowTemplate.Height <- height
+        for i in 0 .. grid.Rows.Count - 1 do grid.Rows.[i].Height <- height
         fitComboBox tablesBox
         hint.MaximumSize <- Size(grid.Width, 0)
         error.MaximumSize <- Size(grid.Width - error.Font.Height - error.Margin.Left, 0)
         error.MinimumSize <- Size(0, error.Font.Height)
         check ()
 
+    // The dialog cannot be sized by the user: the grid (its rows scroll) made lower when the dialog
+    // would be higher than available (e.g. 1080 pixels at 175 %), not to leave OK out of the screen.
+    // At least its headers and three rows.
+    let fitHeight (available: int) =
+        let full = grid.LogicalToDeviceUnits(GRID_HEIGHT)
+        grid.Height <- full
+        f.PerformLayout()
+        let over = f.Height - available
+        if over > 0 then
+            grid.Height <- max (grid.ColumnHeadersHeight + 3 * grid.RowTemplate.Height) (full - over)
+            f.PerformLayout()
+
     setRows (fst initial) (snd initial)
     fit ()
-    f.Load.Add(fun _ -> fit ())
-    f.DpiChanged.Add(fun _ -> f.BeginInvoke(Action(fun () -> if not f.IsDisposed then fit ())) |> ignore)
+    f.Load.Add(fun _ ->
+        fit ()
+        // On the display of its owner, on which it is centered
+        let screen = Screen.FromControl(if isNull f.Owner then f :> Form else f.Owner)
+        fitHeight screen.WorkingArea.Height
+        // It was centered at its full height: its title may be above the screen
+        moveIntoWorkingArea f)
+    f.DpiChanged.Add(fun _ ->
+        f.BeginInvoke(Action(fun () ->
+            if not f.IsDisposed then
+                fit ()
+                fitHeight (Screen.FromControl(f).WorkingArea.Height))) |> ignore)
     grid.CellValueChanged.Add(fun _ -> check ())
     grid.RowsRemoved.Add(fun _ -> check ())
 
@@ -481,7 +518,8 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
 
     { form = f; grid = grid; tables = tablesBox; copy = copy; insert = insert; delete = delete
       ok = ok; error = error
-      table = (fun () -> match read () with Ok t -> Some t | Error _ -> None) }
+      table = (fun () -> match read () with Ok t -> Some t | Error _ -> None)
+      fitHeight = fitHeight }
 
 // The custom accel table edited in a dialog centered on owner (customTableDialog): its thresholds and
 // its multipliers, None if canceled
@@ -537,6 +575,7 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
 
     let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                      ColumnCount = 1, Padding = Padding(12))
+    let fonts = DialogFonts(f)
     // The filter: its label on the left, the box the rest of the width
     let filterLabel = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
     let filterBox = new TextBox(Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
@@ -584,7 +623,9 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
     filterLabel.Text <- conv "Filter:"
     windowColumn.Text <- conv "Window"
     programColumn.Text <- conv "Program"
+    fonts.SetSmall entry
     entry.Height <- entry.Font.Height
+    fonts.SetSmall note
     note.Text <- conv "A program not listed: open its window, then Refresh"
     refresh.Text <- conv "Refresh"
     ok.Text <- conv "OK"
@@ -778,8 +819,10 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
 // A note of a page (makeNoteRow; getNote: its kind and its text, already converted; None: empty),
 // and how it is refreshed and retexted. It keeps the height of a line when empty, so that its page
 // does not grow beyond its area when it shows (the area is fitted at Show). Its wrap: the text
-// wrapped to fit in a width (that of a page: a long note does not go out of it).
-let private noteRow (getNote: unit -> (NoteKind * string) option): Control * Binding * (int -> unit) =
+// wrapped to fit in a width (that of a page: a long note does not go out of it). setSmall: gives a text
+// the size of the explanations (DialogFonts).
+let private noteRow (setSmall: Control -> unit) (getNote: unit -> (NoteKind * string) option)
+                    : Control * Binding * (int -> unit) =
     let panel, icon, l, setIcon = makeNoteRow ()
     let show () =
         match getNote() with
@@ -792,6 +835,7 @@ let private noteRow (getNote: unit -> (NoteKind * string) option): Control * Bin
     panel :> Control,
     { refresh = show
       retext = (fun () ->
+          setSmall l
           l.MinimumSize <- Size(0, l.Font.Height)
           show ()) },
     wrap
@@ -957,12 +1001,13 @@ type internal SearchPage() =
 // setting in its card; key: the name of the setting in the properties file, the tooltip of the
 // card and of its controls (setTip: to find it in the file and the Readme). addFit: what wraps
 // the texts of the page at its width (the dialog calls it with the width when it fits the pages).
-// search: the entries of the page for the search of the dialog.
+// search: the entries of the page for the search of the dialog. setSmall: gives a text the size of the
+// explanations (the font of the dialog is that of the names and of the controls), at each retext.
 type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, register: Binding -> unit,
                             isRefreshing: unit -> bool, changed: unit -> unit, changedLater: unit -> unit,
                             flushChanged: unit -> unit, setTip: Control -> string option -> string option -> unit,
                             isReloading: unit -> bool, watchTips: Control -> unit, addFit: (int -> unit) -> unit,
-                            search: SearchPage) =
+                            search: SearchPage, setSmall: Control -> unit) =
     let mutable gap = false
 
     // The entry of the heading just added, for the list under it (AddHeading, AddList): none once a
@@ -1007,11 +1052,15 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         register { refresh = ignore; retext = (fun () -> l.Text <- conv engText) }
         l
 
-    // The explanation of a setting, in gray under its name
+    // The explanation of a setting, in gray under its name, smaller than it
     let explanation (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 2, 3, 0),
                           ForeColor = SystemColors.GrayText)
-        register { refresh = ignore; retext = (fun () -> l.Text <- conv engText) }
+        register {
+            refresh = ignore
+            retext = (fun () ->
+                setSmall l
+                l.Text <- conv engText) }
         l
 
     // A card added to the page (Card): title (the name of the setting, if any) and tip (its
@@ -1173,7 +1222,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // box (one of several choices, e.g. the modifier keys). The switch is drawn with the modern
     // styles only (isModernStyles): a check box with the classic ones. A switch has no text: its
     // card shows the name (engText, its accessible name). The switch is drawn as large as its font
-    // (28 x 14 with the font of the dialog at 96 DPI): its font is larger, as large as the switches of
+    // (28 x 14 with a font of 9 points at 96 DPI): its font is larger, as large as the switches of
     // Windows (40 x 20), made from that of the page at retext (at the DPI of the dialog) when its size
     // changes (fontSetter). byUser: called with what the user checked (not by refresh).
     let makeCheckBox (toggle: bool) (engText: string) (get: unit -> bool) (byUser: bool -> unit) =
@@ -1183,7 +1232,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         let cb = if switch then new SwitchBox.SwitchBox() :> CheckBox else new CheckBox()
         cb.AutoSize <- true
         cb.Anchor <- AnchorStyles.Left
-        let setFont = fontSetter cb 1.4f table.Font.Style
+        let setFont = fontSetter cb 1.2f table.Font.Style
         cb.CheckedChanged.Add(fun _ -> if not (isRefreshing()) then byUser cb.Checked)
         register {
             refresh = (fun () -> cb.Checked <- get())
@@ -1199,7 +1248,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
     // A note of the page (noteRow), where the texts of the cards start (indent: of the indented
     // cards), wrapped at the width of the page. Its row returned (see SearchEntry).
     let addNote (getNote: unit -> (NoteKind * string) option) (indent: bool) =
-        let row, binding, wrap = noteRow getNote
+        let row, binding, wrap = noteRow setSmall getNote
         row.Margin <- Padding((if indent then INDENT else 0) + CARD_PADDING, 0, 3, 4)
         register binding
         addFit wrap
@@ -1523,6 +1572,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
         n.Anchor <- AnchorStyles.None
         let range = new Label(AutoSize = true, Anchor = AnchorStyles.None, Text = rangeText,
                               ForeColor = SystemColors.GrayText)
+        register { refresh = ignore; retext = (fun () -> setSmall range) }
         let right = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1,
                                          Margin = Padding.Empty)
         right.Controls.Add(n, 0, 0)
@@ -1607,7 +1657,7 @@ type SettingsPage internal (conv: string -> string, table: TableLayoutPanel, reg
 
         let missing =
             missingNote |> Option.map (fun engText ->
-                let row, binding, wrap = noteRow (fun () -> Some(NoteKind.Plain, conv engText))
+                let row, binding, wrap = noteRow setSmall (fun () -> Some(NoteKind.Plain, conv engText))
                 row.Visible <- false
                 register binding
                 addFit wrap
@@ -1856,6 +1906,7 @@ type SettingsDialog(conv: string -> string) =
     let mutable dropped = false
 
     let form = new DialogForm(showHiddenForTests)
+    let fonts = DialogFonts(form)
     // The layout is suspended until the first Show: see Show
     let mutable laidOut = false
     // Sized once, when it is first shown (fitPages): then as the user sizes it
@@ -2236,6 +2287,7 @@ type SettingsDialog(conv: string -> string) =
                 for c in inner do c.SuspendLayout()
                 try
                     withRefreshing (fun () ->
+                        fonts.Update()
                         form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Settings")
                         for b in bindings do b.retext()
                         refreshControls ())
@@ -2318,7 +2370,7 @@ type SettingsDialog(conv: string -> string) =
             | _ -> ()
 
         let hint, hintBinding, _ =
-            noteRow (fun () ->
+            noteRow fonts.SetSmall (fun () ->
                 match status () with
                 | Some note -> Some note
                 | None -> Some(NoteKind.Plain, conv "Changes are applied and saved at once"))
@@ -2479,7 +2531,7 @@ type SettingsDialog(conv: string -> string) =
 
         SettingsPage(conv, table, register, (fun () -> refreshing), applyChanged, changedLater,
                      flushChanged, setTip, (fun () -> readLists), watchTips, fits.[index].Add,
-                     searchPages.[index])
+                     searchPages.[index], fonts.SetSmall)
 
     member _.AddPropertiesLabel (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left)

@@ -93,6 +93,7 @@ let private show (spec: Spec): DialogResult =
     form.AutoScaleDimensions <- SizeF(96.0f, 96.0f)
     form.AutoScaleMode <- AutoScaleMode.Dpi
     if not (isNull appIcon) then form.Icon <- appIcon
+    let fonts = DialogParts.DialogFonts(form)
 
     // The margins and the gaps as those of the Java version. No margin of its own (3 by default):
     // the right and the bottom of the dialog were wider than the left and the top.
@@ -146,6 +147,7 @@ let private show (spec: Spec): DialogResult =
     let fit () =
         form.SuspendLayout()
         try
+            fonts.Update()
             let old = headingFont
             headingFont <- new Font(form.Font, FontStyle.Bold)
             heading.Font <- headingFont
@@ -218,7 +220,7 @@ let askRestartAsAdmin (conv: string -> string) (openReadme: unit -> unit): bool 
                heading = conv "W10Wheel is not running as administrator"
                headingGap = 8
                // Wider than in the Java version: the text in two lines, not a word on a third
-               textWidth = 400
+               textWidth = 470
                minWidth = 0
                buttonsGap = 12
                footer = None

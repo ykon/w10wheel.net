@@ -233,3 +233,12 @@ let ``the icons found are dropped when the dialog is closed before it is given t
     while not (made |> Seq.forall isDisposed) && DateTime.UtcNow < until do
         Thread.Sleep(10)
     Assert.All(made, fun icon -> Assert.True(isDisposed icon))
+
+// As in the settings dialog (DialogParts.DialogFonts)
+[<Fact>]
+let ``the list is in the larger font, the entry in the font of Windows`` () =
+    withDialog [ window "a" ] (fun d ->
+        let normal = Control.DefaultFont.Size
+        for c in [ d.list :> Control; d.filter ] do Assert.Equal(normal * 10.5f / 9.0f, c.Font.Size, 3)
+        Assert.Equal(normal, d.entry.Font.Size, 3)
+        Assert.True(d.entry.Height >= d.entry.Font.Height))
