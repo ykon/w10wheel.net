@@ -212,6 +212,7 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
     f.AutoScaleDimensions <- SizeF(96.0f, 96.0f)
     f.AutoScaleMode <- AutoScaleMode.Dpi
 
+    let fonts = DialogFonts(f)
     let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                      ColumnCount = 1, Padding = Padding(12))
     let box = new TextBox(Width = 300, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
@@ -240,6 +241,7 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
     cancel.Text <- conv "Cancel"
     // The reason keeps a line when there is none (the dialog does not change its size as it is
     // typed): the reasons are short enough for a line (else they wrap at the width of the box)
+    fonts.SetSmall error
     error.MaximumSize <- Size(box.Width, 0)
     error.MinimumSize <- Size(0, error.Font.Height)
 
@@ -286,7 +288,8 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
 
     let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                      ColumnCount = 1, Padding = Padding(12))
-    let grid = new DataGridView(Width = 300, Height = 320, AllowUserToAddRows = true, AllowUserToDeleteRows = false,
+    let fonts = DialogFonts(f)
+    let grid = new DataGridView(Width = 300, Height = 360, AllowUserToAddRows = true, AllowUserToDeleteRows = false,
                                 RowHeadersVisible = false,
                                 AllowUserToResizeRows = false, AllowUserToOrderColumns = false,
                                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
@@ -432,6 +435,13 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     // a line when there is none (the dialog does not change its size as it is entered). Checked again:
     // the icon of the reason made at that DPI.
     let fit () =
+        fonts.Update()
+        fonts.SetSmall hint
+        fonts.SetSmall error
+        // The rows as high as their font needs (by default as that of the dialogs of Windows)
+        let height = grid.Font.Height + grid.LogicalToDeviceUnits(6)
+        grid.RowTemplate.Height <- height
+        for i in 0 .. grid.Rows.Count - 1 do grid.Rows.[i].Height <- height
         fitComboBox tablesBox
         hint.MaximumSize <- Size(grid.Width, 0)
         error.MaximumSize <- Size(grid.Width - error.Font.Height - error.Margin.Left, 0)
@@ -537,6 +547,7 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
 
     let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                      ColumnCount = 1, Padding = Padding(12))
+    let fonts = DialogFonts(f)
     // The filter: its label on the left, the box the rest of the width
     let filterLabel = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
     let filterBox = new TextBox(Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
@@ -584,7 +595,9 @@ let internal windowsDialog (conv: string -> string) (title: string) (listWindows
     filterLabel.Text <- conv "Filter:"
     windowColumn.Text <- conv "Window"
     programColumn.Text <- conv "Program"
+    fonts.SetSmall entry
     entry.Height <- entry.Font.Height
+    fonts.SetSmall note
     note.Text <- conv "A program not listed: open its window, then Refresh"
     refresh.Text <- conv "Refresh"
     ok.Text <- conv "OK"
@@ -779,7 +792,7 @@ let askWindows (owner: IWin32Window) (conv: string -> string) (title: string)
 // and how it is refreshed and retexted. It keeps the height of a line when empty, so that its page
 // does not grow beyond its area when it shows (the area is fitted at Show). Its wrap: the text
 // wrapped to fit in a width (that of a page: a long note does not go out of it). setSmall: gives a text
-// the size of the explanations (SettingsDialog).
+// the size of the explanations (DialogFonts).
 let private noteRow (setSmall: Control -> unit) (getNote: unit -> (NoteKind * string) option)
                     : Control * Binding * (int -> unit) =
     let panel, icon, l, setIcon = makeNoteRow ()
@@ -1865,29 +1878,7 @@ type SettingsDialog(conv: string -> string) =
     let mutable dropped = false
 
     let form = new DialogForm(showHiddenForTests)
-    // The texts as large as in the settings of Windows: those of the dialog (the names, the controls, the
-    // list of the pages) larger than the font of the dialogs of Windows (at 96 DPI 14 pixels, not 12:
-    // 10.5 points, not 9), the explanations and the notes (setSmall) as large as it. The font of the
-    // dialogs follows the text size of Windows (Accessibility): when it has changed, seen at retext
-    // (each Show). Sizes in points of the DPI W10Wheel was started at: on another display, Windows Forms
-    // scales the font of the dialog. The fonts made are disposed with the dialog only (fontSetter).
-    let ITEM_SCALE = 10.5f / 9.0f
-    let fonts = ResizeArray<Font>()
-    let makeFont (like: Font) (size: float32) =
-        fonts.Add(new Font(like.FontFamily, size, like.Style, like.Unit))
-        fonts.[fonts.Count - 1]
-    let startDpi = form.DeviceDpi
-    let mutable dialogsFont: Font = null
-    let mutable smallFont: Font = null
-    let setFonts () =
-        let font = Control.DefaultFont
-        if not (font.Equals dialogsFont) then
-            dialogsFont <- font
-            form.Font <- makeFont font (font.Size * ITEM_SCALE * float32 form.DeviceDpi / float32 startDpi)
-        let size = form.Font.Size / ITEM_SCALE
-        if isNull smallFont || smallFont.Size <> size then smallFont <- makeFont form.Font size
-    let setSmall (c: Control) = c.Font <- smallFont
-    do setFonts ()
+    let fonts = DialogFonts(form)
     // The layout is suspended until the first Show: see Show
     let mutable laidOut = false
     // Sized once, when it is first shown (fitPages): then as the user sizes it
@@ -2268,7 +2259,7 @@ type SettingsDialog(conv: string -> string) =
                 for c in inner do c.SuspendLayout()
                 try
                     withRefreshing (fun () ->
-                        setFonts ()
+                        fonts.Update()
                         form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Settings")
                         for b in bindings do b.retext()
                         refreshControls ())
@@ -2351,7 +2342,7 @@ type SettingsDialog(conv: string -> string) =
             | _ -> ()
 
         let hint, hintBinding, _ =
-            noteRow setSmall (fun () ->
+            noteRow fonts.SetSmall (fun () ->
                 match status () with
                 | Some note -> Some note
                 | None -> Some(NoteKind.Plain, conv "Changes are applied and saved at once"))
@@ -2445,8 +2436,7 @@ type SettingsDialog(conv: string -> string) =
         // The components that are not controls of the form are not disposed with it
         form.Disposed.Add(fun _ ->
             changedTimer.Dispose()
-            tips.Dispose()
-            for f in fonts do f.Dispose())
+            tips.Dispose())
 
         form.Activated.Add(fun _ -> activated ())
 
@@ -2513,7 +2503,7 @@ type SettingsDialog(conv: string -> string) =
 
         SettingsPage(conv, table, register, (fun () -> refreshing), applyChanged, changedLater,
                      flushChanged, setTip, (fun () -> readLists), watchTips, fits.[index].Add,
-                     searchPages.[index], setSmall)
+                     searchPages.[index], fonts.SetSmall)
 
     member _.AddPropertiesLabel (engText: string) =
         let l = new Label(AutoSize = true, Anchor = AnchorStyles.Left)

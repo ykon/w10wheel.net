@@ -114,3 +114,13 @@ let ``Copy replaces the rows, Insert Row and Delete Row change them`` () =
         setCell d 1 1 "-1"
         Assert.Equal("multipliers", d.error.Text)
         Assert.Equal(None, d.table ()))
+
+// As in the settings dialog (DialogParts.DialogFonts): the rows as high as their larger font needs
+[<Fact>]
+let ``the table is in the larger font, its rows high enough, the reason in the font of Windows`` () =
+    withDialog ([| "1"; "x" |], [| "1.0"; "2.0" |]) (fun d ->
+        let normal = Control.DefaultFont.Size
+        for c in [ d.grid :> Control; d.ok; d.tables ] do Assert.Equal(normal * 10.5f / 9.0f, c.Font.Size, 3)
+        Assert.Equal(normal, d.error.Font.Size, 3)
+        d.insert.PerformClick()
+        for row in Seq.cast<DataGridViewRow> d.grid.Rows do Assert.True(row.Height > d.grid.Font.Height + 4, sprintf "Height %d" row.Height))

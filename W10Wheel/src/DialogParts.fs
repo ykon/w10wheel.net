@@ -71,6 +71,37 @@ type DialogButton() =
         this.SetTextColor()
         base.OnSystemVisualSettingsChanged(e)
 
+// The fonts of a dialog, its texts as large as in the settings of Windows: those of the dialog (the names,
+// the controls) larger than the font of the dialogs of Windows (at 96 DPI 14 pixels, not 12: 10.5
+// points, not 9), the explanations and the notes (SetSmall) as large as it. The font of the dialogs
+// follows the text size of Windows (Accessibility). Update: takes it if it has changed, and the small
+// font at the DPI of the dialog (the sizes are in points of the DPI W10Wheel was started at: on another
+// display, Windows Forms scales the font of the dialog); then SetSmall again. The fonts made are
+// disposed with the dialog only: one replaced may still be used by a control. Made before the dialog
+// has its handle.
+type DialogFonts(form: Form) =
+    let SCALE = 10.5f / 9.0f
+    let fonts = ResizeArray<Font>()
+    let makeFont (like: Font) (size: float32) =
+        fonts.Add(new Font(like.FontFamily, size, like.Style, like.Unit))
+        fonts.[fonts.Count - 1]
+    let startDpi = form.DeviceDpi
+    let mutable windowsFont: Font = null
+    let mutable small: Font = null
+    let update () =
+        let font = Control.DefaultFont
+        if not (font.Equals windowsFont) then
+            windowsFont <- font
+            form.Font <- makeFont font (font.Size * SCALE * float32 form.DeviceDpi / float32 startDpi)
+        let size = form.Font.Size / SCALE
+        if isNull small || small.Size <> size then small <- makeFont form.Font size
+    do
+        update ()
+        form.Disposed.Add(fun _ -> for f in fonts do f.Dispose())
+
+    member _.Update () = update ()
+    member _.SetSmall (c: Control) = c.Font <- small
+
 // The font of the icons of Windows drawn as text (e.g. the check mark of the menu): Segoe Fluent Icons
 // (Windows 11), Segoe MDL2 Assets (Windows 10), or none
 let glyphFont =

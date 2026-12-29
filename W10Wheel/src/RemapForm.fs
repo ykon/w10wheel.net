@@ -33,6 +33,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                  ?onApplied: unit -> unit) =
     let onApplied = defaultArg onApplied ignore
     let form = new DialogForm(showHiddenForTests)
+    let fonts = DialogFonts(form)
     let mutable laidOut = false
     // Where it is first shown (StartAt), None: centered
     let mutable place: Place option = None
@@ -199,6 +200,9 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             for c in containers do c.SuspendLayout()
             try
                 withRefreshing (fun () ->
+                    fonts.Update()
+                    fonts.SetSmall adminLabel
+                    fonts.SetSmall statusLabel
                     let savedIndices = combos |> Array.map (fun cb -> cb.SelectedIndex)
                     form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Remap Settings")
                     setRestartText ()
