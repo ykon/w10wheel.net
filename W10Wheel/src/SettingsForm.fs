@@ -1394,18 +1394,20 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
             entry.Rows.Add(PageRow e))
 
     // A title in the page, larger and bold, on one line (its end left out if it is longer than it). getText:
-    // the text, already converted, that follows the settings.
-    member _.AddTitle (getText: unit -> string) =
+    // the text, already converted, that follows the settings. Returns what shows it again alone.
+    member _.AddTitle (getText: unit -> string): unit -> unit =
         let l = new Label(AutoSize = false, AutoEllipsis = true, UseMnemonic = false,
                           Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding(3, 0, 3, 6))
         let setFont = fontSetter l 1.2f FontStyle.Bold
+        let showText () = l.Text <- getText ()
         register {
-            refresh = (fun () -> l.Text <- getText ())
+            refresh = showText
             retext = (fun () ->
                 setFont ()
                 l.Height <- l.PreferredHeight) }
         addRow l
         addEntry [ l ] [] None |> ignore
+        showText
 
     // An on/off setting: a switch in its card. shownIf: whether it has a use with the other settings
     // of its page (e.g. Dragged Lock for a drag trigger only), else its card is not shown; enabled:
@@ -1790,6 +1792,7 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
         let choose () =
             chosen <- if lv.SelectedIndices.Count = 1 then Array.tryItem lv.SelectedIndices.[0] shown else None
         let mutable showDetails: unit -> unit = ignore
+        let mutable showTitle: unit -> unit = ignore
         // New items, as they are described: none selected
         let showDescribed (texts: (string * bool)[]) =
             described <- texts
@@ -1812,8 +1815,9 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
                     described <- texts
                     texts |> Array.iteri (fun i t -> if i < lv.Items.Count then setRow lv.Items.[i] t)
                     fitList ()
-                    // The title of the details (the selection has not changed)
-                    if chosen = Some item then showDetails ()
+                    // The title of the details alone (the selection has not changed): refreshed too, a
+                    // choice open would lose the item highlighted in its list
+                    if chosen = Some item then showTitle ()
 
         // The items being looked up or waiting for it, those waiting, and how many threads look
         // up (only read and changed on the UI thread): a thread for each item (one that does not
@@ -1943,7 +1947,7 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
                 SettingsPage(conv, panel, (fun b -> bindings.Add b; register b), isRefreshing, changed, changedLater,
                              flushChanged, setTip, isReloading, watchTips, addFit, innerSearch, setSmall, withRefreshing)
             // On one line, its end left out if it is longer
-            inner.AddTitle(fun () ->
+            showTitle <- inner.AddTitle(fun () ->
                 match chosen with
                 | Some item ->
                     let text = Array.zip shown described |> Array.tryPick (fun (i, (t, _)) -> if i = item then Some t else None)
