@@ -71,31 +71,6 @@ let private imageSetter (owner: Control) (get: unit -> Image) (set: Image -> uni
         set (make())
         if not (isNull old) then old.Dispose()
 
-// The text of the default button. In the visual styles of .NET 11 (Program.main) it is drawn in the
-// accent color of Windows, with a text that .NET picks by contrast: black on the default blue
-// (#0078D4), hard to read, more in dark mode. White then on a dark accent (perceived brightness),
-// as the default buttons of the Java version (FlatLaf); left to .NET (Empty) on a light one (e.g.
-// yellow: black), and in high contrast, where the buttons are drawn in the classic style, not in
-// the accent color (white would be lost on a light theme).
-let private defaultButtonText () =
-    let accent = Application.SystemVisualSettings.AccentColor
-    let brightness = (299 * int accent.R + 587 * int accent.G + 114 * int accent.B) / 1000
-    if DialogParts.isModernStyles () && not SystemInformation.HighContrast && brightness < 128 then Color.White else Color.Empty
-
-// A button of the dialogs: the text of the default button (the focused one, else the
-// AcceptButton) as defaultButtonText, that of the others in the color of the dialog (Empty: not set)
-type private DialogButton() as this =
-    inherit Button()
-
-    // GrowAndShrink: GrowOnly kept a size scaled twice with an image (see SettingsPage.AddButton)
-    do
-        this.AutoSize <- true
-        this.AutoSizeMode <- AutoSizeMode.GrowAndShrink
-
-    override this.NotifyDefault (value: bool) =
-        base.NotifyDefault(value)
-        this.ForeColor <- if value then defaultButtonText () else Color.Empty
-
 // The image of an icon at size pixels (null if none)
 let private iconImage (makeIcon: int -> Icon) (size: int): Image =
     match (try makeIcon size with _ -> null) with
@@ -220,9 +195,13 @@ let askRestartAsAdmin (conv: string -> string) (openReadme: unit -> unit): bool 
     let text = new Label(AutoSize = true, Margin = Padding(0, 0, 0, 8))
     let link = new LinkLabel(AutoSize = true, Margin = Padding(0, 0, 0, 8))
     let dontAsk = new CheckBox(AutoSize = true, Margin = Padding(0, 0, 0, 8))
-    let restart = new DialogButton(DialogResult = DialogResult.Yes, TextImageRelation = TextImageRelation.ImageBeforeText,
-                                   Padding = Padding(8, 2, 8, 2))
-    let continueAnyway = new DialogButton(DialogResult = DialogResult.No, Padding = Padding(8, 2, 8, 2))
+    // GrowAndShrink: GrowOnly kept a size scaled twice with an image (see SettingsPage.AddButton)
+    let button (result: DialogResult) =
+        new DialogParts.DialogButton(DialogResult = result, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                     Padding = Padding(8, 2, 8, 2))
+    let restart = button DialogResult.Yes
+    restart.TextImageRelation <- TextImageRelation.ImageBeforeText
+    let continueAnyway = button DialogResult.No
     // What the restart does: the note of the command link of the task dialog before, a tip as in the
     // Java version
     use tips = new ToolTip()

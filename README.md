@@ -32,7 +32,7 @@ Turn on the Windows option that scrolls inactive windows:
 
 ## Download
 
-Download one of these from the [latest release](https://github.com/ykon/w10wheel.net/releases/latest). The changes in each version are in the [list of releases](https://github.com/ykon/w10wheel.net/releases).
+Download one of these from the [latest release](https://github.com/ykon/w10wheel.net/releases/latest). The changes in each version are in the [list of releases](https://github.com/ykon/w10wheel.net/releases). **Check for updates** on the About page of the settings tells whether there is a newer version.
 
 | File | |
 |---|---|
@@ -87,7 +87,7 @@ Right-click the icon to open the menu:
 | Remap Settings... | Opens the [button remapping](#button-remapping) dialog |
 | Properties | Switches the [settings file](#settings-files). Shown only if you have added settings |
 | Pause | Temporarily stops W10Wheel: the mouse and the keyboard work as if it were not running |
-| About | Shows the version |
+| About | Shows the version and can check for updates |
 | Exit | Exits W10Wheel |
 
 Double-clicking the icon also toggles **Pause**. The icon is red while paused.

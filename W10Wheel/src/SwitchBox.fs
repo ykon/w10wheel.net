@@ -36,17 +36,6 @@ let private blend (a: Color) (b: Color) (amount: float32) =
 
 let private luminance (c: Color) = (0.299f * float32 c.R + 0.587f * float32 c.G + 0.114f * float32 c.B) / 255f
 
-// WCAG
-let private relativeLuminance (c: Color) =
-    let linear (ch: byte) =
-        let v = float32 ch / 255f
-        if v <= 0.04045f then v / 12.92f else MathF.Pow((v + 0.055f) / 1.055f, 2.4f)
-    0.2126f * linear c.R + 0.7152f * linear c.G + 0.0722f * linear c.B
-
-let internal contrastRatio (a: Color) (b: Color) =
-    let la, lb = relativeLuminance a, relativeLuminance b
-    (max la lb + 0.05f) / (min la lb + 0.05f)
-
 // The shade of the focus: towards black for a light color, towards white for a dark one
 let private shade (c: Color) (amount: float32) =
     let toward = blend c (if luminance c > 0.5f then Color.Black else Color.White) 0.08f
@@ -66,7 +55,7 @@ let internal thumbColor (darkMode: bool) (onAmount: float32) (focus: float32) =
     blend (shade off focus) (onThumbColor darkMode) onAmount
 
 let private readableOn (track: Color) (thumb: Color) =
-    contrastRatio thumb track >= 3f && contrastRatio thumb (shade track 1f) >= 3f
+    DialogParts.contrastRatio thumb track >= 3f && DialogParts.contrastRatio thumb (shade track 1f) >= 3f
 
 // The track turned on: the accent color, else as little towards white (dark mode) or black (light
 // mode) as gives a contrast of 3 with the thumb

@@ -2624,6 +2624,26 @@ let private editCustomTable (dialog: SettingsForm.SettingsDialog) =
         dialog.RefreshValues()
     | None -> ()
 
+// The check for updates in the About page: a button, the page of the latest release opened beside it
+// (always shown: the search shows or hides a card as a whole), and the result in the same card until
+// the dialog is closed. fetch, post: as UpdateCheck.Checker; openPage: opens the page of the release.
+let addUpdateCheck (dialog: SettingsForm.SettingsDialog) (page: SettingsForm.SettingsPage) (conv: string -> string)
+                   (current: Version) (fetch: CancellationToken -> Tasks.Task<Version option>)
+                   (post: (unit -> unit) -> unit) (openPage: unit -> unit) =
+    let checker = UpdateCheck.Checker(current, fetch, post, dialog.RefreshLater)
+    // Not grayed while checking: the focus would move to the next control
+    page.AddButton("Check for updates", checker.Start, tip = "Asks GitHub for the latest version",
+                   links = [ "Release page", openPage ],
+                   result = (fun () ->
+                       let info = Some Drawing.StockIconId.Info
+                       match checker.State with
+                       | UpdateCheck.NotChecked -> None
+                       | UpdateCheck.Checking -> Some(None, conv "Checking for updates...")
+                       | UpdateCheck.NoNewer -> Some(info, conv "W10Wheel is up to date")
+                       | UpdateCheck.Newer v -> Some(info, String.Format(conv "Version {0} is available", v))
+                       | UpdateCheck.Failed -> Some(Some Drawing.StockIconId.Warning, conv "Could not check for updates")))
+    dialog.OnClosed <- checker.Clear
+
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
 // menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
 // reloaded yet.
@@ -2939,8 +2959,8 @@ let private createSettingsDialog () =
         "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)"
 
     // About, the last page (not a dialog of its own): the version, as administrator or not, the
-    // .NET runtime, the license and the links, then the libraries with their licenses (the .NET
-    // runtime is in the self-contained zip and the installer)
+    // .NET runtime, the license and the links, the check for updates, then the libraries
+    // with their licenses (the .NET runtime is in the self-contained zip and the installer)
     let about = dialog.AddPage AboutPage
     let arch = Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()
     about.AddInfo(AppDef.PROGRAM_NAME_NET,
@@ -2950,6 +2970,9 @@ let private createSettingsDialog () =
                     "License", (fun () -> "MIT") ],
                   links = [ "GitHub", (fun () -> Dialog.shellOpen AppDef.PROJECT_URL)
                             "README", (fun () -> Dialog.shellOpen (Locale.readmeUrl (getUILanguage()))) ])
+    // The address opened is always this one, not one from the answer
+    addUpdateCheck dialog about convLang (Version.Parse AppDef.PROGRAM_VERSION) UpdateCheck.fetchLatest
+                   InputThread.postUI (fun () -> Dialog.shellOpen AppDef.LATEST_RELEASE_URL)
     about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
 
     refreshSettingsDialog <- (fun () -> dialog.RefreshAllLater ignore)

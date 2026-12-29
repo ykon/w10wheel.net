@@ -16,6 +16,52 @@ let isModernStyles () =
     Application.DefaultVisualStylesMode <> VisualStylesMode.Classic &&
     Application.DefaultVisualStylesMode <> VisualStylesMode.Disabled
 
+let private relativeLuminance (c: Color) =
+    let linear (ch: byte) =
+        let v = float32 ch / 255f
+        if v <= 0.04045f then v / 12.92f else System.MathF.Pow((v + 0.055f) / 1.055f, 2.4f)
+    0.2126f * linear c.R + 0.7152f * linear c.G + 0.0722f * linear c.B
+
+// The contrast of two colors (1 - 21), as WCAG (Windows Forms picks a readable text by it too)
+let contrastRatio (a: Color) (b: Color) =
+    let la, lb = relativeLuminance a, relativeLuminance b
+    (max la lb + 0.05f) / (min la lb + 0.05f)
+
+// The text of the default button (the focused one, else the AcceptButton). In the visual styles of
+// .NET 11 (Program.main) it is drawn in the accent color of Windows, with the text, black or white,
+// of the higher contrast: black on the default blue (#0078D4: 4.64, white 4.53), hard to read. White
+// then where it is readable (WCAG: 4.5; a little less, as another blue of Windows, #0078D7, has
+// 4.499), else left to .NET (Empty: black). Also left in high contrast, where the buttons are drawn
+// in the classic style, not in the accent color (white would be lost on a light theme).
+let defaultButtonText (accent: Color) (modern: bool) (highContrast: bool) =
+    if modern && not highContrast && contrastRatio Color.White accent >= 4.4f then Color.White else Color.Empty
+
+// A button of the dialogs: its text as defaultButtonText while it is the default one, else in the
+// color of the dialog (Empty: not set), also when disabled (not drawn in the accent color then)
+type DialogButton() =
+    inherit Button()
+
+    member private this.SetTextColor () =
+        let settings = Application.SystemVisualSettings
+        this.ForeColor <-
+            if this.IsDefault && this.Enabled then
+                defaultButtonText settings.AccentColor (isModernStyles ()) settings.HighContrastEnabled
+            else Color.Empty
+
+    override this.NotifyDefault (value: bool) =
+        base.NotifyDefault(value)
+        this.SetTextColor()
+
+    override this.OnEnabledChanged (e: System.EventArgs) =
+        this.SetTextColor()
+        base.OnEnabledChanged(e)
+
+    // The accent color or high contrast changed while the dialog is open. Not OnSystemColorsChanged:
+    // SystemVisualSettings still has the accent color of before the change then.
+    override this.OnSystemVisualSettingsChanged (e: SystemVisualSettingsChangedEventArgs) =
+        this.SetTextColor()
+        base.OnSystemVisualSettingsChanged(e)
+
 // The font of the icons of Windows drawn as text (e.g. the check mark of the menu): Segoe Fluent Icons
 // (Windows 11), Segoe MDL2 Assets (Windows 10), or none
 let glyphFont =

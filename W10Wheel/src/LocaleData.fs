@@ -338,6 +338,13 @@ let private JapaneseMessage =
         "No", "いいえ";
         "License", "ライセンス";
         "Libraries", "ライブラリ";
+        "Check for updates", "更新を確認";
+        "Asks GitHub for the latest version", "GitHub で新しいバージョンを確認します";
+        "Checking for updates...", "更新を確認しています...";
+        "W10Wheel is up to date", "最新バージョンです";
+        "Version {0} is available", "新しいバージョン {0} があります";
+        "Could not check for updates", "更新を確認できませんでした";
+        "Release page", "リリースのページ";
 
         "Delete these properties?", "この設定ファイルを削除しますか？";
         "Reset all the settings to their defaults?", "すべての設定を既定値に戻しますか？";

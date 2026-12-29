@@ -874,7 +874,7 @@ let ``a switch turned on has the thumb of its mode on a track readable with it``
     Assert.Equal(blue, SwitchBox.onTrackColor blue false)
     for accent in [ blue; Color.Yellow; Color.Navy; Color.FromArgb(0x60, 0xCD, 0xFF) ] do
         for dark in [ false; true ] do
-            let ratio = SwitchBox.contrastRatio (SwitchBox.onThumbColor dark) (SwitchBox.onTrackColor accent dark)
+            let ratio = DialogParts.contrastRatio (SwitchBox.onThumbColor dark) (SwitchBox.onTrackColor accent dark)
             Assert.True(ratio >= 3f, sprintf "%A dark=%b: %f" accent dark ratio)
 
 // The switch drawn in its size with room around: its border and antialiasing not cut at the edges
@@ -1388,3 +1388,34 @@ let ``the speeds and the reverse scrolls in the Scroll page`` () =
         // settings of this test in it (e.g. the trigger), which another test would load
         load language
         IO.File.Delete(path)
+
+// The text of the default button, drawn in the accent color: white where it is readable (the blues,
+// the dark green and the red of Windows), left to .NET on a lighter color, in the classic styles and in
+// high contrast
+[<Theory>]
+[<InlineData(0x00, 0x78, 0xD4, true, false, true)>]
+[<InlineData(0x00, 0x78, 0xD7, true, false, true)>]
+[<InlineData(0x10, 0x89, 0x3E, true, false, true)>]
+[<InlineData(0xE8, 0x11, 0x23, true, false, true)>]
+[<InlineData(0xFF, 0xB9, 0x00, true, false, false)>]
+[<InlineData(0x00, 0xB2, 0x94, true, false, false)>]
+[<InlineData(0x00, 0xC8, 0x00, true, false, false)>]
+[<InlineData(0xE7, 0x48, 0x56, true, false, false)>]
+[<InlineData(0x00, 0x78, 0xD4, false, false, false)>]
+[<InlineData(0x00, 0x78, 0xD4, true, true, false)>]
+let ``the text of the default button is white where it is readable`` (r: int, g: int, b: int, modern: bool, highContrast: bool, white: bool) =
+    let expected = if white then Color.White else Color.Empty
+    Assert.Equal(expected, DialogParts.defaultButtonText (Color.FromArgb(r, g, b)) modern highContrast)
+
+[<Fact>]
+let ``the buttons of the dialog take the text color of the default button`` () =
+    withDialog (fun d ->
+        let page = d.AddPage "Page"
+        page.AddButton("Action", ignore, links = ["Link", ignore])
+        page.AddInfo("Info", [], links = ["Info link", ignore])
+        d.AddPropertiesButton("Properties", ignore)
+        d.AddBottomButton("Bottom", ignore)) (fun form ->
+        let buttons = all form |> Seq.choose (function :? Button as b -> Some b | _ -> None) |> Array.ofSeq
+        // These and Close
+        Assert.Equal(6, buttons.Length)
+        for b in buttons do Assert.IsType<DialogParts.DialogButton>(b) |> ignore)
