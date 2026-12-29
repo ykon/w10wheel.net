@@ -262,7 +262,9 @@ let multiplierText (d: double) =
 
 type internal CustomTableDialog =
     { form: Form; grid: DataGridView; tables: ComboBox; copy: Button; insert: Button; delete: Button
-      ok: Button; error: Label; table: unit -> (int[] * double[]) option }
+      ok: Button; error: Label; table: unit -> (int[] * double[]) option
+      // Fits the grid for the dialog to be at most this high (the working area)
+      fitHeight: int -> unit }
 
 // The custom accel table edited in a dialog (askCustomTable): a row for each step, its threshold and
 // its multiplier, in the order of the file (the thresholds ascending). Started from the texts of
@@ -289,7 +291,9 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     let table = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                      ColumnCount = 1, Padding = Padding(12))
     let fonts = DialogFonts(f)
-    let grid = new DataGridView(Width = 300, Height = 360, AllowUserToAddRows = true, AllowUserToDeleteRows = false,
+    // At 96 DPI, lower on a small display (fitHeight)
+    let GRID_HEIGHT = 360
+    let grid = new DataGridView(Width = 300, Height = GRID_HEIGHT, AllowUserToAddRows = true, AllowUserToDeleteRows = false,
                                 RowHeadersVisible = false,
                                 AllowUserToResizeRows = false, AllowUserToOrderColumns = false,
                                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
@@ -449,10 +453,32 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
         error.MinimumSize <- Size(0, error.Font.Height)
         check ()
 
+    // The dialog cannot be sized by the user: the grid (its rows scroll) made lower when the dialog
+    // would be higher than available (e.g. 1080 pixels at 175 %), not to leave OK out of the screen.
+    // At least its headers and three rows.
+    let fitHeight (available: int) =
+        let full = grid.LogicalToDeviceUnits(GRID_HEIGHT)
+        grid.Height <- full
+        f.PerformLayout()
+        let over = f.Height - available
+        if over > 0 then
+            grid.Height <- max (grid.ColumnHeadersHeight + 3 * grid.RowTemplate.Height) (full - over)
+            f.PerformLayout()
+
     setRows (fst initial) (snd initial)
     fit ()
-    f.Load.Add(fun _ -> fit ())
-    f.DpiChanged.Add(fun _ -> f.BeginInvoke(Action(fun () -> if not f.IsDisposed then fit ())) |> ignore)
+    f.Load.Add(fun _ ->
+        fit ()
+        // On the display of its owner, on which it is centered
+        let screen = Screen.FromControl(if isNull f.Owner then f :> Form else f.Owner)
+        fitHeight screen.WorkingArea.Height
+        // It was centered at its full height: its title may be above the screen
+        moveIntoWorkingArea f)
+    f.DpiChanged.Add(fun _ ->
+        f.BeginInvoke(Action(fun () ->
+            if not f.IsDisposed then
+                fit ()
+                fitHeight (Screen.FromControl(f).WorkingArea.Height))) |> ignore)
     grid.CellValueChanged.Add(fun _ -> check ())
     grid.RowsRemoved.Add(fun _ -> check ())
 
@@ -492,7 +518,8 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
 
     { form = f; grid = grid; tables = tablesBox; copy = copy; insert = insert; delete = delete
       ok = ok; error = error
-      table = (fun () -> match read () with Ok t -> Some t | Error _ -> None) }
+      table = (fun () -> match read () with Ok t -> Some t | Error _ -> None)
+      fitHeight = fitHeight }
 
 // The custom accel table edited in a dialog centered on owner (customTableDialog): its thresholds and
 // its multipliers, None if canceled

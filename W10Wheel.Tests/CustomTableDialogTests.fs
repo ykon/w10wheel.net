@@ -137,3 +137,22 @@ let ``the text of a selected cell is white on the blue of Windows, left to Windo
     withDialog ([| "1" |], [| "1.0" |]) (fun d ->
         Assert.Equal(DialogParts.selectionText SystemColors.Highlight SystemInformation.HighContrast,
                      d.grid.Rows.[0].Cells.[0].InheritedStyle.SelectionForeColor))
+
+// The dialog cannot be sized by the user: OK would be out of a small screen
+[<Fact>]
+let ``the grid is made lower for the dialog to fit in a small screen`` () =
+    withDialog ([| "1" |], [| "1.0" |]) (fun d ->
+        let bottomOfOk () = d.form.PointToClient(d.ok.PointToScreen(Point(0, d.ok.Height))).Y
+        d.fitHeight 10000
+        let size, grid = d.form.Size, d.grid.Height
+        let small = size.Height - grid / 3
+        d.fitHeight small
+        Assert.Equal(small, d.form.Height)
+        Assert.True(bottomOfOk () <= d.form.ClientSize.Height)
+        // High enough again (e.g. another display)
+        d.fitHeight 10000
+        Assert.Equal(size, d.form.Size)
+        Assert.Equal(grid, d.grid.Height)
+        // Not without its rows, however small
+        d.fitHeight 100
+        Assert.True(d.grid.Height >= 3 * d.grid.Rows.[0].Height))
