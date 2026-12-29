@@ -77,7 +77,7 @@ let private withList (items: string[]) (describe: string -> string * bool) (test
             try for b in bindings do b.refresh () finally refreshing.Value <- false
         let page = SettingsForm.SettingsPage(id, table, bindings.Add, (fun () -> refreshing.Value), refresh, ignore,
                                              ignore, (fun _ _ _ -> ()), (fun () -> false), ignore, ignore,
-                                             SettingsForm.SearchPage(), ignore)
+                                             SettingsForm.SearchPage(), ignore, (fun f -> f ()))
         page.AddList((fun () -> current), (fun i -> current <- i), [], "Remove", describe)
         let list = table.Controls |> Seq.cast<Control> |> Seq.pick (function :? ListView as l -> Some l | _ -> None)
         // Filled before it is shown, as the settings dialog does (its handles made after)

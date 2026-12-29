@@ -1711,8 +1711,8 @@ let private applyProperties (): string option =
     setNum DataID.scrollLocktime 150 500
     setNum DataID.verticalThreshold 0 500
     setNum DataID.horizontalThreshold 0 500
-    setNum DataID.verticalScrollSpeed 10 200
-    setNum DataID.horizontalScrollSpeed 10 200
+    setNum DataID.verticalScrollSpeed ProgramSettings.SPEED_LOW ProgramSettings.SPEED_UP
+    setNum DataID.horizontalScrollSpeed ProgramSettings.SPEED_LOW ProgramSettings.SPEED_UP
 
     setNum DataID.wheelDelta 10 500
     setNum DataID.vWheelMove 10 500
@@ -2861,7 +2861,7 @@ let private createSettingsDialog () =
     // Not with Real Wheel Mode (Windows.initScroll): a setting of another page, told by the note
     let directUsed () = not (isRealWheelMode())
     let addSpeed id shownIf tip =
-        scroll.AddSlider(numberLabel id, 10, 200, (fun () -> getNumberOfName id), setNumberOfName id,
+        scroll.AddSlider(numberLabel id, ProgramSettings.SPEED_LOW, ProgramSettings.SPEED_UP, (fun () -> getNumberOfName id), setNumberOfName id,
                          step = 10, unit = "%", enabled = directUsed, shownIf = shownIf, tip = tip, key = id)
     addSpeed DataID.verticalScrollSpeed always "Changes the speed of the vertical scroll"
     addSpeed DataID.horizontalScrollSpeed isHorizontalScroll "Changes the speed of the horizontal scroll"
@@ -2994,15 +2994,83 @@ let private createSettingsDialog () =
     // is for, to tell the pages apart at a glance), the list with Add from Window and Browse (their
     // dialogs titled windowsTitle and programsTitle) and Remove, tip under the heading; under the
     // list, what the warning icon means while some programs are not found
-    let addProgramListPage (title: string) (heading: string) (list: ProgramList) (windowsTitle: string)
-                           (programsTitle: string) (tip: string) =
+    let addListPage (title: string) (heading: string) (get: unit -> string[]) (set: string[] -> unit)
+                    (details: SettingsForm.ListDetails option) (windowsTitle: string)
+                    (programsTitle: string) (tip: string) =
         let page = dialog.AddPage title
         page.AddHeading(heading, tip = tip)
-        page.AddList((fun () -> list.Programs), list.SetPrograms,
+        page.AddList(get, set,
                      [ "Add from Window...", askWindows windowsTitle dialog.Owner
                        "Browse...", askPrograms programsTitle dialog.Owner ],
                      "Remove", Apps.describeEntry,
-                     missingNote = "A warning icon: not found (e.g. uninstalled, or updated to another folder)")
+                     missingNote = "A warning icon: not found (e.g. uninstalled, or updated to another folder)",
+                     ?details = details)
+    let addProgramListPage title heading (list: ProgramList) =
+        addListPage title heading (fun () -> list.Programs) list.SetPrograms None
+
+    // The settings of the program selected in the list (ProgramSettings): each as for all the programs
+    // (its value told, e.g. On) or its own. Grayed and shown as on the page Scroll, by the settings that
+    // the program has with those of all.
+    let addProgramSettings (page: SettingsForm.SettingsPage) (selected: unit -> string option) =
+        let own () =
+            selected () |> Option.map (fun entry -> ProgramSettings.find entry programSettings.Programs)
+            |> Option.defaultValue ProgramSettings.noOverrides
+        let used () = ProgramSettings.withOverrides (commonScrollSettings ()) (own ())
+        let change (f: ProgramSettings.Overrides -> ProgramSettings.Overrides) =
+            selected () |> Option.iter (fun entry ->
+                programSettings.SetPrograms (ProgramSettings.update entry f programSettings.Programs))
+        let COMMON, OWN = "common", "own"
+        let commonText (value: string) = String.Format(convLang "Global setting ({0})", value)
+        let onOff (b: bool) = convLang (if b then "On" else "Off")
+        let addSwitch engText id (common: ProgramSettings.ScrollSettings -> bool) (get: ProgramSettings.Overrides -> bool option)
+                      (set: bool option -> ProgramSettings.Overrides -> ProgramSettings.Overrides) (enabled: unit -> bool) =
+            let idOf = function None -> COMMON | Some b -> string b
+            page.AddChoice(engText,
+                           [ COMMON, (fun () -> commonText (onOff (common (commonScrollSettings ()))))
+                             idOf (Some true), (fun () -> onOff true)
+                             idOf (Some false), (fun () -> onOff false) ],
+                           (fun () -> [ commonText (onOff true); commonText (onOff false) ]),
+                           (fun id -> id = idOf (get (own ()))),
+                           (fun id -> change (set ([ None; Some true; Some false ] |> List.find (fun v -> idOf v = id)))),
+                           enabled = enabled, key = id)
+        let addSpeed id (common: ProgramSettings.ScrollSettings -> int) (get: ProgramSettings.Overrides -> int option)
+                     (set: int option -> ProgramSettings.Overrides -> ProgramSettings.Overrides) (shownIf: unit -> bool) =
+            let text (n: int) = commonText (sprintf "%d%%" n)
+            let commonSpeed () = common (commonScrollSettings ())
+            page.AddChoiceSlider(numberLabel id,
+                                 [ COMMON, (fun () -> text (commonSpeed ())); OWN, (fun () -> convLang "Custom") ],
+                                 (fun () -> [ text ProgramSettings.SPEED_UP ]),
+                                 (fun id -> id = (if (get (own ())).IsSome then OWN else COMMON)),
+                                 // Its own from that of all
+                                 (fun id -> change (set (if id = OWN then Some(commonSpeed ()) else None))),
+                                 "Speed", ProgramSettings.SPEED_LOW, ProgramSettings.SPEED_UP, 10, "%",
+                                 (fun () -> get (own ()) |> Option.defaultValue (commonSpeed ())),
+                                 (fun n -> change (set (Some n))),
+                                 (fun () -> (get (own ())).IsSome),
+                                 enabled = (fun () -> not (used ()).realWheel), shownIf = shownIf, key = id)
+        addSwitch "Horizontal Scroll" DataID.horizontalScroll (fun s -> s.horizontal) (fun o -> o.horizontalScroll)
+                  (fun v o -> { o with horizontalScroll = v }) always
+        addSpeed DataID.verticalScrollSpeed (fun s -> s.verticalSpeed) (fun o -> o.verticalScrollSpeed)
+                 (fun v o -> { o with verticalScrollSpeed = v }) always
+        addSpeed DataID.horizontalScrollSpeed (fun s -> s.horizontalSpeed) (fun o -> o.horizontalScrollSpeed)
+                 (fun v o -> { o with horizontalScrollSpeed = v }) (fun () -> (used ()).horizontal)
+        addSwitch "Inertial Scroll" DataID.inertialScroll (fun s -> s.inertial) (fun o -> o.inertialScroll)
+                  (fun v o -> { o with inertialScroll = v }) (fun () -> not (used ()).realWheel)
+        page.AddStatus((fun () ->
+            Some(DialogParts.NoteKind.Info,
+                 convLang "The scroll speed and Inertial Scroll are not used while Real Wheel Mode is enabled")),
+            settings = 3)
+        addSwitch "Real Wheel Mode" DataID.realWheelMode (fun s -> s.realWheel) (fun o -> o.realWheelMode)
+                  (fun v o -> { o with realWheelMode = v }) always
+
+    addListPage "Program Settings" "Settings by Program"
+        (fun () -> programSettings.Programs |> Array.map fst)
+        (fun entries -> programSettings.SetPrograms (ProgramSettings.withEntries entries programSettings.Programs))
+        (Some { title = (fun entry described -> String.Format(convLang "Settings of {0}", Apps.shortName entry described))
+                hint = "Select one program to change its settings"
+                add = addProgramSettings })
+        "Select windows to add" "Select programs to add"
+        "The programs that scroll with settings of their own\nJudged by the window under the cursor when the scroll starts"
 
     addProgramListPage "Excluded Programs" "Scrolling Disabled" exclusions
         "Select windows to exclude" "Select programs to exclude"

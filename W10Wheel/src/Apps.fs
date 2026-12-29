@@ -183,6 +183,19 @@ let describeEntry (entry: string): string * bool =
         let found = try Path.IsPathFullyQualified(entry) && File.Exists(entry) with _ -> false
         entry, found
 
+// The short name of an entry, from its text as describeEntry gives it: the name of an app (its AUMID if
+// it has none), the file name of a program
+let shortName (entry: string) (described: string): string =
+    match appIdOfEntry entry with
+    | Some(id) ->
+        let idPart = sprintf " (%s)" id
+        if described.EndsWith(idPart, StringComparison.Ordinal) then described.Substring(0, described.Length - idPart.Length)
+        else id
+    | None ->
+        match Path.GetFileName(entry) with
+        | "" -> entry
+        | name -> name
+
 // The entry that excludes the program of a top-level window, as the hooks match it
 // (Windows.isExcludedWindowAt): the app of a frame of a UWP app, else the app of its process (a
 // packaged program), else the full path of its program. None if it is not known (e.g. the process
