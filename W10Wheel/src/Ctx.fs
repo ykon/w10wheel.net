@@ -703,12 +703,10 @@ type private VHAdjuster() =
         with get() = switchingThreshold
         and set n = switchingThreshold <- n    
 
-// Turned on in the settings. Used with the horizontal scroll only: isVhAdjusterMode, and that of the
-// scroll in progress (Windows.isVhAdjusting).
-let isVhAdjusterEnabled () = VHAdjuster.Mode
-
-let isVhAdjusterMode () =
-    (isHorizontalScroll()) && VHAdjuster.Mode
+// Whether a scroll with these settings uses VH Adjuster: with the horizontal scroll only. For the scroll
+// in progress: Windows.isVhAdjusting.
+let usesVhAdjuster (settings: ProgramSettings.ScrollSettings) =
+    settings.horizontal && VHAdjuster.Mode
 
 // The settings of the scroll of all the programs, those that a program can have of its own
 let commonScrollSettings (): ProgramSettings.ScrollSettings =
@@ -2850,26 +2848,47 @@ let private createSettingsDialog () =
             else None
         message |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)), ofPage = true)
 
+    // Whether a setting has a use (Windows.initScroll): in the scroll of all the programs, or in that of
+    // one with settings of its own (e.g. the numbers of Real Wheel Mode, turned on for a program only).
+    // f: whether a scroll with these settings uses it. Several conditions in one f: in the same scroll.
+    let scrolls () =
+        let common = commonScrollSettings ()
+        (ProgramSettings.noOverrides, common)
+        :: [ for _, own in programSettings.Programs -> own, ProgramSettings.withOverrides common own ]
+    let usedIn (f: ProgramSettings.ScrollSettings -> bool) () =
+        scrolls () |> List.exists (fun (_, settings) -> f settings)
+    // As usedIn, for a setting that a program can have of its own (own): then that of all is not used
+    // in its scroll
+    let commonUsedIn (own: ProgramSettings.Overrides -> 'a option) (f: ProgramSettings.ScrollSettings -> bool) () =
+        scrolls () |> List.exists (fun (overrides, settings) -> (own overrides).IsNone && f settings)
+
     let scroll = dialog.AddPage "Scroll"
     addBool scroll "Cursor Change" DataID.cursorChange "Changes the cursor in scroll mode"
     addBool scroll "Horizontal Scroll" DataID.horizontalScroll "Scrolls horizontally too\nDisable it if you do not use it"
     addBool scroll "Reverse Vertical Scroll" DataID.reverseScroll "Reverses the direction of the vertical scroll"
-    addBoolIf scroll "Reverse Horizontal Scroll" DataID.reverseHorizontalScroll isHorizontalScroll
+    addBoolIf scroll "Reverse Horizontal Scroll" DataID.reverseHorizontalScroll (usedIn (fun s -> s.horizontal))
         "Reverses the direction of the horizontal scroll"
     addBool scroll "Swap Scroll (V.H)" DataID.swapScroll "Swaps the vertical and the horizontal scroll"
     scroll.AddGap()
     // Not with Real Wheel Mode (Windows.initScroll): a setting of another page, told by the note
-    let directUsed () = not (isRealWheelMode())
-    let addSpeed id shownIf tip =
-        scroll.AddSlider(numberLabel id, ProgramSettings.SPEED_LOW, ProgramSettings.SPEED_UP, (fun () -> getNumberOfName id), setNumberOfName id,
-                         step = 10, unit = "%", enabled = directUsed, shownIf = shownIf, tip = tip, key = id)
-    addSpeed DataID.verticalScrollSpeed always "Changes the speed of the vertical scroll"
-    addSpeed DataID.horizontalScrollSpeed isHorizontalScroll "Changes the speed of the horizontal scroll"
+    let addSpeed id shownIf enabled tip =
+        scroll.AddSlider(numberLabel id, ProgramSettings.SPEED_LOW, ProgramSettings.SPEED_UP,
+                         (fun () -> getNumberOfName id), setNumberOfName id,
+                         step = 10, unit = "%", enabled = enabled, shownIf = shownIf, tip = tip, key = id)
+    addSpeed DataID.verticalScrollSpeed always (commonUsedIn (fun o -> o.verticalScrollSpeed) (fun s -> not s.realWheel))
+        "Changes the speed of the vertical scroll"
+    let hSpeedUsedIn = commonUsedIn (fun o -> o.horizontalScrollSpeed)
+    addSpeed DataID.horizontalScrollSpeed (hSpeedUsedIn (fun s -> s.horizontal))
+        (hSpeedUsedIn (fun s -> s.horizontal && not s.realWheel))
+        "Changes the speed of the horizontal scroll"
     scroll.AddCheckSlider("Inertial Scroll", (fun () -> getBooleanOfName DataID.inertialScroll),
                           setBooleanOfName DataID.inertialScroll,
                           "Strength", 1, 10, (fun () -> getNumberOfName DataID.inertialScrollStrength),
                           setNumberOfName DataID.inertialScrollStrength,
-                          enabled = directUsed,
+                          // The strength also for a program with the inertia of its own
+                          choiceShown = usedIn (fun s -> s.inertial),
+                          choiceEnabled = usedIn (fun s -> s.inertial && not s.realWheel),
+                          enabled = commonUsedIn (fun o -> o.inertialScroll) (fun s -> not s.realWheel),
                           tip = "Keeps scrolling after a flick of the ball",
                           key = "inertialScroll, inertialScrollStrength")
     // Of the speeds and the inertial scroll: the search shows it with them only
@@ -2879,9 +2898,10 @@ let private createSettingsDialog () =
         settings = 3)
     scroll.AddGap()
     // The thresholds of the standard scroll: not with VH Adjuster (Windows.initStdMode)
-    addNumberIf scroll DataID.verticalThreshold 0 500 always (fun () -> not (isVhAdjusterMode()))
+    addNumberIf scroll DataID.verticalThreshold 0 500 always (usedIn (fun s -> not (usesVhAdjuster s)))
         "A vertical move up to this does not scroll"
-    addNumberIf scroll DataID.horizontalThreshold 0 500 isHorizontalScroll (fun () -> not (isVhAdjusterMode()))
+    addNumberIf scroll DataID.horizontalThreshold 0 500 (usedIn (fun s -> s.horizontal))
+        (usedIn (fun s -> s.horizontal && not (usesVhAdjuster s)))
         "A horizontal move up to this does not scroll\nToo small, the vertical scroll becomes hard to use"
     // Of the thresholds: as the note above
     scroll.AddStatus((fun () ->
@@ -2890,7 +2910,7 @@ let private createSettingsDialog () =
 
     // Not with Real Wheel Mode: its wheel events are not accelerated (Windows.sendRealVWheel)
     let accel = dialog.AddPage "Accel Table"
-    let accelUsed () = not (isRealWheelMode())
+    let accelUsed = usedIn (fun s -> not s.realWheel)
     let customUsed () = not Accel.CustomDisabled && Accel.CustomTable
     let accelOn () = accelUsed() && Accel.Table
     accel.AddCheck("Enabled", (fun () -> getBooleanOfName DataID.accelTable), setBooleanOfName DataID.accelTable,
@@ -2937,18 +2957,19 @@ let private createSettingsDialog () =
     let realWheel = dialog.AddPage "Real Wheel Mode"
     addBool realWheel "Enabled" DataID.realWheelMode
         "Scrolls as a real wheel does, a notch at a time\nThe accel table, the scroll speed and Inertial Scroll are not used"
+    let realWheelUsed = usedIn (fun s -> s.realWheel)
     realWheel.AddGap()
-    addNumberIf realWheel DataID.wheelDelta 10 500 isRealWheelMode always
+    addNumberIf realWheel DataID.wheelDelta 10 500 realWheelUsed always
         "The wheel value of a notch (a usual mouse sends 120)"
-    addNumberIf realWheel DataID.vWheelMove 10 500 isRealWheelMode always
+    addNumberIf realWheel DataID.vWheelMove 10 500 realWheelUsed always
         "The vertical move made into a notch"
     // With Horizontal Scroll only (Windows.sendRealHWheel)
-    addNumberIf realWheel DataID.hWheelMove 10 500 isRealWheelMode isHorizontalScroll
+    addNumberIf realWheel DataID.hWheelMove 10 500 realWheelUsed (usedIn (fun s -> s.realWheel && s.horizontal))
         "The horizontal move made into a notch\nUsed when Horizontal Scroll is enabled"
     realWheel.AddGap()
-    addBoolIf realWheel "Quick first response" DataID.quickFirst isRealWheelMode
+    addBoolIf realWheel "Quick first response" DataID.quickFirst realWheelUsed
         "Sends the first notch whatever the move (else after half of the move)"
-    addBoolIf realWheel "Quick turn response" DataID.quickTurn isRealWheelMode
+    addBoolIf realWheel "Quick turn response" DataID.quickTurn realWheelUsed
         "Sends a notch at once when the move turns back, whatever the move"
     realWheel.AddGap()
     // The vertical wheel only (Windows.sendRealVWheel). Checking it, choosing a sound or changing the
@@ -2962,31 +2983,32 @@ let private createSettingsDialog () =
                                (fun id ->
                                    setNotchSoundType id
                                    NotchSound.preview ()),
-                               shownIf = isRealWheelMode,
+                               shownIf = realWheelUsed,
                                tip = "Plays a click for each notch of the vertical wheel", key = "notchSound, notchSoundType")
     realWheel.AddSlider(numberLabel DataID.notchSoundVolume, 1, 100, (fun () -> getNumberOfName DataID.notchSoundVolume),
                         setNumberOfName DataID.notchSoundVolume, chosen = NotchSound.preview,
-                        shownIf = (fun () -> isRealWheelMode() && NotchSound.isEnabled()),
+                        shownIf = (fun () -> realWheelUsed() && NotchSound.isEnabled()),
                         tip = "The volume of the notch sound (the volume mixer of Windows also sets it)",
                         key = DataID.notchSoundVolume)
 
-    // Used with Horizontal Scroll only (isVhAdjusterMode)
+    // Used with Horizontal Scroll only (usesVhAdjuster)
+    let vhAdjusterUsed = usedIn usesVhAdjuster
     let vhAdjuster = dialog.AddPage "VH Adjuster"
     vhAdjuster.AddCheck("Enabled", (fun () -> getBooleanOfName DataID.vhAdjusterMode),
-                        setBooleanOfName DataID.vhAdjusterMode, enabled = isHorizontalScroll,
+                        setBooleanOfName DataID.vhAdjusterMode, enabled = usedIn (fun s -> s.horizontal),
                         tip = "Scrolls in one direction at a time, vertical or horizontal", key = "vhAdjusterMode")
     vhAdjuster.AddRadioButtons([DataID.Fixed, "Fixed"; DataID.Switching, "Switching"],
                                (fun id -> getVhAdjusterMethodOfName id = getVhAdjusterMethod()), setVhAdjusterMethod,
-                               shownIf = isVhAdjusterMode,
+                               shownIf = vhAdjusterUsed,
                                tip = "Fixed: the direction of the larger first move\nSwitching: also switched by a move above the switching threshold", key = "vhAdjusterMethod")
     vhAdjuster.AddGap()
-    addBoolIf vhAdjuster "Prefer vertical first" DataID.firstPreferVertical isVhAdjusterMode
+    addBoolIf vhAdjuster "Prefer vertical first" DataID.firstPreferVertical vhAdjusterUsed
         "The first direction prefers vertical"
-    addNumberIf vhAdjuster DataID.firstMinThreshold 1 10 isVhAdjusterMode always
+    addNumberIf vhAdjuster DataID.firstMinThreshold 1 10 vhAdjusterUsed always
         "The first direction is decided by a move above this (smaller moves are ignored)"
     // For Switching only (Windows.switchVHD)
     addNumberIf vhAdjuster DataID.switchingThreshold 10 500
-        (fun () -> isVhAdjusterMode() && isVhAdjusterSwitching()) always
+        (fun () -> vhAdjusterUsed() && isVhAdjusterSwitching()) always
         "A move above this switches the direction (Switching)"
     vhAdjuster.AddNote "Used when Horizontal Scroll is enabled"
 

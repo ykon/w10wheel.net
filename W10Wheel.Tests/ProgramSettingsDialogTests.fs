@@ -9,7 +9,6 @@
 // activated (SettingsForm.showHiddenForTests), and the settings of the other pages that a program needs
 
 open System
-open System.Drawing
 open System.IO
 open System.Runtime.ExceptionServices
 open System.Threading
@@ -334,26 +333,128 @@ let ``the title is on one line in the page, its end left out`` () =
 let ``the short name of a program is its file or its name`` (entry: string, described: string, expected: string) =
     Assert.Equal(expected, Apps.shortName entry described)
 
+// The settings of the other pages
+
+let private REVERSE_H, V_THRESHOLD, H_THRESHOLD = "Reverse Horizontal Scroll", "Vertical scroll threshold", "Horizontal scroll threshold"
+let private TABLE, WHEEL_DELTA, V_MOVE, H_MOVE = "Accel Table", "Wheel delta", "Vertical move per notch", "Horizontal move per notch"
+let private QUICK_FIRST, QUICK_TURN, SOUND, VOLUME = "Quick first response", "Quick turn response", "Notch Sound", "Notch sound volume"
+let private ADJUSTER, VERTICAL_FIRST, FIRST_MIN = "VH Adjuster", "Prefer vertical first", "First direction threshold"
+
+let private card (d: SettingsForm.SettingsDialog) (name: string) =
+    all d.Form |> Seq.tryFind (fun c -> c :? SettingsForm.Card && c.Visible
+                                       && all c |> Seq.exists (fun l -> l :? Label && l.Visible && textOf l = name))
+
+// The settings shown in a page, and of those the ones that can be changed. "Enabled": the switch of the
+// page. The strength of the inertia: apart from its switch, in the same card.
+let private stateOf (d: SettingsForm.SettingsDialog) (page: string) (names: string list) =
+    showPage d page
+    let state (name: string) =
+        card d name |> Option.map (fun c ->
+            let input =
+                if name = "Strength" then all c |> Seq.find (fun i -> i :? SliderBox.SliderBox)
+                else all c |> Seq.find (fun i -> i :? SliderBox.SliderBox || i :? CheckBox || i :? NumericUpDown)
+            let input = if name = INERTIA then all c |> Seq.find (fun i -> i :? CheckBox) else input
+            name, input.Enabled)
+    names |> List.choose state
+
+let private SCROLL = [ REVERSE_H; V_SPEED; H_SPEED; INERTIA; "Strength"; V_THRESHOLD; H_THRESHOLD ]
+let private REAL_WHEEL = [ WHEEL_DELTA; V_MOVE; H_MOVE; QUICK_FIRST; QUICK_TURN; SOUND; VOLUME ]
+let private VH_ADJUSTER = [ "Enabled"; VERTICAL_FIRST; FIRST_MIN ]
+
+// Of all these pages with the settings common (horizontal, real wheel, inertia, VH Adjuster) and the
+// programs: the names shown and enabled, and those shown and disabled
+let private usesWith (horizontal, realWheel, inertia, adjuster) (programs: Overrides list) =
+    let mutable result = [], []
+    withDialog "Scroll" (fun () ->
+        Ctx.ForTests.setBoolean DataID.horizontalScroll horizontal
+        Ctx.ForTests.setBoolean DataID.realWheelMode realWheel
+        Ctx.ForTests.setBoolean DataID.inertialScroll inertia
+        Ctx.ForTests.setBoolean DataID.vhAdjusterMode adjuster
+        Ctx.ForTests.setBoolean DataID.notchSound true
+        set (programs |> List.mapi (fun i o -> sprintf @"C:\Apps\%d.exe" i, o))) (fun d ->
+        let states = [ yield! stateOf d "Scroll" SCROLL
+                       for name, b in stateOf d TABLE [ "Enabled" ] do yield TABLE, b
+                       yield! stateOf d REAL REAL_WHEEL
+                       for name, b in stateOf d ADJUSTER VH_ADJUSTER do yield (if name = "Enabled" then ADJUSTER else name), b ]
+        let on, off = List.partition snd states
+        result <- List.map fst on, List.map fst off)
+    result
+
+let private noOne: Overrides list = []
+let private realOnly = { noOverrides with realWheelMode = Some true }
+let private NOTCH = [ WHEEL_DELTA; V_MOVE; H_MOVE; QUICK_FIRST; QUICK_TURN; SOUND; VOLUME ]
+
 [<Fact>]
-let ``draw`` () =
-    match Environment.GetEnvironmentVariable "W10W_DRAW" with
-    | null -> ()
-    | dir ->
-        for lang, name in [ "ja", "プログラムごとの設定"; "en", PAGE ] do
-            withDialog PAGE (fun () ->
-                set [ A, noOverrides; B, { noOverrides with verticalScrollSpeed = Some 50; inertialScroll = Some true } ]) (fun d ->
-                if lang = "ja" then
-                    let programs = Ctx.programSettings.Programs
-                    loadLanguage "ja"
-                    Ctx.programSettings.SetPrograms programs
-                    d.Form.Dispose()
-                let d = if lang = "ja" then (let d = Ctx.ForTests.newSettingsDialog () in d.Show(); pump (); showPage d name; d) else d
-                for i, sel in [ 0, []; 1, [ 1 ] ] do
-                    select d sel
-                    let content = all d.Form |> Seq.pick (function :? Panel as p when p.AutoScroll -> Some p | _ -> None)
-                    content.AutoScrollPosition <- Point(0, (if i = 1 then 1000 else 0))
-                    pump ()
-                    use b = new Bitmap(d.Form.Width, d.Form.Height)
-                    d.Form.DrawToBitmap(b, Rectangle(Point.Empty, d.Form.Size))
-                    b.Save(Path.Combine(dir, sprintf "ps-%s%d.png" lang i))
-                d.Form.Dispose())
+let ``with no program the settings of the other pages are by those of all`` () =
+    Assert.Equal((([ REVERSE_H; V_SPEED; H_SPEED; INERTIA; V_THRESHOLD; H_THRESHOLD; TABLE; ADJUSTER ], [])),
+                 usesWith (true, false, false, false) noOne)
+    Assert.Equal((([ REVERSE_H; V_THRESHOLD; H_THRESHOLD ] @ NOTCH @ [ ADJUSTER ],
+                   [ V_SPEED; H_SPEED; INERTIA; "Strength"; TABLE ])),
+                 usesWith (true, true, true, false) noOne)
+    Assert.Equal((([ V_SPEED; INERTIA; V_THRESHOLD; TABLE ], [ ADJUSTER ])), usesWith (false, false, false, true) noOne)
+    Assert.Equal((([ REVERSE_H; V_SPEED; H_SPEED; INERTIA; TABLE; ADJUSTER; VERTICAL_FIRST; FIRST_MIN ], [ V_THRESHOLD; H_THRESHOLD ])),
+                 usesWith (true, false, false, true) noOne)
+    // A program with no setting of its own changes nothing
+    Assert.Equal(usesWith (false, true, false, true) noOne, usesWith (false, true, false, true) [ noOverrides ])
+
+[<Fact>]
+let ``a setting used only in the scroll of a program is shown and can be changed`` () =
+    // Real Wheel Mode of a program
+    Assert.Equal((([ REVERSE_H; V_SPEED; H_SPEED; INERTIA; V_THRESHOLD; H_THRESHOLD; TABLE ] @ NOTCH @ [ ADJUSTER ], [])),
+                 usesWith (true, false, false, false) [ realOnly ])
+    // Out of it, the horizontal scroll and VH Adjuster with it
+    Assert.Equal((([ REVERSE_H; V_SPEED; H_SPEED; INERTIA; V_THRESHOLD; TABLE ] @ (NOTCH |> List.except [ H_MOVE ])
+                   @ [ ADJUSTER; VERTICAL_FIRST; FIRST_MIN ], [ H_THRESHOLD; H_MOVE ])),
+                 usesWith (false, true, false, true) [ { noOverrides with horizontalScroll = Some true; realWheelMode = Some false } ])
+
+[<Fact>]
+let ``both conditions of a setting are to be of the same scroll`` () =
+    // The horizontal scroll in one, Real Wheel Mode in another: no horizontal notch
+    let on, off = usesWith (true, false, false, false) [ { realOnly with horizontalScroll = Some false } ]
+    Assert.Contains(V_MOVE, on)
+    Assert.Equal<string list>([ H_MOVE ], off)
+    let _, off = usesWith (false, false, false, false) [ realOnly; { noOverrides with horizontalScroll = Some true } ]
+    Assert.Equal<string list>([ H_MOVE ], off)
+    // The horizontal speed: out of Real Wheel Mode in the scroll with the horizontal one
+    let on, off = usesWith (false, false, false, false) [ { realOnly with horizontalScroll = Some true } ]
+    Assert.Contains(V_SPEED, on)
+    Assert.Equal<string list>([ H_SPEED ], off)
+
+[<Fact>]
+let ``the threshold of a program without the horizontal scroll can be changed, VH Adjuster not used there`` () =
+    let on, off = usesWith (true, false, false, true) [ { noOverrides with horizontalScroll = Some false } ]
+    Assert.Contains(V_THRESHOLD, on)
+    Assert.Equal<string list>([ H_THRESHOLD ], off)
+
+[<Fact>]
+let ``a setting is not used by a program with its own`` () =
+    let own = { noOverrides with verticalScrollSpeed = Some 50; horizontalScrollSpeed = Some 50; inertialScroll = Some true
+                                 realWheelMode = Some false }
+    // Real Wheel Mode for all: the strength of the program only, not its speeds nor the switch
+    let on, off = usesWith (true, true, false, false) [ own ]
+    Assert.Contains("Strength", on)
+    Assert.Contains(TABLE, on)
+    Assert.Equal<string list>([ V_SPEED; H_SPEED; INERTIA ], off)
+    // One more without them
+    let on, off = usesWith (true, true, false, false) [ own; { noOverrides with realWheelMode = Some false } ]
+    for name in [ V_SPEED; H_SPEED; INERTIA; "Strength" ] do Assert.Contains(name, on)
+    Assert.Empty(off)
+    // The horizontal scroll only in programs with their own speed of it: that of all is not shown
+    let withH = { noOverrides with horizontalScroll = Some true; horizontalScrollSpeed = Some 50 }
+    let shown (programs: Overrides list) = let on, off = usesWith (false, false, false, false) programs in on @ off
+    Assert.DoesNotContain(H_SPEED, shown [ withH; withH ])
+    Assert.Contains(REVERSE_H, shown [ withH; withH ])
+    Assert.Contains(H_SPEED, shown [ withH; { withH with horizontalScrollSpeed = None } ])
+
+[<Fact>]
+let ``the other pages follow a setting chosen for a program`` () =
+    withPrograms [ A, noOverrides ] (fun d ->
+        select d [ 0 ]
+        let notch () = stateOf d REAL [ V_MOVE ]
+        Assert.Empty(notch ())
+        showPage d PAGE
+        choose d REAL 1
+        Assert.Equal<(string * bool) list>([ V_MOVE, true ], notch ())
+        showPage d PAGE
+        choose d REAL 0
+        Assert.Empty(notch ()))

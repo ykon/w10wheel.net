@@ -1502,7 +1502,7 @@ let initScroll (hasPoint: bool) =
             |> Option.defaultValue common
         else
             common
-    vhAdjusting <- settings.horizontal && Ctx.isVhAdjusterEnabled()
+    vhAdjusting <- Ctx.usesVhAdjuster settings
     initFuncs settings
 
     if Ctx.isAccelTable() then
