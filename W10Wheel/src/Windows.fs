@@ -1347,61 +1347,48 @@ let private initStdMode () =
     horizontalThreshold <- Ctx.getHorizontalThreshold()
     sendWheelStdIfHorizontal <- if Ctx.isHorizontalScroll() then sendWheelStdHorizontal else sendWheelStdNone
 
-// The program of a process in a list (Ctx.ProgramList): by its path, or by its app (a packaged
-// program, or the CoreWindow of a UWP app), each looked up only if one of its kind is in the list
-let private isListedProcess (list: Ctx.ProgramList) (processId: uint32): bool =
-    let byPath () =
-        list.HasPaths &&
-        match Host.fullPathOfProcess processId with
-        | Some path -> list.ContainsPath path
-        | None -> false
-    let byApp () =
-        list.HasApps &&
-        match Host.appIdOfProcess processId with
-        | Some id -> list.ContainsApp id
-        | None -> false
-    byPath () || byApp ()
+// What the program of a process has in a list (Ctx.ProgramLookup): by its path, or by its app (a
+// packaged program, or the CoreWindow of a UWP app), each looked up only if one of its kind is in
+// the list
+let private findProcess (list: Ctx.ProgramLookup<'a>) (processId: uint32): 'a option =
+    let byPath () = if list.HasPaths then Host.fullPathOfProcess processId |> Option.bind list.OfPath else None
+    let byApp () = if list.HasApps then Host.appIdOfProcess processId |> Option.bind list.OfApp else None
+    byPath () |> Option.orElseWith byApp
 
-// A frame of a UWP app (of ApplicationFrameHost.exe) whose app is in a list
-let private isListedFrame (list: Ctx.ProgramList) (hWnd: nativeint): bool =
-    list.HasApps &&
-    match Host.appIdOfFrame hWnd with
-    | Some id -> list.ContainsApp id
-    | None -> false
+// What the app of a frame of a UWP app (of ApplicationFrameHost.exe) has in a list
+let private findFrame (list: Ctx.ProgramLookup<'a>) (hWnd: nativeint): 'a option =
+    if list.HasApps then Host.appIdOfFrame hWnd |> Option.bind list.OfApp else None
 
-// Whether a window found at a point (WindowFromPoint, 0 if none; the point of the hook: physical
-// coordinates, as WindowFromPoint takes them, W10Wheel being per-monitor DPI aware) is of a program
-// in a list (e.g. Ctx.exclusions), the one the input goes to. The program of its top-level window too, if it is another: a child window can
+// What the program of a window has in a list (e.g. Ctx.exclusions), None if it is not in it. The
+// window: one found at a point (WindowFromPoint, 0 if none; the point of the hook: physical
+// coordinates, as WindowFromPoint takes them, W10Wheel being per-monitor DPI aware), the one the
+// input goes to. The program of its top-level window next, if it is another: a child window can
 // be of another process, e.g. the content of WebView2 (msedgewebview2.exe) in the window of an app.
 // A UWP app: the window found is often of ApplicationFrameHost.exe (its frame, the top-level
 // window), not of the app: the app of the frame (Host.appIdOfFrame) is looked up then. It runs in
 // the hook (e.g. at a down of a trigger only): with an empty list (e.g. no program excluded, the
 // default), nothing is looked up; with no app in it, only the paths.
-let private isListedWindow (list: Ctx.ProgramList) (hWnd: nativeint): bool =
-    if hWnd = IntPtr.Zero then
-        false
+let private findWindow (list: Ctx.ProgramLookup<'a>) (hWnd: nativeint): 'a option =
+    if hWnd = IntPtr.Zero || not list.HasAny then
+        None
     else
+        let ofProcess pid = if pid <> 0u then findProcess list pid else None
         let pid = Host.processIdOfWindow hWnd
-        if pid <> 0u && isListedProcess list pid then
-            true
-        else
+        ofProcess pid |> Option.orElseWith (fun () ->
             let root = Host.rootWindow hWnd
             let root = if root = IntPtr.Zero then hWnd else root
             let rootPid = if root = hWnd then pid else Host.processIdOfWindow root
-            (rootPid <> pid && rootPid <> 0u && isListedProcess list rootPid) || isListedFrame list root
-
-// The same for the window at pt, found only if the list has any. Not for a window whose scroll bar
-// is looked for then (initHScroll): found again, it could be another meanwhile (e.g. a popup).
-let private isListedWindowAt (list: Ctx.ProgramList) (pt: WinAPI.POINT): bool =
-    list.HasAny && isListedWindow list (Host.windowFromPoint pt)
+            (if rootPid <> pid then ofProcess rootPid else None)
+            |> Option.orElseWith (fun () -> findFrame list root))
 
 // The window at pt is of an excluded program (Ctx.exclusions)
 let isExcludedWindowAt (pt: WinAPI.POINT): bool =
-    isListedWindowAt Ctx.exclusions pt
+    let list = Ctx.exclusions.Lookup
+    list.HasAny && (findWindow list (Host.windowFromPoint pt)).IsSome
 
 // For the keyboard trigger: the window under the cursor, where it scrolls
 let isExcludedWindowAtCursor (): bool =
-    if not Ctx.exclusions.HasAny then
+    if not Ctx.exclusions.Lookup.HasAny then
         false
     else
         match Host.getCursorPos () with
@@ -1479,11 +1466,11 @@ let private hScrollTargetOf (hWnd: nativeint): HScrollTarget option =
 let private initHScroll (hasPoint: bool) =
     hScrollRest <- 0L
     hScrollTarget <-
-        if hasPoint && Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.HasAny then
+        if hasPoint && Ctx.isHorizontalScroll() && Ctx.hScrollPrograms.Lookup.HasAny then
             // The window found once: the one in the list is the one scrolled
             let pt = WinAPI.POINT(fst scrollStartPoint, snd scrollStartPoint)
             let hWnd = Host.windowFromPoint pt
-            if isListedWindow Ctx.hScrollPrograms hWnd then hScrollTargetOf hWnd else None
+            if (findWindow Ctx.hScrollPrograms.Lookup hWnd).IsSome then hScrollTargetOf hWnd else None
         else
             None
     if hScrollTarget.IsSome then

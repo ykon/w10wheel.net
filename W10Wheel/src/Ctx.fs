@@ -197,42 +197,50 @@ type private Pause() =
     static member toggleMode () =
         Pause.Mode <- not mode
 
+// What programs have in a list (e.g. their settings), looked up by their paths and by their AUMIDs,
+// without case (Apps.entryComparer: as Windows compares them). Never changed: replaced as a whole by
+// its list, the hooks read it as it is when they read it.
+type ProgramLookup<'a>(entries: (string * 'a)[]) =
+    let paths = Dictionary<string, 'a>(Apps.entryComparer)
+    let apps = Dictionary<string, 'a>(Apps.entryComparer)
+    do
+        for (entry, value) in entries do
+            match Apps.appIdOfEntry entry with
+            | Some(id) -> apps.TryAdd(id, value) |> ignore
+            | None -> paths.TryAdd(entry, value) |> ignore
+    static let find (d: Dictionary<string, 'a>) (key: string) =
+        match d.TryGetValue key with
+        | true, value -> Some value
+        | _ -> None
+
+    // None (e.g. no program excluded, the default): nothing is looked up
+    member _.HasAny = paths.Count > 0 || apps.Count > 0
+
+    // No path (only apps): the paths of the windows are not looked up
+    member _.HasPaths = paths.Count > 0
+
+    member _.OfPath (path: string): 'a option = find paths path
+
+    // No app: the AUMIDs of the windows are not looked up (only the paths)
+    member _.HasApps = apps.Count > 0
+
+    member _.OfApp (appId: string): 'a option = find apps appId
+
 // A list of programs (e.g. those in whose windows the triggers do nothing), each in a file of its
 // own (see ProgramListFile): their entries (Apps: the full paths of their .exe, and the apps by
-// their AUMID) in the order they were added (as the settings dialog shows them), and the paths and
-// the AUMIDs looked up without case (Apps.entryComparer: as Windows compares them). All replaced as
-// a whole, never changed: the hooks read the lookups as they are when they read them.
-type private ProgramLookup = { paths: HashSet<string>; apps: HashSet<string> }
-
+// their AUMID) in the order they were added (as the settings dialog shows them).
 type ProgramList(name: string) =
     [<VolatileField>]
     let mutable programs: string[] = [||]
     [<VolatileField>]
-    let mutable lookup: ProgramLookup =
-        { paths = HashSet<string>(Apps.entryComparer)
-          apps = HashSet<string>(Apps.entryComparer) }
+    let mutable lookup = ProgramLookup<unit>([||])
 
-    // A full path is written as Windows gives the path of a process (e.g. "/" as "\", "..", the
-    // spaces at its ends): a relative one (e.g. written in the file by hand) is kept as it is, it
-    // would be taken from the current folder. The empty ones and those already in are dropped. The
-    // quotes around a path are dropped (e.g. pasted from Copy as path of Explorer): no path can
-    // have one. An app's entry is kept as Apps writes it.
+    // As Apps.normalizeEntry writes them. The empty ones and those already in are dropped.
     let setPrograms (entries: string[]) =
-        let normalize (entry: string) =
-            let p = entry.Trim().Trim('"').Trim()
-            match Apps.normalizeAppEntry p with
-            | Some(app) -> app
-            | None -> if Path.IsPathFullyQualified(p) then (try Path.GetFullPath(p) with _ -> p) else p
         let set = HashSet<string>(Apps.entryComparer)
-        let es = entries |> Array.map normalize |> Array.filter (fun e -> e <> "" && set.Add e)
-        let paths = HashSet<string>(Apps.entryComparer)
-        let apps = HashSet<string>(Apps.entryComparer)
-        for e in es do
-            match Apps.appIdOfEntry e with
-            | Some(id) -> apps.Add(id) |> ignore
-            | None -> paths.Add(e) |> ignore
+        let es = entries |> Array.map Apps.normalizeEntry |> Array.filter (fun e -> e <> "" && set.Add e)
         programs <- es
-        lookup <- { paths = paths; apps = apps }
+        lookup <- ProgramLookup(es |> Array.map (fun e -> e, ()))
 
     member _.Programs = programs
 
@@ -241,18 +249,7 @@ type ProgramList(name: string) =
         Debug.WriteLine(sprintf "set %s: %A" name entries)
         InputThread.invoke (fun () -> setPrograms entries)
 
-    // None (e.g. no program excluded, the default): nothing is looked up
-    member _.HasAny = let l = lookup in l.paths.Count > 0 || l.apps.Count > 0
-
-    // No path (only apps): the paths of the windows are not looked up
-    member _.HasPaths = lookup.paths.Count > 0
-
-    member _.ContainsPath (path: string) = lookup.paths.Contains path
-
-    // No app: the AUMIDs of the windows are not looked up (only the paths)
-    member _.HasApps = lookup.apps.Count > 0
-
-    member _.ContainsApp (appId: string) = lookup.apps.Contains appId
+    member _.Lookup = lookup
 
 // The programs in whose windows the triggers do nothing
 let exclusions = ProgramList("exclusions")
@@ -266,6 +263,26 @@ let hScrollPrograms = ProgramList("hscroll")
 
 let getHScrollPrograms () = hScrollPrograms.Programs
 let setHScrollPrograms (entries: string[]) = hScrollPrograms.SetPrograms entries
+
+// The programs with settings of their own (ProgramSettings), in the order they were added, looked up
+// when scroll mode starts (Windows.initScroll). Replaced as a whole, as ProgramList.
+type ProgramSettingsList() =
+    [<VolatileField>]
+    let mutable programs: (string * ProgramSettings.Overrides)[] = [||]
+    [<VolatileField>]
+    let mutable lookup = ProgramLookup<ProgramSettings.Overrides>([||])
+
+    member _.Programs = programs
+
+    member _.SetPrograms (ps: (string * ProgramSettings.Overrides)[]) =
+        Debug.WriteLine(sprintf "set programs: %A" ps)
+        InputThread.invoke (fun () ->
+            programs <- ps
+            lookup <- ProgramLookup(ps))
+
+    member _.Lookup = lookup
+
+let programSettings = ProgramSettingsList()
 
 // MouseWorks by Kensington (DefaultAccelThreshold, M5, M6, M7, M8, M9)
 // http://www.nanayojapan.co.jp/support/help/tmh00017.htm
@@ -1716,16 +1733,18 @@ let private saveDefaults () =
 let mutable private endWaitIfExcluded: unit -> unit = ignore
 let setEndWaitIfExcluded f = endWaitIfExcluded <- f
 
-// A list of programs of the properties (ProgramList), in a file of its own (Properties.getListPath
-// with ext), as it was read from it, or last stored: written when they differ (storeList). Its file
-// not found: the defaults. If the file could not be read (not loaded, e.g. locked by another
-// program): none (kept at a Reload, see loadList), and its changes are not stored (they would
-// replace the file), which the settings dialog tells (notRead, notSaved).
+// A list of programs of the properties (ProgramList, or ProgramSettingsList), in a file of its own
+// (Properties.getListPath with ext), as it was read from it, or last stored: written when they
+// differ (storeList). Its file not found: the defaults. If the file could not be read (not loaded,
+// e.g. locked by another program): none (kept at a Reload, see loadList), and its changes are not
+// stored (they would replace the file), which the settings dialog tells (notRead, notSaved).
 type private ProgramListFile =
-    { list: ProgramList
+    { // The lines of the file for the list as it runs, and the list set from lines
+      get: unit -> string[]
+      set: string[] -> unit
       ext: string
       defaults: string[]
-      // Run on the input thread with the list set by a load, in the same step
+      // Run on the input thread with the list set by a load (or by Reset to defaults), in the same step
       onLoad: unit -> unit
       notRead: string
       notSaved: string
@@ -1741,10 +1760,16 @@ type private ProgramListFile =
     member self.Path (name: string) = Properties.getListPath self.ext name
 
     // Its changes are not stored yet (or could not be)
-    member self.Unstored = self.rewrite || self.list.Programs <> self.stored
+    member self.Unstored = self.rewrite || self.get () <> self.stored
 
-let private newListFile list ext defaults onLoad notRead notSaved =
-    { list = list; ext = ext; defaults = defaults; onLoad = onLoad; notRead = notRead; notSaved = notSaved
+    // Set by a load, or by Reset to defaults
+    member self.Load (lines: string[]) =
+        InputThread.invoke (fun () ->
+            self.set lines
+            self.onLoad ())
+
+let private newListFile get set ext defaults onLoad notRead notSaved =
+    { get = get; set = set; ext = ext; defaults = defaults; onLoad = onLoad; notRead = notRead; notSaved = notSaved
       file = { loaded = false; loadError = None; storeError = None }
       stored = [||]; rewrite = false; name = None }
 
@@ -1754,7 +1779,7 @@ let private newListFile list ext defaults onLoad notRead notSaved =
 // handled with the list running then: its scroll would go on, and its wait start one, in a program
 // excluded now.
 let private exclusionsFile =
-    newListFile exclusions Properties.EXCLUSIONS_EXT [||]
+    newListFile getExcludedPrograms setExcludedPrograms Properties.EXCLUSIONS_EXT [||]
                 (fun () -> endWaitIfExcluded (); exitScrollMode ())
                 "The exclusions file could not be read: changes are not saved"
                 "The changes could not be saved to the exclusions file"
@@ -1763,14 +1788,25 @@ let private exclusionsFile =
 // An empty list is written (an empty file), not deleted: Explorer removed stays removed. Set as it
 // is: the window scrolled is found when scroll mode starts (Windows.initHScroll).
 let private hScrollFile =
-    newListFile hScrollPrograms Properties.HSCROLL_EXT
+    newListFile getHScrollPrograms setHScrollPrograms Properties.HSCROLL_EXT
                 [| Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe") |]
                 ignore
                 "The H-Scroll Compatibility file could not be read: changes are not saved"
                 "The changes could not be saved to the H-Scroll Compatibility file"
 
+// The settings of the programs: none by default. Set by a load with scroll mode left, as the excluded
+// programs are: a scroll started since applyProperties has left it would keep the settings of the
+// list running then until it ends.
+let private programSettingsFile =
+    newListFile (fun () -> ProgramSettings.toLines programSettings.Programs)
+                (fun lines -> programSettings.SetPrograms (ProgramSettings.parse lines))
+                Properties.PROGRAMS_EXT [||]
+                (fun () -> exitScrollMode ())
+                "The program settings file could not be read: changes are not saved"
+                "The changes could not be saved to the program settings file"
+
 // The lists of the properties, in this order (e.g. the lists written by addProperties)
-let private programListFiles = [ exclusionsFile; hScrollFile ]
+let private programListFiles = [ exclusionsFile; hScrollFile; programSettingsFile ]
 
 // With the properties of name (applyLoaded: they are loaded). If the file cannot be read (e.g.
 // being written by an editor, or scanned), at a Reload (the same properties): the list running is
@@ -1787,19 +1823,15 @@ let private loadList (f: ProgramListFile) (name: string) (written: string[] opti
                | None -> Properties.readList (f.Path name) f.defaults)
         with e ->
             Error e
-    let apply (paths: string[]) =
-        InputThread.invoke (fun () ->
-            f.list.SetPrograms paths
-            f.onLoad ())
     match read with
     | Ok paths ->
         f.file.storeError <- None
         f.rewrite <- false
-        apply paths
+        f.Load paths
         f.file.loaded <- true
         f.file.loadError <- None
-        // As they run (SetPrograms drops the duplicates): not written again until changed
-        f.stored <- f.list.Programs
+        // As they run (e.g. the duplicates dropped): not written again until changed
+        f.stored <- f.get ()
     | Error e ->
         Debug.WriteLine(sprintf "loadList (%s): %s" f.ext e.Message)
         f.file.loaded <- false
@@ -1807,14 +1839,14 @@ let private loadList (f: ProgramListFile) (name: string) (written: string[] opti
         if f.name <> Some name then
             f.file.storeError <- None
             f.rewrite <- false
-            apply [||]
+            f.Load [||]
             f.stored <- [||]
     f.name <- Some name
 
 // With the settings (storeProperties), for the properties of name: only if they have been loaded and
 // have changed. The whole file written, or deleted if the list is the defaults.
 let private storeList (f: ProgramListFile) (name: string) =
-    let current = f.list.Programs
+    let current = f.get ()
     if f.file.loaded && f.Unstored then
         try
             Properties.writeList (f.Path name) f.defaults current
@@ -2106,7 +2138,7 @@ let private addProperties (owner: IWin32Window) =
                     with
                         | Properties.FileExists _ ->
                             raise (IOException(sprintf "%s: %s" (convLang "Properties of this name already exist") name))
-                let lists = programListFiles |> List.map (fun f -> f.list.Programs)
+                let lists = programListFiles |> List.map (fun f -> f.get ())
                 try
                     // The lists of programs running too (the defaults: the file of earlier
                     // properties of this name, deleted outside W10Wheel, is deleted)
@@ -2479,7 +2511,7 @@ let private resetToDefaults () =
     // The lists of programs back to their defaults (no program excluded): their files deleted,
     // also if a list was as its defaults (the file may have been made since it was read)
     for f in programListFiles do
-        f.list.SetPrograms f.defaults
+        f.Load f.defaults
         f.rewrite <- true
     // All the settings written (not only those changed in W10Wheel: one edited in the file and
     // not reloaded would stay), the other lines of the file kept. Not the custom table, which is

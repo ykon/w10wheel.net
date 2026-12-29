@@ -60,6 +60,16 @@ let appIdOfEntry (entry: string): string option =
 let normalizeAppEntry (entry: string): string option =
     appIdOfEntry entry |> Option.map entryOfApp
 
+// An entry as the lists of programs keep it ("" if it is empty). A full path is written as Windows
+// gives the path of a process (e.g. "/" as "\", "..", the spaces at its ends): a relative one (e.g.
+// written in the file by hand) is kept as it is, it would be taken from the current folder. The
+// quotes around a path are dropped (e.g. pasted from Copy as path of Explorer): no path can have one.
+let normalizeEntry (entry: string): string =
+    let p = entry.Trim().Trim('"').Trim()
+    match normalizeAppEntry p with
+    | Some(app) -> app
+    | None -> if Path.IsPathFullyQualified(p) then (try Path.GetFullPath(p) with _ -> p) else p
+
 // The shell item of an app (shell:AppsFolder\<AUMID>, as the Start menu lists them): None if it
 // is not installed (for this user)
 let private withAppItem (appId: string) (f: nativeint -> 'a option): 'a option =
