@@ -115,7 +115,7 @@ Choose **Settings...** in the tray menu. Changes are applied and saved immediate
 - Each setting has a short explanation. Hover over a switch, a number or a list to see its name in the settings file.
 - To find a setting, type its name, part of its explanation or its name in the settings file into the box at the top left (Ctrl+F goes to the box, Esc ends the search).
 - Settings that do not apply to your current choices are hidden. For example, Dragged Lock appears when a Drag trigger is chosen.
-- **Reset to defaults** resets the settings of the selected settings file, and its lists of Program Settings, Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start and button remapping are kept.
+- **Reset to defaults** resets the settings of the selected settings file, and its lists of Program Settings, Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start, the target devices and button remapping are kept.
 - On Windows 11, the dialogs follow the dark or light mode of Windows. After the mode is changed, close all the open dialogs and open them again. On Windows 10, they are always light.
 
 All the settings are in the [list of settings](#list-of-settings).
@@ -172,6 +172,16 @@ Keys sent by other software are not triggers. This includes keys from password m
 ### Middle click with a trigger
 
 With **Send MiddleClick** on, pressing the trigger Middle, X1 or X2 while holding Shift, Ctrl or Alt sends a middle click.
+
+### Choosing the devices
+
+If you use a mouse together with a trackball, you can scroll with only one of them. On the Target Devices page, turn off the device that you do not want to scroll with: its buttons are no longer triggers and work as usual.
+
+- Move a device to find it in the list: it is marked **In use**. Wireless ones are often shown by the name of their receiver.
+- Devices of the same model cannot be set separately.
+- In scroll mode, the cursor does not move with any of the devices. Any button ends a locked scroll mode, also that of a device turned off.
+- The keyboard trigger works as usual, but only the devices turned on scroll.
+- When you use two devices at the same moment, one may be taken for the other.
 
 ## Features
 
@@ -317,7 +327,7 @@ The program may be running as administrator. See [Running as administrator](#run
 
 If only inactive windows do not scroll, check the Windows option that scrolls inactive windows (see [Requirements](#requirements)).
 
-If the triggers do not work in any window, another program may be taking the input first. Turn **Pause** on and off, and see [Using with other software](#using-with-other-software).
+If the triggers do not work in any window, check that the device is on in [Target Devices](#choosing-the-devices). Otherwise, another program may be taking the input first. Turn **Pause** on and off, and see [Using with other software](#using-with-other-software).
 
 ### It does not scroll horizontally
 
@@ -379,12 +389,13 @@ You can also switch with **Properties** in the tray menu, or with `W10Wheel.exe 
 | Excluded programs | `.W10Wheel.exclusions` | `.W10Wheel.Test.exclusions` |
 | H-Scroll Compatibility | `.W10Wheel.hscroll` | `.W10Wheel.Test.hscroll` |
 | Button remapping | `.W10Wheel.remap` | (shared by all the sets) |
+| Target devices | `.W10Wheel.devices` | (shared by all the sets) |
 
 A name cannot start with `--`, have spaces at either end or characters not allowed in file names, or be `Default` (case-insensitive).
 
 ### Editing the files
 
-The files are text files in UTF-8. After editing one while W10Wheel is running, click **Reload** in the settings dialog or run `W10Wheel.exe --sendReloadProp`. `.W10Wheel.remap` is the exception: it is read again only when W10Wheel is restarted.
+The files are text files in UTF-8. After editing one while W10Wheel is running, click **Reload** in the settings dialog or run `W10Wheel.exe --sendReloadProp`. `.W10Wheel.remap` and `.W10Wheel.devices` are the exceptions: they are read again only when W10Wheel is restarted.
 
 - **`.properties`**: `name=value` on each line, with the names in the [list of settings](#list-of-settings). In an existing file, W10Wheel writes only the settings you change in the dialogs, so your other lines and comments (after `#`) are kept.
 - **`.programs`**: for each program, a line with the program between `[` and `]`, and under it the settings to change as `name=value`. The program is written as in `.exclusions`. The names are `horizontalScroll`, `verticalScrollSpeed`, `horizontalScrollSpeed`, `inertialScroll` and `realWheelMode`, with the same values as in `.properties`. A setting that is not written follows the global setting. Comments cannot be used.
@@ -397,12 +408,13 @@ The files are text files in UTF-8. After editing one while W10Wheel is running, 
 
 - **`.exclusions`** and **`.hscroll`**: one program on each line, the full path of an `.exe` or `aumid:` followed by the ID of an app (AUMID). Comments cannot be used. Without a `.hscroll` file, only Explorer is in the list. An empty one means no program.
 - **`.remap`**: `name=value` on each line too, with `enabled` (`true` / `false`), and `left`, `right`, `middle`, `x1` and `x2` with what the button becomes: `NoChange`, `Left`, `Right`, `Middle`, `X1`, `X2` or `Disabled`. If a value is not valid, or no button is left for Left or Right, remapping is off. **Apply** in the remap dialog writes the whole file again, so comments are not kept.
+- **`.devices`**: for each device turned off, a line with its hardware ID between `[` and `]` (the ID shown on the Target Devices page), and under it `scroll=false`. A device that is not written is used for scrolling. Comments cannot be used.
 
 ## List of settings
 
 The settings by page of the settings dialog, with their names in the `.properties` file. A setting without other values listed is `true` or `false`.
 
-[Auto start](#auto-start), registered in Task Scheduler, is not listed here, nor are Program Settings, Excluded Programs, H-Scroll Compatibility and button remapping, which have files of their own.
+[Auto start](#auto-start), registered in Task Scheduler, is not listed here, nor are Target Devices, Program Settings, Excluded Programs, H-Scroll Compatibility and button remapping, which have files of their own.
 
 ### General
 
