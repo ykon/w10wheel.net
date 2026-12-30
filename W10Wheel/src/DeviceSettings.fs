@@ -130,9 +130,12 @@ let setScroll (id: string) (b: bool): unit =
 let mutable private stored: string[] = [||]
 let mutable private loaded = false
 let mutable private storeError: exn option = None
+// How many times the file was written, for the dialog: whether it could be since an error
+let mutable private writes = 0
 
 let isLoaded () = loaded
 let getStoreError () = storeError
+let getWrites () = writes
 let isUnstored () = loaded && toLines (getEntries ()) <> stored
 
 let load (): unit =
@@ -157,6 +160,7 @@ let store (): unit =
             Properties.writeList (getFilePath ()) [||] lines
             stored <- lines
             storeError <- None
+            writes <- writes + 1
         with e ->
             Debug.WriteLine("DeviceSettings.store: " + e.Message)
             storeError <- Some e
@@ -173,6 +177,7 @@ let tryStore (entries: Entry[]): Result<unit, exn> =
         Properties.writeList (getFilePath ()) [||] lines
         stored <- lines
         storeError <- None
+        writes <- writes + 1
         Ok ()
     with e ->
         Debug.WriteLine("DeviceSettings.tryStore: " + e.Message)

@@ -203,13 +203,10 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     let DEVICES_NOT_SAVED = "The changes could not be saved to the devices file"
     // What the last Apply could not write, while there are changes left for that file
     let mutable notSaved: string option = None
+    // The writes of the file of the devices then (DeviceSettings.getWrites)
+    let mutable writesThen = 0
 
-    let switched (id: string) (b: bool) =
-        setScroll id b
-        // The file could be written now
-        if notSaved = Some DEVICES_NOT_SAVED && (DeviceSettings.getStoreError ()).IsNone then notSaved <- None
-
-    let deviceList = DeviceList.DeviceList(switched, fonts.SetSmall, cardColor)
+    let deviceList = DeviceList.DeviceList(setScroll, fonts.SetSmall, cardColor)
 
     let withRefreshing f =
         refreshing <- true
@@ -371,8 +368,8 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
         let errors = draftErrors ()
 
-        // Nothing left to be saved in that file
-        if notSaved = Some DEVICES_NOT_SAVED && (changedDevices ()).IsEmpty
+        // Nothing left to be saved in that file, or it has been written since (by the first tab)
+        if notSaved = Some DEVICES_NOT_SAVED && ((changedDevices ()).IsEmpty || DeviceSettings.getWrites () <> writesThen)
            || notSaved = Some REMAP_NOT_SAVED && not (isEnabledDirty () || isCommonDirty ()) then
             notSaved <- None
         applyButton.Enabled <- admin && isDirty () && errors.IsEmpty
@@ -654,6 +651,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             | Remap.ApplyError.Refused _ -> updateState ()
             | Remap.ApplyError.DevicesNotStored e ->
                 notSaved <- Some DEVICES_NOT_SAVED
+                writesThen <- DeviceSettings.getWrites ()
                 updateState ()
                 showSaveError DEVICES_NOT_SAVED (e.Message + "\n" + conv "Nothing was applied.")
             | Remap.ApplyError.CommonNotStored(e, hasAppliedDevices) ->

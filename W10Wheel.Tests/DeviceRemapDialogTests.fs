@@ -519,13 +519,18 @@ let ``an error of a file is told no more once nothing is left to be saved in it,
             select d 1
             d.EnabledCheck.Checked <- true
             choose d NONE
-            failing (devicesPath ()) (fun () ->
-                Assert.False(d.TryApply ())
-                Assert.Equal(DEVICES, d.StatusText ()))
-            // Not applied yet, but the file can be written: by the other tab
             let rec all (c: Control): Control seq = seq { yield c; for x in c.Controls do yield! all x }
             let switch = all d.ListPanel |> Seq.pick (function :? CheckBox as c -> Some c | _ -> None)
-            d.SelectTab DeviceForm.Tab.Devices
+            failing (devicesPath ()) (fun () ->
+                Assert.False(d.TryApply ())
+                Assert.Equal(DEVICES, d.StatusText ())
+                // Switched off and on again by the other tab: as stored, but nothing was written
+                d.SelectTab DeviceForm.Tab.Devices
+                for isOn in [ false; true ] do
+                    switch.Checked <- isOn
+                    pump ()
+                    Assert.Equal(DEVICES, d.StatusText ()))
+            // Not applied yet, but the file can be written: by the other tab
             switch.Checked <- false
             pump ()
             Assert.Equal(1, devicesFile () |> List.filter ((=) "scroll=false") |> List.length)
