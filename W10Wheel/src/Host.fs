@@ -165,7 +165,8 @@ let mutable hardwareId: string -> string option =
             let mutable node = 0u
             let mutable size = uint32 BUFFER_SIZE
             if WinAPI.CM_Get_Device_Interface_PropertyW(path, &instanceKey, &kind, buffer, &size, 0u) <> 0u
-               || WinAPI.CM_Locate_DevNodeW(&node, text size, 0u) <> 0u then
+               // An empty ID would be that of the root of all the devices
+               || text size = "" || WinAPI.CM_Locate_DevNodeW(&node, text size, 0u) <> 0u then
                 None
             else
                 size <- uint32 BUFFER_SIZE
