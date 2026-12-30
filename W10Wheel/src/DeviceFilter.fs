@@ -32,10 +32,11 @@ type private Press =
 let private ofScrolling = Array.create Remap.BUTTON_COUNT NotPressed
 let private ofOthers = Array.create Remap.BUTTON_COUNT NotPressed
 
-// The device that started the wait in progress, and the scroll mode (none by the keyboard), with the
-// one it started (EventWaiter.waitId, Ctx.getScrollId)
+// The device that started the wait in progress, and those that started the scroll mode (none by the
+// keyboard), with the one they started (EventWaiter.waitId, Ctx.getScrollId): the double trigger may be
+// pressed on two, each of which holds it
 let mutable private waitStarter = struct (0, IntPtr.Zero)
-let mutable private scrollStarter = struct (0, IntPtr.Zero)
+let mutable private scrollStarters = struct (0, IntPtr.Zero, IntPtr.Zero)
 
 let forgetPresses () =
     Array.fill ofScrolling 0 ofScrolling.Length NotPressed
@@ -104,16 +105,17 @@ let actionOfButton (button: int) (isDown: bool) (info: HookInfo) (device: native
     elif isDown then down button device
     else up button device
 
-// After the triggers have handled a button of a device: whether it started a wait or scroll mode
+// After the triggers have handled a button of a device (0 if not told apart): whether it started a wait
+// or scroll mode
 let handledButton (device: nativeint) =
-    if Devices.isMatching () then
-        let wait = EventWaiter.waitId ()
-        let struct (known, _) = waitStarter
-        if wait <> 0 && wait <> known then waitStarter <- struct (wait, device)
-        let scroll = Ctx.getScrollId ()
-        let struct (known, _) = scrollStarter
-        if scroll <> 0 && scroll <> known && not (Ctx.isKeyboardScrollMode ()) then
-            scrollStarter <- struct (scroll, device)
+    let wait = EventWaiter.waitId ()
+    let struct (known, first) = waitStarter
+    if wait <> 0 && wait <> known then waitStarter <- struct (wait, device)
+    let scroll = Ctx.getScrollId ()
+    let struct (known, _, _) = scrollStarters
+    if scroll <> 0 && scroll <> known && not (Ctx.isKeyboardScrollMode ()) then
+        // The double trigger starts it from the last wait
+        scrollStarters <- struct (scroll, (if Ctx.isDoubleTrigger () then first else device), device)
 
 // A move in the hook: held back where it matters whose it is. Those that pass there pass (of other
 // software, or at the point of the waiting down), and those of other software in scroll mode are
@@ -144,10 +146,11 @@ let private received (time: uint32) (m: Host.RawMouse): bool =
 // moves suppressed, a button sent for them pressed), and the other devices could not end it.
 let private deviceRemoved (device: nativeint) =
     EventHandler.discardHeldMoves ()
-    let startedBy (struct (id, starter)) now = now <> 0 && id = now && starter = device
-    if startedBy waitStarter (EventWaiter.waitId ()) then
+    let struct (wait, starter) = waitStarter
+    if wait <> 0 && wait = EventWaiter.waitId () && starter = device then
         EventWaiter.cancel () |> ignore
-    if startedBy scrollStarter (Ctx.getScrollId ()) then
+    let struct (scroll, first, second) = scrollStarters
+    if scroll <> 0 && scroll = Ctx.getScrollId () && (first = device || second = device) then
         Ctx.exitScrollMode ()
     for button in 0 .. Remap.BUTTON_COUNT - 1 do
         if ofScrolling.[button] = Pressed device then

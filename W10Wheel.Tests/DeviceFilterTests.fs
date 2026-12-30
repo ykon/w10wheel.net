@@ -752,3 +752,30 @@ let ``only the button of the press now is released when its device is removed, n
         assertButtonsSent [ Right, false ]
     finally
         Remap.ForTests.reset ()
+
+[<Fact>]
+let ``the scroll mode of the double trigger pressed on two devices ends when either is removed`` () =
+    for removed, left in [ BALL, MOUSE; MOUSE, BALL ] do
+        setup LR
+        connect (nativeint 303) @"HID\VID_0003&PID_0003&REV_0100"
+        setExcluded [ @"HID\VID_0003&PID_0003&REV_0100" ]
+        eq Suppress (downBy BALL Left 10 10 1000)
+        eq Suppress (downBy MOUSE Right 10 10 1050)
+        scrolling ()
+        disconnect (nativeint 303)
+        scrolling ()
+        disconnect removed
+        notScrolling ()
+        // The other button, still pressed, then clicks of the device that remains
+        eq Suppress (upBy left (if left = MOUSE then Right else Left) 10 10 2000)
+        for button, time in [ Middle, 3000; X1, 3200 ] do
+            eq Pass (downBy left button 10 10 time)
+            eq Pass (upBy left button 10 10 (time + 50))
+        // The trigger works on it alone
+        eq Suppress (downBy left Left 10 10 4000)
+        eq Suppress (downBy left Right 10 10 4050)
+        scrolling ()
+        eq Suppress (upBy left Left 10 10 5000)
+        eq Suppress (upBy left Right 10 10 5050)
+        notScrolling ()
+        noButtonSent ()
