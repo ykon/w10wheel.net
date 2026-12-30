@@ -19,17 +19,6 @@ open DialogParts
 // in the current language)
 type internal Binding = { refresh: unit -> unit; retext: unit -> unit }
 
-// The texts of c measured (f: with a measure of a text): with the device context of its dialog once
-// it exists (not c's: the controls of the pages not shown yet have none): on a display of another
-// DPI than the main one, the screen's would measure at the DPI of the main display
-let private measuring (c: Control) (flags: TextFormatFlags) (f: (string -> Size) -> 'a): 'a =
-    let form = c.FindForm()
-    if not (isNull form) && form.IsHandleCreated then
-        use g = form.CreateGraphics()
-        f (fun text -> TextRenderer.MeasureText(g, text, c.Font, Size.Empty, flags))
-    else
-        f (fun text -> TextRenderer.MeasureText(text, c.Font, Size.Empty, flags))
-
 // A ComboBox (DropDownList) does not size itself: wide enough for its longest item. Measured again
 // at Load.
 let private fitComboBox (cb: ComboBox) =
@@ -997,28 +986,6 @@ type internal SearchPage() =
             for row in e.Rows do row.Show true
             for part, _ in e.Parts do part.Show true
         for gap, _ in this.Gaps do gap.Show true
-
-// A text on one line of width at most: its middle left out (…) if it is longer (e.g. a hardware ID, its
-// last part tells the devices of a receiver apart)
-let private shortenMiddle (l: Label) (width: int) (text: string) =
-    measuring l (TextFormatFlags.NoPrefix ||| TextFormatFlags.SingleLine) (fun measure ->
-        let fits (s: string) = (measure s).Width + l.Padding.Horizontal <= width
-        let kept (n: int) =
-            let head = (n + 1) / 2
-            let tail = text.Length - (n - head)
-            // Not between the halves of a surrogate pair
-            let head = if head > 0 && Char.IsHighSurrogate(text.[head - 1]) then head - 1 else head
-            let tail = if tail < text.Length && Char.IsLowSurrogate(text.[tail]) then tail + 1 else tail
-            text.Substring(0, head) + "…" + text.Substring(tail)
-        if fits text then text
-        else
-            // The most characters kept that fit
-            let mutable lo = 0
-            let mutable hi = text.Length
-            while hi - lo > 1 do
-                let mid = (lo + hi) / 2
-                if fits (kept mid) then lo <- mid else hi <- mid
-            kept lo)
 
 // A row of a list of switches (SettingsPage.AddSwitches), known by its id: its texts shown as they are
 // (already converted). detail: under its name; state: before its switch ("": none)

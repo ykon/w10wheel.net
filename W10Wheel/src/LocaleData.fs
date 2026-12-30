@@ -109,6 +109,20 @@ let private JapaneseMessage =
         "Remapping is paused: Middle Button conflicts with the trigger", "リマップ停止中: 中ボタンはトリガーと競合しています";
         "Remapping is paused: X1 Button conflicts with the trigger", "リマップ停止中: X1 ボタンはトリガーと競合しています";
         "Remapping is paused: X2 Button conflicts with the trigger", "リマップ停止中: X2 ボタンはトリガーと競合しています";
+        "The mapping of a device is paused: Middle Button conflicts with the trigger", "専用のリマップを停止中: 中ボタンはトリガーと競合しています";
+        "The mapping of a device is paused: X1 Button conflicts with the trigger", "専用のリマップを停止中: X1 ボタンはトリガーと競合しています";
+        "The mapping of a device is paused: X2 Button conflicts with the trigger", "専用のリマップを停止中: X2 ボタンはトリガーと競合しています";
+        "Device", "デバイス";
+        "Remapping", "リマップ";
+        "Common mapping", "共通のリマップ";
+        "Own mapping", "専用のリマップ";
+        "No remapping", "リマップしない";
+        "Last used device: {0}", "最後に使ったデバイス: {0}";
+        "The devices file contains invalid settings: this device is not remapped", "デバイスの設定のファイルに不正な値があります (このデバイスはリマップされません)";
+        "The devices file could not be read: only the common mapping can be changed", "デバイスの設定のファイルを読み込めませんでした (変更できるのは共通のリマップだけです)";
+        "Nothing was applied.", "変更は何も反映されていません。";
+        "The mappings of the devices were saved and applied, but not the common mapping nor whether remapping is enabled.",
+            "デバイス別のリマップは保存して反映しました。共通のリマップと「リマップを有効にする」の変更は反映されていません。";
         "Click Apply to save and activate changes", "「適用」を押すと設定を保存して反映します";
         "The changes could not be saved to the remap file", "リマップ設定ファイルに保存できませんでした";
         "The remap file could not be read: remapping is disabled", "リマップ設定ファイルを読み込めませんでした (リマップは無効です)";

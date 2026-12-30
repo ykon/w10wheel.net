@@ -2748,26 +2748,12 @@ let addUpdateCheck (dialog: SettingsForm.SettingsDialog) (page: SettingsForm.Set
 // is told while the page is shown: a device moved is found in the list.
 let private addDevicePage (dialog: SettingsForm.SettingsDialog) =
     let page = dialog.AddPage "Target Devices"
-    // The names of the products, by ID: looked up on another thread, the ID shown until then. Kept
-    // until the dialog is disposed (also of a device removed meanwhile).
-    let names = Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-    let asked = HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    // What shows the list again a little later (AddSwitches)
-    let refreshLater = ref (ignore: unit -> unit)
-    let lookUp (id: string) (path: string) =
-        if asked.Add id then
-            Host.runApart (fun () ->
-                Host.productName path |> Option.iter (fun name ->
-                    InputThread.postUI (fun () ->
-                        names.[id] <- name
-                        refreshLater.Value ())))
     let rows (): SettingsForm.SwitchRow[] =
         Devices.list () |> Array.map (fun d ->
-            d.path |> Option.iter (lookUp d.id)
             let name, detail =
-                match names.TryGetValue d.id with
-                | true, name -> name, d.id
-                | _ -> d.id, ""
+                match DeviceNames.find d with
+                | Some name -> name, d.id
+                | None -> d.id, ""
             let state =
                 if d.path.IsNone then convLang "Not connected"
                 elif d.isLastUsed then convLang "In use"
@@ -2775,20 +2761,23 @@ let private addDevicePage (dialog: SettingsForm.SettingsDialog) =
             { id = d.id; name = name; detail = detail; state = state; isOn = not (DeviceSettings.isExcluded d.id) })
     page.AddHeading("Devices Used for Scrolling",
                     tip = "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers")
-    refreshLater.Value <-
+    // What shows the list again a little later
+    let refreshLater =
         page.AddSwitches(rows, setDeviceScroll, DeviceSettings.isLoaded, (fun shown ->
             Devices.setShown Devices.Viewer.Settings shown
             if shown then
-                // A name that could not be read is asked again
-                asked.IntersectWith names.Keys
+                DeviceNames.askAgain ()
                 refreshDevices ()
-                refreshLater.Value ()))
-    Devices.setChanged Devices.Viewer.Settings (fun () -> InputThread.postUI refreshLater.Value)
+                Devices.tellChanged ()))
+    Devices.setChanged Devices.Viewer.Settings (fun () -> InputThread.postUI refreshLater)
     page.AddNote "Shared by all the properties"
     page.AddNote "Devices of the same model are shown as one"
     page.AddStatus((fun () ->
-        if DeviceSettings.isLoaded () then None
-        else Some(DialogParts.NoteKind.Warning, convLang "The devices file could not be read: the devices cannot be changed")),
+        if not (DeviceSettings.isLoaded ()) then Some "The devices file could not be read: the devices cannot be changed"
+        // A device used for scrolling again: the trigger takes a button of its mapping
+        elif isAdmin () then Remap.getDevicePausedMessage ()
+        else None
+        |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)),
         ofPage = true)
 
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
@@ -2939,7 +2928,7 @@ let private createSettingsDialog () =
     trigger.AddStatus((fun () ->
         let message =
             if isNoneTrigger() && not (isKeyboardTrigger()) then Some "Scrolling is disabled"
-            elif isAdmin () then Remap.getPausedMessage ()
+            elif isAdmin () then Remap.getPausedMessage () |> Option.orElseWith Remap.getDevicePausedMessage
             else None
         message |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)), ofPage = true)
 

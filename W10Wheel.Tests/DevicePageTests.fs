@@ -279,6 +279,34 @@ let ``a change that could not be stored is told, in use, and stored with the nex
         Assert.Equal(2, (readFile ()).Length))
 
 [<Fact>]
+let ``the mapping of a device stopped by the trigger is told on the page of what stopped it`` () =
+    let PAUSED = "The mapping of a device is paused: Middle Button conflicts with the trigger"
+    let own = [ sprintf "[%s]" MOUSE_ID; "scroll=false"; "remap=own"; "left=Middle"; "middle=Left" ]
+    withDialog (fun () ->
+                    both ()
+                    File.WriteAllLines(Remap.getFilePath (), [ "enabled=true" ])
+                    File.WriteAllLines(DeviceSettings.getFilePath (), own)
+                    Remap.load ()) (fun d ->
+        showPage d PAGE
+        pumpList ()
+        // Not used for scrolling: the trigger does not take its button
+        Assert.False(isShown d PAUSED)
+        flip d 1
+        Assert.True(isShown d PAUSED)
+        showPage d "Trigger"
+        Assert.True(isShown d PAUSED)
+        Ctx.ForTests.setTrigger DataID.LR
+        d.RefreshValues()
+        Assert.False(isShown d PAUSED)
+        Ctx.ForTests.setTrigger DataID.Middle
+        d.RefreshValues()
+        Assert.True(isShown d PAUSED)
+        showPage d PAGE
+        flip d 1
+        Assert.False(isShown d PAUSED)
+        Assert.Equal<string list>(own, readFile ()))
+
+[<Fact>]
 let ``the list is found by the search with its heading`` () =
     withDialog both (fun d ->
         let box = all d.Form |> Seq.pick (function :? SearchBox.SearchBox as t -> Some t | _ -> None)

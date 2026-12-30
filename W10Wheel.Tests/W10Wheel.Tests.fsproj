@@ -19,6 +19,7 @@
     <Compile Include="DeviceSettingsTests.fs" />
     <Compile Include="DeviceFilterTests.fs" />
     <Compile Include="DeviceRemapTests.fs" />
+    <Compile Include="DeviceRemapDialogTests.fs" />
     <Compile Include="DevicePageTests.fs" />
     <Compile Include="NotchSoundTests.fs" />
     <Compile Include="InertiaTests.fs" />

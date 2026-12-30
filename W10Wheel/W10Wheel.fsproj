@@ -55,6 +55,7 @@
     <Compile Include="src\Locale.fs" />
     <Compile Include="src\Remap.fs" />
     <Compile Include="src\Devices.fs" />
+    <Compile Include="src\DeviceNames.fs" />
     <Compile Include="src\DialogParts.fs" />
     <Compile Include="src\SwitchBox.fs" />
     <Compile Include="src\SliderBox.fs" />

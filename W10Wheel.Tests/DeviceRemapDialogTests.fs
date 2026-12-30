@@ -1,0 +1,439 @@
+﻿module DeviceRemapDialogTests
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// The remap dialog with the mappings of the devices, shown hidden and never activated
+// (RemapForm.showHiddenForTests)
+
+open System
+open System.IO
+open System.Runtime.ExceptionServices
+open System.Threading
+open System.Windows.Forms
+open Xunit
+open Harness
+
+let private BALL = nativeint 101
+let private MOUSE = nativeint 202
+let private BALL_ID = @"HID\VID_0001&PID_0001&REV_0100"
+let private MOUSE_ID = @"HID\VID_0002&PID_0002&REV_0100"
+let private section (id: string) = sprintf "[%s]" id
+
+let private runOnSta (action: unit -> unit) =
+    let mutable err: exn option = None
+    let t = new Thread(fun () ->
+        try action ()
+        with e -> err <- Some e)
+    t.SetApartmentState(ApartmentState.STA)
+    t.Start()
+    t.Join()
+    match err with
+    | Some e -> ExceptionDispatchInfo.Capture(e).Throw()
+    | None -> ()
+
+let private pump () =
+    for _ in 1 .. 3 do
+        Application.DoEvents()
+        Thread.Sleep(5)
+
+let private deleteFiles () =
+    for f in Directory.GetFiles(Properties.USER_DIR) do
+        File.SetAttributes(f, FileAttributes.Normal)
+        File.Delete f
+let private devicesPath () = DeviceSettings.getFilePath ()
+let private devicesFile () = File.ReadAllLines(devicesPath ()) |> List.ofArray
+
+let private ballOwn = [ section BALL_ID; "remap=own"; "right=Middle"; "middle=Right" ]
+
+// The files loaded as at a start, a trackball and a mouse connected
+let private withFiles (trigger: string) (common: string list) (devices: string list) (test: unit -> unit) =
+    reset trigger DataID.None
+    deleteFiles ()
+    try
+        if not common.IsEmpty then File.WriteAllLines(Remap.getFilePath (), common)
+        if not devices.IsEmpty then File.WriteAllLines(devicesPath (), devices)
+        connectNamed BALL (Some BALL_ID) "Track & Ball"
+        connectNamed MOUSE (Some MOUSE_ID) "USB Mouse"
+        Remap.load ()
+        Ctx.loadDevices ()
+        test ()
+    finally
+        deleteFiles ()
+        reset DataID.Middle DataID.None
+
+let private withDialogIn (lang: string) (test: RemapForm.RemapDialog -> unit) =
+    runOnSta (fun () ->
+        RemapForm.showHiddenForTests <- true
+        try
+            use d = new RemapForm.RemapDialog(Locale.convLang lang, Locale.convRemapTarget lang, Host.isAdmin, ignore, (fun () -> false))
+            d.Show()
+            pump ()
+            Assert.Null(Form.ActiveForm)
+            test d
+        finally
+            RemapForm.showHiddenForTests <- false)
+let private withDialog = withDialogIn DataID.English
+
+let private texts (cb: ComboBox) = [ for item in cb.Items -> string item ]
+let private devices (d: RemapForm.RemapDialog) = texts d.DeviceCombo
+let private rows (d: RemapForm.RemapDialog) = [ for cb in d.Combos -> cb.Text ]
+let private select (d: RemapForm.RemapDialog) (index: int) =
+    d.DeviceCombo.SelectedIndex <- index
+    pump ()
+let private choose (d: RemapForm.RemapDialog) (text: string) =
+    d.MappingCombo.SelectedIndex <- d.MappingCombo.Items.IndexOf(text)
+    pump ()
+let private clear (d: RemapForm.RemapDialog) = d.ClearButton.PerformClick(); pump ()
+let private areRowsEnabled (d: RemapForm.RemapDialog) = d.Combos |> Array.forall (fun cb -> cb.Enabled)
+let private left, private right, private middle, private x1 = 0, 1, 2, 3
+let private OWN, private COMMON, private NONE = "Own mapping", "Common mapping", "No remapping"
+let private APPLY_TEXT = "Click Apply to save and activate changes"
+
+[<Fact>]
+let ``the devices are listed after the common mapping, and the last one used is told while the dialog is shown`` () =
+    withFiles DataID.LR [ "enabled=true"; "x1=Right" ] [] (fun () ->
+        withDialog (fun d ->
+            Assert.Equal<string list>([ "Common mapping"; "Track & Ball"; "USB Mouse" ], devices d)
+            // As without the devices
+            Assert.Equal(0, d.DeviceCombo.SelectedIndex)
+            Assert.False(d.MappingCombo.Visible)
+            Assert.Equal<string list>([ ""; ""; ""; "Right"; "" ], rows d)
+            Assert.Equal("Last used device: -", d.LastUsedText ())
+            moveBy MOUSE (10, 10) (1, 0) 1000 |> ignore
+            pump ()
+            Assert.Equal("Last used device: USB Mouse", d.LastUsedText ())
+            // Also while paused, the hook not looking for the devices
+            setPaused true
+            moveBy BALL (10, 10) (1, 0) 1100 |> ignore
+            pump ()
+            Assert.Equal("Last used device: Track & Ball", d.LastUsedText ())
+            setPaused false
+            let taken = rawTaken
+            down Middle 10 10 1200 |> ignore
+            up Middle 10 10 1250 |> ignore
+            Assert.Equal(taken, rawTaken)
+            Assert.NotEqual(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
+            d.Form.Hide()
+            Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
+            d.Show()
+            pump ()
+            Assert.Equal(3, d.DeviceCombo.Items.Count))
+        Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered))
+
+[<Fact>]
+let ``the mapping of each device is shown and edited, all applied together`` () =
+    withFiles DataID.LR [ "enabled=true"; "x1=Right" ] [] (fun () ->
+        withDialog (fun d ->
+            d.SelectTarget middle (Remap.Target.Button left)
+            select d 1
+            Assert.True(d.MappingCombo.Visible)
+            // The common one, as edited, in gray
+            Assert.Equal(COMMON, d.MappingCombo.Text)
+            Assert.Equal<string list>([ ""; ""; "Left"; "Right"; "" ], rows d)
+            Assert.False(areRowsEnabled d)
+            Assert.False(d.ClearButton.Enabled)
+            // Its own starts as the common one
+            choose d OWN
+            Assert.Equal<string list>([ ""; ""; "Left"; "Right"; "" ], rows d)
+            Assert.True(areRowsEnabled d)
+            d.SelectTarget x1 (Remap.Target.Button middle)
+            select d 2
+            choose d NONE
+            Assert.Equal<string list>([ ""; ""; ""; ""; "" ], rows d)
+            Assert.False(areRowsEnabled d)
+            // What was edited is kept, Clear is for the one shown
+            select d 1
+            Assert.Equal<string list>([ ""; ""; "Left"; "Middle"; "" ], rows d)
+            select d 0
+            Assert.Equal<string list>([ ""; ""; "Left"; "Right"; "" ], rows d)
+            clear d
+            Assert.Equal<string list>([ ""; ""; ""; ""; "" ], rows d)
+            select d 1
+            Assert.Equal<string list>([ ""; ""; "Left"; "Middle"; "" ], rows d)
+            Assert.Empty(Remap.getDevices ())
+            Assert.True(d.ApplyEnabled ())
+            Assert.True(d.TryApply ())
+            Assert.False(d.ApplyEnabled ())
+            Assert.False(d.IsDirty ())
+            // Still shown
+            Assert.Equal<string list>([ ""; ""; "Left"; "Middle"; "" ], rows d)
+            Assert.Equal<string list>([ section BALL_ID; "remap=own"; "middle=Left"; "x1=Middle"; ""
+                                        section MOUSE_ID; "remap=none" ], devicesFile ())
+            Assert.Equal<Remap.Target[]>(Array.create 5 Remap.Target.NoChange, (Remap.getConfig ()).targets)
+            // Its own is kept while another is selected, and dropped once applied
+            choose d COMMON
+            choose d OWN
+            Assert.Equal<string list>([ ""; ""; "Left"; "Middle"; "" ], rows d)
+            Assert.False(d.IsDirty ())
+            choose d COMMON
+            select d 2
+            choose d COMMON
+            Assert.True(d.TryApply ())
+            Assert.False(File.Exists(devicesPath ()))))
+
+[<Fact>]
+let ``changes back to what is applied are none`` () =
+    withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
+        withDialog (fun d ->
+            select d 1
+            Assert.Equal(OWN, d.MappingCombo.Text)
+            Assert.Equal<string list>([ ""; "Middle"; "Right"; ""; "" ], rows d)
+            d.SelectTarget x1 (Remap.Target.Button left)
+            Assert.True(d.ApplyEnabled ())
+            d.SelectTarget x1 Remap.Target.NoChange
+            Assert.False(d.IsDirty ())
+            choose d NONE
+            Assert.True(d.IsDirty ())
+            // Closed with the changes discarded
+            d.Form.Hide()
+            d.Show()
+            pump ()
+            Assert.False(d.IsDirty ())
+            Assert.Equal(OWN, d.MappingCombo.Text)))
+
+[<Fact>]
+let ``an error of a device not shown is told with its name, in the width of the dialog`` () =
+    withFiles DataID.Middle [ "enabled=true" ] [] (fun () ->
+        let longName = "Wireless Trackball with a Long Name and a Longer Description of the Receiver"
+        disconnect BALL
+        connectNamed (nativeint 303) (Some BALL_ID) longName
+        withDialog (fun d ->
+            let width = d.DialogWidth ()
+            select d 1
+            choose d OWN
+            d.SelectTarget left (Remap.Target.Button middle)
+            Assert.Equal("No Left button", d.StatusText ())
+            d.SelectTarget middle (Remap.Target.Button left)
+            Assert.Equal("Middle Button conflicts with the trigger", d.StatusText ())
+            Assert.False(d.ApplyEnabled ())
+            select d 2
+            Assert.StartsWith("Wireless", d.StatusText ())
+            Assert.Contains("…", d.StatusText ())
+            Assert.EndsWith(": Middle Button conflicts with the trigger", d.StatusText ())
+            Assert.False(d.ApplyEnabled ())
+            // The names in the list too
+            Assert.Contains("…", (devices d).[1])
+            moveBy (nativeint 303) (10, 10) (1, 0) 1000 |> ignore
+            pump ()
+            Assert.Contains("…", d.LastUsedText ())
+            Assert.Equal(width, d.DialogWidth ())
+            // The common mapping has its name too
+            select d 0
+            d.SelectTarget right (Remap.Target.Disabled)
+            Assert.Equal("No Right button", d.StatusText ())
+            // Not looked for while remapping is off
+            d.EnabledCheck.Checked <- false
+            Assert.Equal(APPLY_TEXT, d.StatusText ())
+            Assert.True(d.ApplyEnabled ())
+            Assert.Equal(width, d.DialogWidth ())))
+
+[<Fact>]
+let ``a device stopped by the trigger does not hold back the changes of the others`` () =
+    withFiles DataID.LR [ "enabled=true"; "x1=Right" ]
+        [ section BALL_ID; "remap=own"; "left=Middle"; "middle=Left" ] (fun () ->
+        withDialog (fun d ->
+            select d 1
+            Assert.Equal(APPLY_TEXT, d.StatusText ())
+            Ctx.ForTests.setTrigger DataID.Middle
+            d.RefreshState ()
+            pump ()
+            Assert.Equal("Remapping is paused: Middle Button conflicts with the trigger", d.StatusText ())
+            select d 2
+            Assert.Equal(APPLY_TEXT, d.StatusText ())
+            choose d NONE
+            Assert.True(d.ApplyEnabled ())
+            Assert.True(d.TryApply ())
+            Assert.True((Remap.getDevices ()) |> Array.exists (fun m -> m.stopped = Some(Remap.Stopped.ByTrigger 2)))
+            // Turned off, then on: it is looked at
+            d.EnabledCheck.Checked <- false
+            Assert.True(d.TryApply ())
+            d.EnabledCheck.Checked <- true
+            Assert.Equal("Track & Ball: Middle Button conflicts with the trigger", d.StatusText ())
+            Assert.False(d.ApplyEnabled ())
+            // The & of a name is shown
+            let rec all (c: Control): Control seq = seq { yield c
+                                                          for child in c.Controls do yield! all child }
+            for c in all d.Form do
+                match c with
+                | :? Label as l when l.Text.Contains "Track" -> Assert.False(l.UseMnemonic)
+                | _ -> ()))
+
+[<Fact>]
+let ``a device not valid in the file is changed once a value is set or cleared, not when it is shown`` () =
+    let lines = [ section BALL_ID; "remap=own"; "right=Midle"; "middle=Right" ]
+    let invalid = "The devices file contains invalid settings: this device is not remapped"
+    withFiles DataID.LR [ "enabled=true" ] lines (fun () ->
+        withDialog (fun d ->
+            let width = d.DialogWidth ()
+            select d 1
+            // The value not valid blank
+            Assert.Equal<string list>([ ""; ""; "Right"; ""; "" ], rows d)
+            Assert.Equal(invalid, d.StatusText ())
+            Assert.Equal(width, d.DialogWidth ())
+            Assert.False(d.IsDirty ())
+            // Another device applied: its lines stay
+            select d 2
+            choose d NONE
+            Assert.True(d.TryApply ())
+            Assert.Equal<string list>(lines @ [ ""; section MOUSE_ID; "remap=none" ], devicesFile ())
+            select d 1
+            Assert.Equal(invalid, d.StatusText ())
+            // As shown, but changed
+            d.SelectTarget middle Remap.Target.NoChange
+            d.SelectTarget middle (Remap.Target.Button right)
+            Assert.Equal(APPLY_TEXT, d.StatusText ())
+            Assert.True(d.TryApply ())
+            Assert.Equal<string list>([ section BALL_ID; "remap=own"; "middle=Right" ], List.take 3 (devicesFile ()))
+            Assert.True((Remap.getDevices ()).[0].isActive)))
+
+    withFiles DataID.LR [ "enabled=false" ] [ section BALL_ID; "remap=own"; "right=Midle" ] (fun () ->
+        withDialog (fun d ->
+            // Turned on: it stays stopped, and does not hold it back
+            d.EnabledCheck.Checked <- true
+            Assert.True(d.TryApply ())
+            Assert.Contains("right=Midle", devicesFile ())
+            select d 1
+            Assert.Equal(invalid, d.StatusText ())
+            clear d
+            Assert.True(d.TryApply ())
+            Assert.Equal<string list>([ section BALL_ID; "remap=own" ], devicesFile ())))
+
+[<Fact>]
+let ``a device with changes stays in the list when it is removed, until they are applied`` () =
+    withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+        withDialog (fun d ->
+            select d 1
+            choose d OWN
+            disconnect BALL
+            pump ()
+            Assert.Equal<string list>([ COMMON; "USB Mouse"; "Track & Ball (Not connected)" ], devices d)
+            Assert.Equal(2, d.DeviceCombo.SelectedIndex)
+            Assert.Equal(OWN, d.MappingCombo.Text)
+            disconnect MOUSE
+            pump ()
+            Assert.Equal<string list>([ COMMON; "Track & Ball (Not connected)" ], devices d)
+            // Applied: set, so listed
+            Assert.True(d.TryApply ())
+            Assert.Equal<string list>([ COMMON; "Track & Ball (Not connected)" ], devices d)
+            choose d COMMON
+            Assert.True(d.TryApply ())
+            Assert.Equal<string list>([ COMMON ], devices d)
+            Assert.Equal(0, d.DeviceCombo.SelectedIndex)
+            Assert.False(d.MappingCombo.Visible)))
+
+[<Fact>]
+let ``devices of the same name have their ID after it`` () =
+    withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+        disconnect MOUSE
+        connectNamed (nativeint 303) (Some @"HID\A") "Track & Ball"
+        connectNamed (nativeint 404) (Some @"HID\B") ""
+        withDialog (fun d ->
+            let names = devices d
+            Assert.Equal(4, names.Length)
+            Assert.Equal(@"Track & Ball - HID\A", names.[1])
+            Assert.Equal(@"HID\B", names.[2])
+            Assert.StartsWith("Track & Ball - ", names.[3])))
+
+[<Fact>]
+let ``not as administrator, the mappings of the devices can only be looked at`` () =
+    withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
+        setAdmin false
+        withDialog (fun d ->
+            Assert.True(d.DeviceCombo.Enabled)
+            select d 1
+            Assert.Equal<string list>([ ""; "Middle"; "Right"; ""; "" ], rows d)
+            Assert.False(d.MappingCombo.Enabled || areRowsEnabled d || d.ClearButton.Enabled || d.ApplyEnabled ())))
+
+[<Fact>]
+let ``only the common mapping can be changed if the file of the devices could not be read`` () =
+    withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
+        use _lock = File.Open(devicesPath (), FileMode.Open, FileAccess.Read, FileShare.None)
+        Ctx.loadDevices ()
+        withDialog (fun d ->
+            Assert.False(d.DeviceCombo.Enabled)
+            Assert.Equal<string list>([ COMMON ], devices d)
+            Assert.Equal("The devices file could not be read: only the common mapping can be changed", d.StatusText ())
+            d.SelectTarget x1 (Remap.Target.Button right)
+            Assert.True(d.TryApply ())))
+
+[<Fact>]
+let ``what could not be saved is told, and stays changed`` () =
+    let shown = Collections.Generic.List<string * string>()
+    let show = RemapForm.showErrorPage
+    RemapForm.showErrorPage <- (fun _ page -> shown.Add((page.Heading, page.Text)))
+    try
+        withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
+            withDialog (fun d ->
+                d.SelectTarget x1 (Remap.Target.Button right)
+                select d 1
+                choose d NONE
+                File.SetAttributes(devicesPath (), FileAttributes.ReadOnly)
+                Assert.False(d.TryApply ())
+                Assert.Equal("The changes could not be saved to the devices file", fst shown.[0])
+                Assert.EndsWith("Nothing was applied.", snd shown.[0])
+                Assert.Equal(NONE, d.MappingCombo.Text)
+                Assert.True(d.ApplyEnabled ())
+                File.SetAttributes(devicesPath (), FileAttributes.Normal)
+                // Only the common one is not written
+                File.SetAttributes(Remap.getFilePath (), FileAttributes.ReadOnly)
+                Assert.False(d.TryApply ())
+                Assert.Equal("The changes could not be saved to the remap file", fst shown.[1])
+                Assert.Contains("The mappings of the devices were saved and applied", snd shown.[1])
+                Assert.Equal(Remap.Choice.Off, (Remap.getDevices ()).[0].choice)
+                Assert.Equal(Remap.Target.NoChange, (Remap.getConfig ()).targets.[x1])
+                select d 0
+                Assert.Equal("Right", (rows d).[x1])
+                Assert.True(d.ApplyEnabled ())
+                File.SetAttributes(Remap.getFilePath (), FileAttributes.Normal)
+                Assert.True(d.TryApply ())
+                Assert.Equal(APPLY_TEXT, d.StatusText ())
+                Assert.Equal(2, shown.Count)))
+    finally
+        RemapForm.showErrorPage <- show
+
+[<Fact>]
+let ``a device not used for scrolling any more is shown at once`` () =
+    withFiles DataID.Middle [ "enabled=true" ]
+        [ section BALL_ID; "remap=own"; "left=Middle"; "middle=Left" ] (fun () ->
+        withDialog (fun d ->
+            select d 1
+            Assert.StartsWith("Remapping is paused", d.StatusText ())
+            Ctx.ForTests.setDeviceScroll BALL_ID false
+            pump ()
+            Assert.Equal(APPLY_TEXT, d.StatusText ())
+            Ctx.ForTests.setDeviceScroll BALL_ID true
+            pump ()
+            Assert.StartsWith("Remapping is paused", d.StatusText ())
+            Ctx.ForTests.setDeviceScroll BALL_ID false))
+
+[<Fact>]
+let ``the texts are changed with the language, the dialog as wide whatever is shown`` () =
+    withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
+        withDialogIn DataID.Japanese (fun d ->
+            let width = d.DialogWidth ()
+            Assert.Equal("共通のリマップ", (devices d).[0])
+            Assert.Equal<string list>([ "共通のリマップ"; "専用のリマップ"; "リマップしない" ], texts d.MappingCombo)
+            select d 1
+            d.RetextLater ()
+            pump ()
+            Assert.Equal("専用のリマップ", d.MappingCombo.Text)
+            Assert.Equal<string list>([ ""; "中"; "右"; ""; "" ], rows d)
+            Assert.Equal(width, d.DialogWidth ())
+            match Environment.GetEnvironmentVariable "W10_RENDER" with
+            | null -> ()
+            | dir ->
+                let render (name: string) =
+                    pump ()
+                    use bmp = new Drawing.Bitmap(d.Form.Width, d.Form.Height)
+                    d.Form.DrawToBitmap(bmp, Drawing.Rectangle(0, 0, bmp.Width, bmp.Height))
+                    bmp.Save(Path.Combine(dir, name + ".png"))
+                moveBy BALL (10, 10) (1, 0) 1000 |> ignore
+                render "own"
+                d.SelectTarget left (Remap.Target.Button middle)
+                select d 0
+                render "common"
+                select d 2
+                render "mouse"))

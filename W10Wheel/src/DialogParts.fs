@@ -113,6 +113,39 @@ let glyphFont =
     lazy (["Segoe Fluent Icons"; "Segoe MDL2 Assets"]
           |> List.tryFind (fun name -> FontFamily.Families |> Array.exists (fun f -> f.Name = name)))
 
+// The texts of c measured (f: with a measure of a text): with the device context of its dialog once
+// it exists (not c's: the controls of the pages not shown yet have none): on a display of another
+// DPI than the main one, the screen's would measure at the DPI of the main display
+let measuring (c: Control) (flags: TextFormatFlags) (f: (string -> Size) -> 'a): 'a =
+    let form = c.FindForm()
+    if not (isNull form) && form.IsHandleCreated then
+        use g = form.CreateGraphics()
+        f (fun text -> TextRenderer.MeasureText(g, text, c.Font, Size.Empty, flags))
+    else
+        f (fun text -> TextRenderer.MeasureText(text, c.Font, Size.Empty, flags))
+
+// A text on one line of width at most: its middle left out (…) if it is longer (e.g. a hardware ID, its
+// last part tells the devices of a receiver apart)
+let shortenMiddle (l: Control) (width: int) (text: string) =
+    measuring l (TextFormatFlags.NoPrefix ||| TextFormatFlags.SingleLine) (fun measure ->
+        let fits (s: string) = (measure s).Width + l.Padding.Horizontal <= width
+        let kept (n: int) =
+            let head = (n + 1) / 2
+            let tail = text.Length - (n - head)
+            // Not between the halves of a surrogate pair
+            let head = if head > 0 && System.Char.IsHighSurrogate(text.[head - 1]) then head - 1 else head
+            let tail = if tail < text.Length && System.Char.IsLowSurrogate(text.[tail]) then tail + 1 else tail
+            text.Substring(0, head) + "…" + text.Substring(tail)
+        if fits text then text
+        else
+            // The most characters kept that fit
+            let mutable lo = 0
+            let mutable hi = text.Length
+            while hi - lo > 1 do
+                let mid = (lo + hi) / 2
+                if fits (kept mid) then lo <- mid else hi <- mid
+            kept lo)
+
 // Sets a stock icon of Windows (e.g. the shield of UAC) as the image of owner (get, set), as high
 // as a line of the text of lineOf: made again only when the icon or that height changes (another
 // DPI), the image it replaces disposed (and the last one with owner)

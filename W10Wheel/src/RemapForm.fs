@@ -6,10 +6,15 @@ module RemapForm
  *)
 
 open System
+open System.Collections.Generic
 open System.Drawing
 open System.Windows.Forms
 
 open DialogParts
+
+// The error of a file not written (the tests answer it)
+let mutable internal showErrorPage: Form -> TaskDialogPage -> unit =
+    fun form page -> TaskDialog.ShowDialog(form, page, TaskDialogStartupLocation.CenterOwner) |> ignore
 
 // The dedicated dialog for simple mouse button remapping, independent from SettingsDialog.
 // Built at 96 DPI and scaled by WinForms PerMonitorV2, following SettingsForm / MessageForm.
@@ -21,6 +26,16 @@ let private makeChoices (physButton: int): Remap.Target[] =
         |> List.map Remap.Target.Button
     (Remap.Target.NoChange :: others) @ [ Remap.Target.Disabled ]
     |> Array.ofList
+
+// The mapping of a device as edited in the dialog: its own is kept while another choice is selected
+type private Draft = { choice: Remap.Choice; own: Remap.Target[] option }
+
+// An item of the list of the devices: the common mapping (None), or a device
+type private DeviceItem = { id: string option; name: string }
+
+let private mappingChoices =
+    [| Remap.Choice.Common, "Common mapping"; Remap.Choice.Own, "Own mapping"; Remap.Choice.Off, "No remapping" |]
+let private noTargets = Array.create Remap.BUTTON_COUNT Remap.Target.NoChange
 
 // For the tests (W10Wheel.Tests): the dialog shown with nothing seen on the desktop (fully transparent,
 // clicked through, not in the taskbar) and never activated, so that the user's work goes on. It is
@@ -55,6 +70,24 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                                     AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                     ColumnCount = 2, RowCount = Remap.BUTTON_COUNT,
                                     Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
+
+    // The device whose mapping is shown, and which it uses: the second row only for a device
+    let deviceCard = new TableLayoutPanel(BackColor = cardColor (), Padding = Padding(16, 12, 16, 12),
+                                          AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                          ColumnCount = 2, RowCount = 3, Margin = Padding(3, 3, 3, 9),
+                                          Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
+    let fieldLabel () = new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 6, 16, 6))
+    let deviceLabel, mappingLabel = fieldLabel (), fieldLabel ()
+    // As wide as the card leaves, whatever the names: the dialog does not widen for them
+    let fieldCombo () =
+        new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, Margin = Padding(3, 3, 3, 3),
+                     Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
+    let deviceCombo, mappingCombo = fieldCombo (), fieldCombo ()
+    // As wide as the card leaves too
+    let lastUsedLabel = new Label(AutoSize = false, Width = 100, UseMnemonic = false,
+                                  Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
+                                  Margin = Padding(3, 0, 3, 6), ForeColor = SystemColors.GrayText)
+
     let choices = Array.init Remap.BUTTON_COUNT makeChoices
     let buttonLabels =
         Array.init Remap.BUTTON_COUNT (fun _ ->
@@ -102,67 +135,256 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             cb.Width <- width
             cb.DropDownWidth <- width
 
-    let draftTargets (): Remap.Target[] =
-        Array.init Remap.BUTTON_COUNT (fun i ->
-            let idx = combos.[i].SelectedIndex
-            if idx >= 0 && idx < choices.[i].Length then choices.[i].[idx] else Remap.Target.NoChange)
+    // The mappings as edited: the common one, and those of the devices touched
+    let mutable common: Remap.Target[] = noTargets
+    let drafts = Dictionary<string, Draft>(StringComparer.OrdinalIgnoreCase)
+    // The devices listed, and the one shown
+    let mutable items: DeviceItem[] = [| { id = None; name = "" } |]
+    let mutable selected: string option = None
+    // What the list shows, to be made again only if it changes
+    let mutable listed: string[] = [||]
+
+    let appliedOf (id: string): Remap.DeviceMap option =
+        Remap.getDevices () |> Array.tryFind (fun d -> DeviceSettings.sameId d.id id)
+
+    let draftOf (id: string): Draft =
+        match drafts.TryGetValue id with
+        | true, draft -> draft
+        | _ ->
+            match appliedOf id with
+            | Some d -> { choice = d.choice; own = (if d.choice = Remap.Choice.Own then Some d.targets else None) }
+            | None -> { choice = Remap.Choice.Common; own = None }
+
+    // Whether the mapping of a device is not as applied. One whose values in the file are not valid is
+    // changed once a value is set or cleared, whatever is shown.
+    let isChanged (id: string): bool =
+        match drafts.TryGetValue id with
+        | true, draft ->
+            match appliedOf id with
+            | Some d ->
+                d.hasInvalidValue || draft.choice <> d.choice || (d.choice = Remap.Choice.Own && draft.own <> Some d.targets)
+            | None -> draft.choice <> Remap.Choice.Common
+        | _ -> false
+    let changedDevices (): string list = drafts.Keys |> Seq.filter isChanged |> List.ofSeq
+
+    let shownChoice () =
+        match selected with
+        | Some id -> (draftOf id).choice
+        | None -> Remap.Choice.Common
+
+    // What the rows of the buttons show
+    let shownTargets (): Remap.Target[] =
+        match selected with
+        | None -> common
+        | Some id ->
+            match draftOf id with
+            | { choice = Remap.Choice.Own; own = own } -> Option.defaultValue noTargets own
+            | { choice = Remap.Choice.Off } -> noTargets
+            | _ -> common
 
     let draftConfig (): Remap.Config =
         { enabled = enabledCheck.Checked
-          targets = draftTargets () }
+          targets = common }
 
-    let isDirty (): bool =
-        let current = Remap.getConfig ()
-        let draft = draftConfig ()
-        draft.enabled <> current.enabled || draft.targets <> current.targets
+    let draftChanges (): Remap.DeviceChange list =
+        [ for id in changedDevices () ->
+            let draft = drafts.[id]
+            { id = id; choice = draft.choice; targets = Option.defaultValue noTargets draft.own } ]
+
+    let isCommonDirty (): bool = common <> (Remap.getConfig ()).targets
+    let isEnabledDirty (): bool = enabledCheck.Checked <> (Remap.getConfig ()).enabled
+    let isDirty (): bool = isEnabledDirty () || isCommonDirty () || not (changedDevices ()).IsEmpty
+
+    // Why the changes cannot be applied
+    let draftErrors () = if isDirty () then Remap.validateChanges (draftConfig ()) (draftChanges ()) else []
+
+    // A text in the width that a control leaves to it, whole in its tooltip
+    let shortened (c: Control) (width: int) (text: string) = shortenMiddle c (max width (c.LogicalToDeviceUnits(40))) text
+    let setTip (c: Control) (text: string) = if tips.GetToolTip(c) <> text then tips.SetToolTip(c, text)
+
+    let nameOf (id: string option): string =
+        match id with
+        | None -> conv "Common mapping"
+        | Some id ->
+            items |> Array.tryFind (fun d -> d.id |> Option.exists (DeviceSettings.sameId id))
+            |> Option.map (fun d -> d.name) |> Option.defaultValue id
 
     let updateAdminControl () =
         restartButton |> Option.iter (fun b -> b.Enabled <- not (isRestarting ()))
 
+    // The state of the mapping shown, if it is as applied: why it does not work
+    let stoppedText (): string option =
+        if isEnabledDirty () then None
+        else
+            match selected with
+            | Some id when shownChoice () <> Remap.Choice.Common ->
+                if isChanged id then None
+                else
+                    appliedOf id |> Option.bind (fun d -> d.stopped) |> Option.map (function
+                        | Remap.Stopped.ByTrigger b -> Remap.pausedMessage b
+                        | Remap.Stopped.InvalidFile -> "The devices file contains invalid settings: this device is not remapped")
+            | _ -> if isCommonDirty () then None else Remap.getPausedMessage ()
+
+    // An error is that of the mapping shown first, else with the name of its device
+    let errorText (errors: (string option * string) list): string option =
+        let isShown (id: string option, _) =
+            match id, selected with
+            | None, None -> true
+            | Some a, Some b -> DeviceSettings.sameId a b
+            | _ -> false
+        match List.tryFind isShown errors, errors with
+        | Some(_, msg), _ -> Some(conv msg)
+        | None, (id, msg) :: _ ->
+            Some(sprintf "%s: %s" (shortened statusLabel (statusLabel.MaximumSize.Width * 2 / 3) (nameOf id)) (conv msg))
+        | None, [] -> None
+
     let updateState () =
         let admin = isAdmin ()
         enabledCheck.Enabled <- admin
-        let editable = admin && enabledCheck.Checked
+        let changeable = admin && enabledCheck.Checked
+        // Also to look at the settings while they cannot be changed
+        deviceCombo.Enabled <- DeviceSettings.isLoaded ()
+        mappingCombo.Enabled <- changeable
+        let editable = changeable && (selected.IsNone || shownChoice () = Remap.Choice.Own)
         for cb in combos do cb.Enabled <- editable
         clearButton.Enabled <- editable
 
-        let err = Remap.validateConfig (draftConfig ())
-        applyButton.Enabled <- admin && isDirty () && err.IsNone
+        let errors = draftErrors ()
+        applyButton.Enabled <- admin && isDirty () && errors.IsEmpty
         updateAdminControl ()
 
-        match (if isDirty () then None else Remap.getPausedMessage ()) with
-        | Some paused ->
-            showNote statusIcon statusLabel setStatusIcon NoteKind.Warning (conv paused)
-        | None ->
-            match err with
-            | Some msg ->
-                showNote statusIcon statusLabel setStatusIcon NoteKind.Warning (conv msg)
-            | None ->
-                if Remap.getStoreError().IsSome then
-                    showNote statusIcon statusLabel setStatusIcon NoteKind.Warning
-                        (conv "The changes could not be saved to the remap file")
+        let warning =
+            errorText errors
+            |> Option.orElseWith (fun () -> stoppedText () |> Option.map conv)
+            |> Option.orElseWith (fun () ->
+                if Remap.getStoreError().IsSome then Some "The changes could not be saved to the remap file"
+                elif Remap.getDevicesStoreError().IsSome then Some "The changes could not be saved to the devices file"
+                elif not (DeviceSettings.isLoaded ()) then
+                    Some "The devices file could not be read: only the common mapping can be changed"
                 else
-                    match Remap.getLoadError () with
-                    | Some(Remap.ReadError _) ->
-                        showNote statusIcon statusLabel setStatusIcon NoteKind.Warning
-                            (conv "The remap file could not be read: remapping is disabled")
-                    | Some(Remap.InvalidFile _) ->
-                        showNote statusIcon statusLabel setStatusIcon NoteKind.Warning
-                            (conv "The remap file contains invalid settings: remapping is disabled")
-                    | None ->
-                        showNote statusIcon statusLabel setStatusIcon NoteKind.Plain
-                            (conv "Click Apply to save and activate changes")
+                    Remap.getLoadError () |> Option.map (function
+                        | Remap.ReadError _ -> "The remap file could not be read: remapping is disabled"
+                        | Remap.InvalidFile _ -> "The remap file contains invalid settings: remapping is disabled")
+                |> Option.map conv)
+        keepingOnScreen form (fun () ->
+            match warning with
+            | Some text -> showNote statusIcon statusLabel setStatusIcon NoteKind.Warning text
+            | None -> showNote statusIcon statusLabel setStatusIcon NoteKind.Plain (conv "Click Apply to save and activate changes"))
+
+    // The mapping of the device selected, in the rows
+    let showSelected () =
+        keepingOnScreen form (fun () ->
+            withRefreshing (fun () ->
+                let choice = shownChoice ()
+                mappingLabel.Visible <- selected.IsSome
+                mappingCombo.Visible <- selected.IsSome
+                if mappingCombo.Items.Count > 0 then
+                    mappingCombo.SelectedIndex <- mappingChoices |> Array.findIndex (fst >> (=) choice)
+                let targets = shownTargets ()
+                for i in 0 .. Remap.BUTTON_COUNT - 1 do
+                    let target = Remap.normalizeTarget i targets.[i]
+                    let idx = choices.[i] |> Array.tryFindIndex ((=) target) |> Option.defaultValue 0
+                    if idx < combos.[i].Items.Count then
+                        combos.[i].SelectedIndex <- idx)
+            updateState ())
+
+    // The names in the width of the list, and the tooltip of the one selected
+    let showNames () =
+        let arrow = SystemInformation.GetVerticalScrollBarWidthForDpi(deviceCombo.DeviceDpi)
+        let width = deviceCombo.Width - arrow - deviceCombo.LogicalToDeviceUnits(if isModernStyles () then 20 else 10)
+        let names = items |> Array.map (fun d -> shortened deviceCombo width d.name)
+        let index = items |> Array.tryFindIndex (fun d -> d.id = selected) |> Option.defaultValue 0
+        withRefreshing (fun () ->
+            if names <> listed || deviceCombo.Items.Count <> names.Length then
+                listed <- names
+                deviceCombo.BeginUpdate()
+                deviceCombo.Items.Clear()
+                for name in names do deviceCombo.Items.Add(name) |> ignore
+                deviceCombo.EndUpdate()
+            if deviceCombo.SelectedIndex <> index then deviceCombo.SelectedIndex <- index)
+        setTip deviceCombo (if names.[index] = items.[index].name then "" else items.[index].name)
+
+    let showLastUsed (name: string option) =
+        let format = conv "Last used device: {0}"
+        let whole = String.Format(format, Option.defaultValue "-" name)
+        // The name shortened, not the words before it
+        let before = measureWidth lastUsedLabel (String.Format(format, ""))
+        let text =
+            String.Format(format, name |> Option.map (shortened lastUsedLabel (lastUsedLabel.Width - before)) |> Option.defaultValue "-")
+        if lastUsedLabel.Text <> text then lastUsedLabel.Text <- text
+        setTip lastUsedLabel (if text = whole then "" else whole)
+
+    let mutable lastUsed: string option = None
+
+    // The devices connected or set, and those edited, also removed meanwhile. Not while the list is
+    // open: when it is closed.
+    let refreshDevices () =
+        if not form.IsDisposed && not deviceCombo.DroppedDown then
+            let devices = Devices.list ()
+            let isListed (id: string) = devices |> Array.exists (fun d -> DeviceSettings.sameId d.id id)
+            let removed: Devices.Info[] =
+                [| for id in changedDevices () do
+                    if not (isListed id) then yield { id = id; path = None; isLastUsed = false } |]
+            let named = Array.append devices removed |> Array.map (fun d -> d, DeviceNames.find d)
+            let count (name: string) = named |> Array.filter (fun (_, n) -> n = Some name) |> Array.length
+            let nameOf (d: Devices.Info, name: string option) =
+                match name with
+                | Some name when count name > 1 -> sprintf "%s - %s" name d.id
+                | Some name -> name
+                | None -> d.id
+            items <-
+                [| yield { id = None; name = conv "Common mapping" }
+                   if DeviceSettings.isLoaded () then
+                       for (d, name) in named do
+                           let name = nameOf (d, name)
+                           yield { id = Some d.id
+                                   name = (if d.path.IsSome then name else sprintf "%s (%s)" name (conv "Not connected")) } |]
+            // Its ID as it is listed now (another case); the common mapping if it is not any more
+            selected <-
+                selected |> Option.bind (fun id ->
+                    items |> Array.tryPick (fun d -> d.id |> Option.filter (DeviceSettings.sameId id)))
+            lastUsed <- named |> Array.tryFind (fun (d, _) -> d.isLastUsed) |> Option.map nameOf
+            showNames ()
+            showLastUsed lastUsed
+            showSelected ()
+
+    // The rows changed by the user: the mapping shown is edited
+    let targetsEdited () =
+        let targets =
+            Array.init Remap.BUTTON_COUNT (fun i ->
+                let idx = combos.[i].SelectedIndex
+                if idx >= 0 && idx < choices.[i].Length then choices.[i].[idx] else Remap.Target.NoChange)
+        match selected with
+        | None -> common <- targets
+        | Some id -> drafts.[id] <- { draftOf id with own = Some targets }
+        updateState ()
+
+    let mappingEdited () =
+        match selected with
+        | Some id when mappingCombo.SelectedIndex >= 0 ->
+            let choice = fst mappingChoices.[mappingCombo.SelectedIndex]
+            let draft = draftOf id
+            if choice <> draft.choice then
+                // Its own starts as the common one is now
+                let own = if choice = Remap.Choice.Own then Some(Option.defaultValue common draft.own) else draft.own
+                drafts.[id] <- { choice = choice; own = own }
+                showSelected ()
+        | _ -> ()
+
+    let deviceSelected () =
+        let index = deviceCombo.SelectedIndex
+        if index >= 0 && index < items.Length then
+            selected <- items.[index].id
+            showNames ()
+            showSelected ()
 
     let loadFromApplied () =
         withRefreshing (fun () ->
             let cfg = Remap.getConfig ()
             enabledCheck.Checked <- cfg.enabled
-            for i in 0 .. Remap.BUTTON_COUNT - 1 do
-                let target = Remap.normalizeTarget i cfg.targets.[i]
-                let idx = choices.[i] |> Array.tryFindIndex ((=) target) |> Option.defaultValue 0
-                if idx < combos.[i].Items.Count then
-                    combos.[i].SelectedIndex <- idx)
-        updateState ()
+            common <- cfg.targets
+            drafts.Clear())
+        refreshDevices ()
 
     let mutable setRestartText: unit -> unit = ignore
 
@@ -193,21 +415,32 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         let neededForStatus = maxRowW + panelMarginH - card.Margin.Horizontal
         let minWidth = max (form.LogicalToDeviceUnits(360)) neededForStatus
         card.MinimumSize <- Size(minWidth, 0)
+        // The longer texts (those of the devices) are wrapped in that width
+        let width = max minWidth (card.GetPreferredSize(Size.Empty).Width) + card.Margin.Horizontal - panelMarginH
+        statusLabel.MaximumSize <- Size(width - (statusPanel.GetPreferredSize(Size.Empty).Width - statusLabel.GetPreferredSize(Size.Empty).Width), 0)
 
     let retext () =
         keepingOnScreen form (fun () ->
-            let containers: Control[] = [| form; root; card |]
+            let containers: Control[] = [| form; root; deviceCard; card |]
             for c in containers do c.SuspendLayout()
             try
                 withRefreshing (fun () ->
                     fonts.Update()
                     fonts.SetSmall adminLabel
                     fonts.SetSmall statusLabel
+                    fonts.SetSmall lastUsedLabel
                     let savedIndices = combos |> Array.map (fun cb -> cb.SelectedIndex)
                     form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Remap Settings")
                     setRestartText ()
                     card.BackColor <- cardColor ()
+                    deviceCard.BackColor <- cardColor ()
                     enabledCheck.Text <- conv "Enable button remapping"
+                    deviceLabel.Text <- conv "Device"
+                    mappingLabel.Text <- conv "Remapping"
+                    let savedMapping = mappingCombo.SelectedIndex
+                    mappingCombo.Items.Clear()
+                    for _, text in mappingChoices do mappingCombo.Items.Add(conv text) |> ignore
+                    mappingCombo.SelectedIndex <- savedMapping
                     for i in 0 .. Remap.BUTTON_COUNT - 1 do
                         buttonLabels.[i].Text <- conv (Remap.buttonLabel i)
                         let cb = combos.[i]
@@ -231,41 +464,54 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                         |> Array.fold max 0
                     for b in buttons do b.MinimumSize <- Size(maxBtnW, maxBtnH)
                     statusLabel.MinimumSize <- Size(0, statusLabel.Font.Height)
+                    lastUsedLabel.Height <- lastUsedLabel.PreferredHeight
                     fitDialogWidth ()
                     updateState ())
             finally
                 for c in Array.rev containers do c.ResumeLayout(true))
+        // In the width of the card, laid out now
+        refreshDevices ()
 
-    let showSaveError (e: exn) =
+    let showSaveError (heading: string) (text: string) =
         let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Error,
-                                  Heading = conv "The changes could not be saved to the remap file",
-                                  Text = e.Message)
+                                  Heading = conv heading, Text = text)
         page.Buttons.Add(TaskDialogButton.OK)
-        TaskDialog.ShowDialog(form, page, TaskDialogStartupLocation.CenterOwner) |> ignore
+        showErrorPage form page
 
     let tryApply (): bool =
-        match Remap.apply (draftConfig ()) [] with
+        match Remap.apply (draftConfig ()) (draftChanges ()) with
         | Ok () ->
             loadFromApplied ()
             onApplied ()
             true
         | Error e ->
-            updateState ()
             match e with
-            | Remap.ApplyError.Refused _ -> ()
-            | Remap.ApplyError.DevicesNotStored e | Remap.ApplyError.CommonNotStored(e, _) -> showSaveError e
+            | Remap.ApplyError.Refused _ -> updateState ()
+            | Remap.ApplyError.DevicesNotStored e ->
+                updateState ()
+                showSaveError "The changes could not be saved to the devices file" (e.Message + "\n" + conv "Nothing was applied.")
+            | Remap.ApplyError.CommonNotStored(e, hasAppliedDevices) ->
+                // Those of the devices are done: what is left is the common mapping, and the switch
+                if hasAppliedDevices then drafts.Clear()
+                refreshDevices ()
+                let what =
+                    if hasAppliedDevices then
+                        "The mappings of the devices were saved and applied, but not the common mapping nor whether remapping is enabled."
+                    else
+                        "Nothing was applied."
+                showSaveError "The changes could not be saved to the remap file" (e.Message + "\n" + conv what)
+                if hasAppliedDevices then onApplied ()
             false
 
     let clearSelections () =
         withRefreshing (fun () ->
             for cb in combos do
                 cb.SelectedIndex <- -1)
-        updateState ()
+        targetsEdited ()
 
     let confirmAndClose () =
-        let err = Remap.validateConfig (draftConfig ())
-        match err with
-        | None ->
+        match draftErrors () with
+        | [] ->
             // The buttons say what they do, as the other confirmations (Ctx.confirm); Cancel (or
             // Esc) keeps the dialog open
             let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Warning,
@@ -285,7 +531,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             elif res = discardBtn then
                 loadFromApplied ()
                 form.Hide()
-        | Some _ ->
+        | _ ->
             let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Warning,
                                       Heading = conv "Discard changes and close?",
                                       Text = conv "This configuration cannot be saved. Your changes will be lost.",
@@ -338,16 +584,34 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         enabledCheck.CheckedChanged.Add(fun _ -> if not refreshing then updateState ())
         root.Controls.Add(enabledCheck)
 
+        deviceCard.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+        deviceCard.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+        for _ in 0 .. 2 do deviceCard.RowStyles.Add(RowStyle(SizeType.AutoSize)) |> ignore
+        deviceCard.Controls.Add(deviceLabel, 0, 0)
+        deviceCard.Controls.Add(deviceCombo, 1, 0)
+        deviceCard.Controls.Add(lastUsedLabel, 0, 1)
+        deviceCard.SetColumnSpan(lastUsedLabel, 2)
+        deviceCard.Controls.Add(mappingLabel, 0, 2)
+        deviceCard.Controls.Add(mappingCombo, 1, 2)
+        deviceCombo.SelectedIndexChanged.Add(fun _ -> if not refreshing then deviceSelected ())
+        // What changed while the list was open: after its choice is handled
+        deviceCombo.DropDownClosed.Add(fun _ -> form.BeginInvoke(Action(refreshDevices)) |> ignore)
+        deviceCombo.SizeChanged.Add(fun _ -> if form.Visible && not refreshing then showNames ())
+        mappingCombo.SelectedIndexChanged.Add(fun _ -> if not refreshing then mappingEdited ())
+        root.Controls.Add(deviceCard)
+
         card.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
         card.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
         for i in 0 .. Remap.BUTTON_COUNT - 1 do
             card.RowStyles.Add(RowStyle(SizeType.AutoSize)) |> ignore
             card.Controls.Add(buttonLabels.[i], 0, i)
             let cb = combos.[i]
-            cb.SelectedIndexChanged.Add(fun _ -> if not refreshing then updateState ())
+            cb.SelectedIndexChanged.Add(fun _ -> if not refreshing then targetsEdited ())
             card.Controls.Add(cb, 1, i)
         root.Controls.Add(card)
 
+        // The names of the devices may have an &
+        statusLabel.UseMnemonic <- false
         statusPanel.Margin <- Padding(3, 8, 3, 4)
         root.Controls.Add(statusPanel)
 
@@ -379,7 +643,19 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                     confirmAndClose ()
                 else
                     form.Hide())
-        form.Disposed.Add(fun _ -> tips.Dispose())
+        form.VisibleChanged.Add(fun _ ->
+            Devices.setShown Devices.Viewer.Remap form.Visible
+            if form.Visible then
+                DeviceNames.askAgain ()
+                InputThread.invoke Devices.refresh
+                refreshDevices ())
+        Devices.setChanged Devices.Viewer.Remap (fun () ->
+            // Posted: not while the list is being handled
+            InputThread.postUI (fun () ->
+                if form.IsHandleCreated && not form.IsDisposed && form.Visible then refreshDevices ()))
+        form.Disposed.Add(fun _ ->
+            Devices.setShown Devices.Viewer.Remap false
+            tips.Dispose())
 
     member _.Show () =
         if not laidOut then
@@ -419,9 +695,9 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     member _.RefreshState () =
         if not form.IsDisposed then
             if form.IsHandleCreated && form.InvokeRequired then
-                form.BeginInvoke(Action(updateState)) |> ignore
+                form.BeginInvoke(Action(refreshDevices)) |> ignore
             else
-                updateState ()
+                refreshDevices ()
 
     member internal _.ComboBoxBoundsAndTexts () =
         Array.init Remap.BUTTON_COUNT (fun i ->
@@ -446,6 +722,15 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         combos.[physButton].SelectedIndex <- (choices.[physButton] |> Array.findIndex ((=) target))
 
     member internal _.ApplyEnabled () = applyButton.Enabled
+    member internal _.Form: Form = form
+    member internal _.DeviceCombo = deviceCombo
+    member internal _.MappingCombo = mappingCombo
+    member internal _.Combos = combos
+    member internal _.EnabledCheck = enabledCheck
+    member internal _.LastUsedText () = lastUsedLabel.Text
+    member internal _.ClearButton: Button = clearButton
+    member internal _.TryApply () = tryApply ()
+    member internal _.IsDirty () = isDirty ()
 
     member internal _.DialogWidth () = form.Width
     member internal _.StatusText () = statusLabel.Text

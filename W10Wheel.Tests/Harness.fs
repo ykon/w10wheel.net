@@ -527,6 +527,7 @@ let reset (trigger: string) (targetVK: string) =
     Remap.ForTests.reset ()
     Ctx.inputLost ()
     Devices.ForTests.reset ()
+    DeviceNames.ForTests.reset ()
     mice.Clear()
     productNames.Clear()
     rawQueue.Clear()
