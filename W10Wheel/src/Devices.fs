@@ -11,8 +11,9 @@
 // the inputs in the queue until that of its button (deviceOfButton). If it has not come, the device is
 // taken to be the last one used.
 //
-// Only while a device is not used for scrolling (DeviceSettings), or the devices are shown, is RawInput
-// received always: else in scroll mode only, as without these settings, and nothing here is done.
+// Only while a device is not used for scrolling (DeviceSettings), or does not use the common mapping
+// (Remap), or the devices are shown, is RawInput received always: else in scroll mode only, as without
+// these settings, and nothing here is done.
 //
 // All on the input thread (InputThread). A device is known by its hDevice (0: other software, or some
 // touchpads), its settings are found by its hardware ID when they are used.
@@ -23,12 +24,20 @@ open System.Diagnostics
 
 // The registration of RawInput
 
+// The dialogs that show the devices: the page of the settings dialog, the remap dialog
+[<RequireQualifiedAccess>]
+type Viewer = Settings | Remap
+
 let mutable private scrolling = false
-let mutable private shown = false
+let mutable private viewers: Set<Viewer> = Set.empty
 let mutable private paused = false
 let mutable private closed = false
 
-// The devices are told apart: one of them is not used for scrolling
+// The device of each button is looked for: some devices have settings of their own
+let isMatching (): bool =
+    RawInput.isAlways () && not paused && (DeviceSettings.hasExcluded () || Remap.needsDevices ())
+
+// One of them is not used for scrolling: the moves are told apart too
 let isFiltering (): bool =
     RawInput.isAlways () && not paused && DeviceSettings.hasExcluded ()
 
@@ -53,17 +62,27 @@ let private MATCH_MS = 50L
 // The most inputs a hook takes from the queue
 let private MAX_TAKEN = 256
 
-// The devices, or the last one used, have changed (for the settings dialog), and a device has been
-// removed (DeviceFilter: what it held is released), before it is forgotten here
-let mutable private changed: unit -> unit = ignore
+// The devices, or the last one used, have changed (for the dialogs), and a device has been removed
+// (DeviceFilter: what it held is released), before it is forgotten here
+let mutable private listeners: Map<Viewer, unit -> unit> = Map.empty
+let tellChanged () = for f in listeners.Values do f ()
 let mutable private deviceRemoved: nativeint -> unit = ignore
-let setChanged f = changed <- f
+let setChanged (viewer: Viewer) f = listeners <- listeners.Add(viewer, f)
 let setDeviceRemoved f = deviceRemoved <- f
 
-let isExcluded (device: nativeint): bool =
+let private idOf (device: nativeint): string option =
     match devices.TryGetValue device with
-    | true, { id = Some id } -> DeviceSettings.isExcluded id
-    | _ -> false
+    | true, d -> d.id
+    | _ -> None
+
+let isExcluded (device: nativeint): bool =
+    match idOf device with
+    | Some id -> DeviceSettings.isExcluded id
+    | None -> false
+
+// What a button of a device is remapped to
+let getTarget (device: nativeint) (button: int): Remap.Target =
+    Remap.getTargetOf (idOf device) button
 
 let private removed (device: nativeint) =
     InputThread.assertInputThread "Devices.removed"
@@ -73,7 +92,7 @@ let private removed (device: nativeint) =
     if lastUsed = device then lastUsed <- IntPtr.Zero
     if lastMoved = device then lastMoved <- IntPtr.Zero
     records.RemoveAll(fun r -> r.device = device) |> ignore
-    changed ()
+    tellChanged ()
 
 // Its path is read here (fast), its ID on another thread (a slow one would hold the hooks): used for
 // scrolling until it is known
@@ -86,7 +105,7 @@ let private arrived (device: nativeint) =
             let d = { path = path; id = match knownIds.TryGetValue path with | true, id -> Some id | _ -> None }
             devices.[device] <- d
             if d.id.IsSome then
-                changed ()
+                tellChanged ()
             else
                 Host.runApart (fun () ->
                     Host.hardwareId path |> Option.iter (fun id ->
@@ -96,7 +115,7 @@ let private arrived (device: nativeint) =
                             match devices.TryGetValue device with
                             | true, now when Object.ReferenceEquals(now, d) ->
                                 d.id <- Some id
-                                changed ()
+                                tellChanged ()
                             | _ -> ()))))
 
 // The devices connected read again, in case an arrival or a removal was missed (e.g. asleep)
@@ -119,7 +138,8 @@ let private forgetAll () =
 let private update (): RawInput.Registration =
     InputThread.assertInputThread "Devices.update"
     let wasAlways = RawInput.isAlways ()
-    let always = not closed && (shown || (DeviceSettings.hasExcluded () && not paused))
+    let always =
+        not closed && (not viewers.IsEmpty || (not paused && (DeviceSettings.hasExcluded () || Remap.needsDevices ())))
     let wanted =
         if always then RawInput.Registration.Always
         elif scrolling then RawInput.Registration.Scroll
@@ -146,15 +166,17 @@ let setPaused (b: bool): unit =
     paused <- b
     update () |> ignore
 
-// The devices are shown (the settings dialog): the last one used is told, also while paused
-let setShown (b: bool): unit =
+// The devices are shown by a dialog, or not any more: the last one used is told, also while paused
+let setShown (viewer: Viewer) (b: bool): unit =
     InputThread.invoke (fun () ->
-        if b <> shown then
-            shown <- b
-            update () |> ignore)
+        viewers <- if b then viewers.Add viewer else viewers.Remove viewer
+        update () |> ignore)
 
-// The settings have been loaded or changed
-let settingsChanged (): unit = update () |> ignore
+// The settings of the devices, or the mappings, have been loaded or changed (for the dialogs too: one
+// shows what was changed by the other)
+let settingsChanged (): unit =
+    update () |> ignore
+    tellChanged ()
 
 // At the exit
 let close (): unit =
@@ -180,7 +202,7 @@ let received (time: uint32) (m: Host.RawMouse): unit =
         if isMove then lastMoved <- m.device
         if lastUsed <> m.device then
             lastUsed <- m.device
-            changed ()
+            tellChanged ()
     // The downs and the ups, in pairs from the first bit
     if m.buttons &&& 0x3FFus <> 0us then
         for i in 0 .. Remap.BUTTON_COUNT - 1 do
@@ -275,12 +297,13 @@ let list (): Info[] =
 
 let init () =
     RawInput.setDeviceChanged arrived removed
+    Remap.setMapsChanged settingsChanged
 
 // For the tests (W10Wheel.Tests)
 module internal ForTests =
     // As at the start
     let reset () =
-        shown <- false
+        viewers <- Set.empty
         paused <- false
         scrolling <- false
         update () |> ignore

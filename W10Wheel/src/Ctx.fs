@@ -1763,7 +1763,7 @@ let setEndWait f = endWait <- f
 // load of the properties
 let loadDevices (): unit =
     DeviceSettings.load ()
-    InputThread.invoke Devices.settingsChanged
+    InputThread.invoke Remap.devicesChanged
 
 // The devices connected read again, after a resume or an unlock (SessionEvents)
 let refreshDevices (): unit = InputThread.invoke Devices.refresh
@@ -1776,7 +1776,9 @@ let private setDeviceScroll (id: string) (b: bool): unit =
         endWait ()
         exitScrollMode ()
         DeviceSettings.setScroll id b
-        Devices.settingsChanged ())
+        // The trigger takes its button or not any more: its mapping may stop or work again (the remap
+        // dialog is told too: Devices.setChanged)
+        Remap.devicesChanged ())
 
 // A list of programs of the properties (ProgramList, or ProgramSettingsList), in a file of its own
 // (Properties.getListPath with ext), as it was read from it, or last stored: written when they
@@ -2775,13 +2777,13 @@ let private addDevicePage (dialog: SettingsForm.SettingsDialog) =
                     tip = "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers")
     refreshLater.Value <-
         page.AddSwitches(rows, setDeviceScroll, DeviceSettings.isLoaded, (fun shown ->
-            Devices.setShown shown
+            Devices.setShown Devices.Viewer.Settings shown
             if shown then
                 // A name that could not be read is asked again
                 asked.IntersectWith names.Keys
                 refreshDevices ()
                 refreshLater.Value ()))
-    Devices.setChanged (fun () -> InputThread.postUI refreshLater.Value)
+    Devices.setChanged Devices.Viewer.Settings (fun () -> InputThread.postUI refreshLater.Value)
     page.AddNote "Shared by all the properties"
     page.AddNote "Devices of the same model are shown as one"
     page.AddStatus((fun () ->

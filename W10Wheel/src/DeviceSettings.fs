@@ -64,12 +64,14 @@ let toLines (entries: Entry[]): string[] =
         yield sprintf "[%s]" e.id
         yield! e.lines |]
 
-// Whether a device is used for scrolling: true if it is not set, or not valid. The last one of a
-// name, as in the properties file.
+// The value of a setting of a device: the last one of a name, as in the properties file
+let valueOf (name: string) (e: Entry): string option =
+    e.lines |> List.choose settingOf |> List.filter (fun (k, _) -> k = name) |> List.tryLast |> Option.map snd
+
+// Whether a device is used for scrolling: true if it is not set, or not valid
 let isScroll (e: Entry): bool =
-    let value = e.lines |> List.choose settingOf |> List.filter (fun (k, _) -> k = SCROLL) |> List.tryLast
-    match value with
-    | Some(_, v) ->
+    match valueOf SCROLL e with
+    | Some v ->
         match Boolean.TryParse v with
         | true, b -> b
         | _ -> true
@@ -85,6 +87,16 @@ let withScroll (id: string) (b: bool) (entries: Entry[]): Entry[] =
             entries |> Array.map (fun e -> if sameId e.id id && isScroll e <> b then change e else e)
         else
             Array.append entries [| change { id = id; lines = [] } |]
+    changed |> Array.filter (fun e -> not e.lines.IsEmpty)
+
+// The entries with settings of a device (names) replaced by others (lines; its remapping: Remap)
+let withSettings (names: string list) (id: string) (lines: string list) (entries: Entry[]): Entry[] =
+    let isKept (line: string) = not (names |> List.exists (fun name -> isLineOf name line))
+    let changed =
+        if entries |> Array.exists (fun e -> sameId e.id id) then
+            entries |> Array.map (fun e -> if sameId e.id id then { e with lines = List.filter isKept e.lines @ lines } else e)
+        else
+            Array.append entries [| { id = id; lines = lines } |]
     changed |> Array.filter (fun e -> not e.lines.IsEmpty)
 
 let getFilePath (): string =
@@ -106,6 +118,9 @@ let getEntries (): Entry[] = Volatile.Read(&current.contents)
 // Whether some device is not used for scrolling, and whether that of an ID is not
 let hasExcluded (): bool = Volatile.Read(&excluded.contents).Count > 0
 let isExcluded (id: string): bool = Volatile.Read(&excluded.contents).Contains id
+
+// Those stored by tryStore
+let apply (entries: Entry[]): unit = setEntries entries
 
 let setScroll (id: string) (b: bool): unit =
     setEntries (withScroll id b (getEntries ()))
@@ -149,10 +164,30 @@ let store (): unit =
         // As stored (e.g. a change that could not be stored, undone)
         storeError <- None
 
-// For the tests (W10Wheel.Tests): the devices not used for scrolling, as at a start with them
+// Entries written before they are in use (apply), whole: with what could not be stored before. The
+// error if they could not be (nothing has changed then).
+let tryStore (entries: Entry[]): Result<unit, exn> =
+    let lines = toLines entries
+    try
+        if not loaded then raise (IOException("The devices file has not been read"))
+        Properties.writeList (getFilePath ()) [||] lines
+        stored <- lines
+        storeError <- None
+        Ok ()
+    with e ->
+        Debug.WriteLine("DeviceSettings.tryStore: " + e.Message)
+        Error e
+
+// For the tests (W10Wheel.Tests)
 module internal ForTests =
-    let setExcluded (ids: string list) =
-        setEntries [| for id in ids -> { id = id; lines = [ SCROLL + "=false" ] } |]
+    // As at a start with a file of these lines
+    let setLines (lines: string list) =
+        setEntries (parse (Array.ofList lines))
         stored <- toLines (getEntries ())
         loaded <- true
         storeError <- None
+    // The devices not used for scrolling
+    let setExcluded (ids: string list) =
+        setLines [ for id in ids do
+                    yield sprintf "[%s]" id
+                    yield SCROLL + "=false" ]

@@ -523,9 +523,9 @@ let reset (trigger: string) (targetVK: string) =
     failSendInput <- (fun _ -> false)
     Ctx.ForTests.setPaused false
     Host.isAdmin <- (fun () -> true)
+    DeviceSettings.ForTests.setExcluded []
     Remap.ForTests.reset ()
     Ctx.inputLost ()
-    DeviceSettings.ForTests.setExcluded []
     Devices.ForTests.reset ()
     mice.Clear()
     productNames.Clear()

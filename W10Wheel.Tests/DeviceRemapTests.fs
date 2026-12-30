@@ -1,0 +1,472 @@
+﻿module DeviceRemapTests
+
+(*
+ * Copyright (c) 2016 Yuki Ono
+ * Licensed under the MIT License.
+ *)
+
+// The mappings of the devices: a trackball with its own, a mouse with the common one, and what is in
+// the file of the devices (Remap, DeviceSettings)
+
+open System
+open System.IO
+open Xunit
+open Harness
+
+let private BALL = nativeint 101
+let private MOUSE = nativeint 202
+let private BALL_ID = @"HID\VID_0001&PID_0001&REV_0100"
+let private MOUSE_ID = @"HID\VID_0002&PID_0002&REV_0100"
+let private always = WinAPI.RawInput.RIDEV_INPUTSINK ||| WinAPI.RawInput.RIDEV_DEVNOTIFY
+
+let private eq (expected: Decision) (actual: Decision) = Assert.Equal(expected, actual)
+let private targets (pairs: (int * Remap.Target) list) =
+    Array.init Remap.BUTTON_COUNT (fun i -> pairs |> List.tryFind (fst >> (=) i) |> Option.map snd |> Option.defaultValue Remap.Target.NoChange)
+let private to' (button: int) = Remap.Target.Button button
+let private setCommon (enabled: bool) pairs = Remap.ForTests.setConfig { enabled = enabled; targets = targets pairs }
+let private setDevices (lines: string list) =
+    DeviceSettings.ForTests.setLines lines
+    Remap.devicesChanged ()
+let private section (id: string) = sprintf "[%s]" id
+
+// Right and Middle exchanged on the ball, X1 a right click on the others
+let private ballOwn = [ section BALL_ID; "remap=own"; "right=Middle"; "middle=Right" ]
+let private setup (trigger: string) (lines: string list) =
+    reset trigger DataID.None
+    connect BALL BALL_ID
+    connect MOUSE MOUSE_ID
+    setCommon true [ 3, to' 1 ]
+    setDevices lines
+
+let private assertSent (expected: (Button * bool) list) =
+    let sent = takeSent expected.Length 2000 @ takeSent Int32.MaxValue 40
+    Assert.Equal<(Button * bool) list>(expected, sent |> List.choose buttonOfInput)
+    // Back to the hook: they pass
+    for i in sent do eq Pass (receive i)
+
+let private deviceMap (id: string) = Remap.getDevices () |> Array.find (fun d -> DeviceSettings.sameId d.id id)
+let private stopped (id: string) = (deviceMap id).stopped
+
+// The input
+
+[<Fact>]
+let ``RawInput is received always while a device does not use the common mapping, only when a mapping works`` () =
+    reset DataID.LR DataID.None
+    connect BALL BALL_ID
+    setCommon true [ 3, to' 1 ]
+    Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
+    setDevices ballOwn
+    Assert.Equal(always, rawRegistered)
+    setPaused true
+    Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
+    setPaused false
+    Assert.Equal(always, rawRegistered)
+    setCommon false [ 3, to' 1 ]
+    Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
+    setCommon true []
+    Assert.Equal(always, rawRegistered)
+    setAdmin false
+    Remap.devicesChanged ()
+    Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
+    // The device that is not remapped, and nothing else is
+    setAdmin true
+    setDevices [ section BALL_ID; "remap=none" ]
+    Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
+    setCommon true [ 3, to' 1 ]
+    Assert.Equal(always, rawRegistered)
+
+[<Fact>]
+let ``each device has its mapping, used in turn`` () =
+    setup DataID.None ballOwn
+    for t in [ 1000; 3000 ] do
+        eq Suppress (downBy BALL Right 10 10 t)
+        eq Suppress (upBy BALL Right 10 10 (t + 50))
+        assertSent [ Middle, true; Middle, false ]
+        // The common mapping: only X1
+        eq Pass (downBy MOUSE Right 10 10 (t + 500))
+        eq Pass (upBy MOUSE Right 10 10 (t + 550))
+        eq Suppress (downBy MOUSE X1 10 10 (t + 600))
+        eq Suppress (upBy MOUSE X1 10 10 (t + 650))
+        assertSent [ Right, true; Right, false ]
+        // Not mixed with the common one
+        eq Pass (downBy BALL X1 10 10 (t + 1000))
+        eq Pass (upBy BALL X1 10 10 (t + 1050))
+        assertSent []
+
+[<Fact>]
+let ``a device not remapped, one not known, and the clicks of other software`` () =
+    setup DataID.None [ section BALL_ID; "remap=none" ]
+    eq Pass (downBy BALL X1 10 10 1000)
+    eq Pass (upBy BALL X1 10 10 1050)
+    // As a precision touchpad (0): the common mapping
+    eq Suppress (downBy IntPtr.Zero X1 10 10 2000)
+    eq Suppress (upBy IntPtr.Zero X1 10 10 2050)
+    assertSent [ Right, true; Right, false ]
+    let info = mouseInfo 10 10 0x10000u 1u 3000u 0UL
+    Assert.NotEqual(nativeint 1, Dispatcher.mouseProc 0 (nativeint WinAPI.Message.WM_XBUTTONDOWN) info)
+    assertSent []
+
+[<Fact>]
+let ``the up releases what the down sent, whichever device it is taken for`` () =
+    setup DataID.None ballOwn
+    eq Suppress (downBy BALL Middle 10 10 1000)
+    assertSent [ Right, true ]
+    eq Suppress (upBy MOUSE Middle 10 10 1200)
+    assertSent [ Right, false ]
+    // The other device presses the same button meanwhile: the target held is released first
+    eq Suppress (downBy BALL Middle 10 10 2000)
+    assertSent [ Right, true ]
+    eq Pass (downBy MOUSE Middle 10 10 2200)
+    assertSent [ Right, false ]
+    eq Pass (upBy MOUSE Middle 10 10 2300)
+
+[<Fact>]
+let ``a click held back by the double trigger is resent by the mapping of its device`` () =
+    setup DataID.LR [ section BALL_ID; "remap=own"; "left=Right"; "right=Left" ]
+    // By a move, of the other one too
+    eq Suppress (downBy BALL Left 10 10 1000)
+    eq Suppress (moveBy MOUSE (11, 10) (1, 0) 1010)
+    assertSent [ Right, true ]
+    eq Suppress (upBy BALL Left 10 10 1400)
+    assertSent [ Right, false ]
+    // By the timeout
+    eq Suppress (downBy BALL Left 10 10 2000)
+    Assert.True(waitTimesOut ())
+    assertSent [ Right, true ]
+    eq Suppress (upBy BALL Left 10 10 2400)
+    assertSent [ Right, false ]
+    // The whole click
+    eq Suppress (downBy BALL Left 10 10 3000)
+    eq Suppress (upBy BALL Left 10 10 3050)
+    assertSent [ Right, true; Right, false ]
+    eq Suppress (downBy MOUSE Left 10 10 4000)
+    eq Suppress (upBy MOUSE Left 10 10 4050)
+    assertSent [ Left, true; Left, false ]
+    // Its up elsewhere
+    eq Suppress (downBy BALL Left 10 10 5000)
+    eq Suppress (upBy BALL Left 12 10 5050)
+    assertSent [ Right, true; Right, false ]
+
+[<Fact>]
+let ``a click held back follows the mapping applied meanwhile`` () =
+    setup DataID.LR [ section BALL_ID; "remap=own"; "left=Right"; "right=Left" ]
+    eq Suppress (downBy BALL Left 10 10 1000)
+    setDevices [ section BALL_ID; "remap=own"; "left=Middle"; "x1=Left" ]
+    Assert.True(waitTimesOut ())
+    assertSent [ Middle, true ]
+    // Sent: what was sent is released, whatever the mapping is
+    setDevices []
+    assertSent [ Middle, false ]
+    eq Suppress (upBy BALL Left 10 10 1400)
+    assertSent []
+
+[<Fact>]
+let ``the click of a drag trigger is resent by the mapping of its device`` () =
+    setup DataID.MiddleDrag ballOwn
+    eq Suppress (downBy BALL Middle 10 10 1000)
+    Assert.True(isScrolling ())
+    eq Suppress (upBy BALL Middle 10 10 1100)
+    assertSent [ Right, true; Right, false ]
+    eq Suppress (downBy MOUSE Middle 10 10 2000)
+    eq Suppress (upBy MOUSE Middle 10 10 2100)
+    assertSent [ Middle, true; Middle, false ]
+
+[<Fact>]
+let ``the moves are not held back for the mappings only`` () =
+    setup DataID.LR ballOwn
+    eq Suppress (downBy MOUSE Left 10 10 1000)
+    // In the hook, before its input: the wait ends
+    eq Suppress (move 20 10 1020)
+    assertSent [ Left, true ]
+    eq Pass (upBy MOUSE Left 20 10 1400)
+
+[<Fact>]
+let ``a device removed releases what its mapping holds`` () =
+    setup DataID.None ballOwn
+    eq Suppress (downBy BALL Middle 10 10 1000)
+    assertSent [ Right, true ]
+    disconnect BALL
+    assertSent [ Right, false ]
+    connect BALL BALL_ID
+    eq Suppress (downBy BALL Middle 10 10 2000)
+    eq Suppress (upBy BALL Middle 10 10 2100)
+    assertSent [ Right, true; Right, false ]
+
+[<Fact>]
+let ``with RawInput that cannot be registered, all the devices have the common mapping`` () =
+    reset DataID.None DataID.None
+    rawInputFails <- true
+    setCommon true [ 3, to' 1 ]
+    setDevices ballOwn
+    eq Suppress (down X1 10 10 1000)
+    eq Suppress (up X1 10 10 1050)
+    assertSent [ Right, true; Right, false ]
+    eq Pass (down Middle 10 10 2000)
+    eq Pass (up Middle 10 10 2050)
+
+[<Fact>]
+let ``a device not used for scrolling is remapped too`` () =
+    setup DataID.Middle (section MOUSE_ID :: [ "scroll=false"; "remap=own"; "middle=X1" ])
+    eq Suppress (downBy MOUSE Middle 10 10 1000)
+    Assert.False(isScrolling ())
+    eq Suppress (upBy MOUSE Middle 10 10 1100)
+    assertSent [ X1, true; X1, false ]
+    eq Suppress (downBy BALL Middle 10 10 2000)
+    Assert.True(isScrolling ())
+    // Dropped, not remapped
+    eq Suppress (downBy MOUSE Middle 10 10 2100)
+    eq Suppress (upBy MOUSE Middle 10 10 2150)
+    eq Suppress (upBy BALL Middle 10 10 2900)
+    Assert.False(isScrolling ())
+    assertSent []
+
+// The conflicts with the trigger
+
+[<Fact>]
+let ``a trigger that takes the left button of a device stops only its mapping`` () =
+    // The ball: Middle is its left button
+    setup DataID.None [ section BALL_ID; "remap=own"; "left=Middle"; "middle=Left" ]
+    eq Suppress (downBy BALL Left 10 10 1000)
+    assertSent [ Middle, true ]
+    Ctx.ForTests.setTrigger DataID.Middle
+    // What it holds is released, and its up dropped
+    assertSent [ Middle, false ]
+    eq Suppress (upBy BALL Left 10 10 1100)
+    assertSent []
+    Assert.Equal(Some(Remap.Stopped.ByTrigger 2), stopped BALL_ID)
+    Assert.Equal(None, Remap.getPausedMessage ())
+    Assert.True(Remap.isActive ())
+    eq Pass (downBy BALL Left 10 10 2000)
+    eq Pass (upBy BALL Left 10 10 2100)
+    eq Suppress (downBy MOUSE X1 10 10 2200)
+    eq Suppress (upBy MOUSE X1 10 10 2300)
+    assertSent [ Right, true; Right, false ]
+    Ctx.ForTests.setTrigger DataID.LR
+    Assert.Equal(None, stopped BALL_ID)
+
+[<Fact>]
+let ``the common mapping stopped by the trigger does not stop that of a device`` () =
+    setup DataID.LR ballOwn
+    setCommon true [ 0, to' 3; 3, to' 0 ]
+    Ctx.ForTests.setTrigger DataID.X1
+    Assert.True(Remap.isSuspendedByTriggerConflict ())
+    Assert.Equal(None, stopped BALL_ID)
+    eq Pass (downBy MOUSE Left 10 10 1000)
+    eq Pass (upBy MOUSE Left 10 10 1100)
+    eq Suppress (downBy BALL Middle 10 10 2000)
+    eq Suppress (upBy BALL Middle 10 10 2100)
+    assertSent [ Right, true; Right, false ]
+
+[<Fact>]
+let ``the button of the trigger is left to a device not used for scrolling`` () =
+    let lines (scroll: string list) = section BALL_ID :: scroll @ [ "remap=own"; "left=Middle"; "middle=Left" ]
+    setup DataID.Middle (lines [ "scroll=false" ])
+    Assert.Equal(None, stopped BALL_ID)
+    eq Suppress (downBy BALL Middle 10 10 1000)
+    assertSent [ Left, true ]
+    // Used for scrolling again
+    Ctx.ForTests.setDeviceScroll BALL_ID true
+    assertSent [ Left, false ]
+    Assert.Equal(Some(Remap.Stopped.ByTrigger 2), stopped BALL_ID)
+    Ctx.ForTests.setDeviceScroll BALL_ID false
+    Assert.Equal(None, stopped BALL_ID)
+    // The common mapping: always without the button of the trigger
+    setDevices [ section BALL_ID; "scroll=false" ]
+    Ctx.ForTests.setTrigger DataID.LR
+    setCommon true [ 0, to' 2; 2, to' 0 ]
+    Ctx.ForTests.setTrigger DataID.Middle
+    Assert.True(Remap.isSuspendedByTriggerConflict ())
+    eq Pass (downBy BALL Left 10 10 5000)
+    eq Pass (upBy BALL Left 10 10 5100)
+
+// The file
+
+let private deleteFiles () =
+    for f in Directory.GetFiles(Properties.USER_DIR) do
+        File.SetAttributes(f, FileAttributes.Normal)
+        File.Delete f
+let private devicesPath () = DeviceSettings.getFilePath ()
+let private devicesFile () = File.ReadAllLines(devicesPath ()) |> List.ofArray
+
+// The files in the folder of the tests, loaded as at a start
+let private withFiles (trigger: string) (common: string list) (devices: string list) (test: unit -> unit) =
+    reset trigger DataID.None
+    deleteFiles ()
+    try
+        if not common.IsEmpty then File.WriteAllLines(Remap.getFilePath (), common)
+        if not devices.IsEmpty then File.WriteAllLines(devicesPath (), devices)
+        connect BALL BALL_ID
+        connect MOUSE MOUSE_ID
+        Remap.load ()
+        Ctx.loadDevices ()
+        test ()
+    finally
+        deleteFiles ()
+        reset DataID.Middle DataID.None
+
+let private own (id: string) pairs: Remap.DeviceChange = { id = id; choice = Remap.Choice.Own; targets = targets pairs }
+let private choose (id: string) (choice: Remap.Choice): Remap.DeviceChange = { id = id; choice = choice; targets = targets [] }
+let private ok (res: Result<unit, Remap.ApplyError>) = Assert.True(res.IsOk, sprintf "%A" res)
+
+[<Fact>]
+let ``the mapping of a device is read, any case, the last one of a name`` () =
+    withFiles DataID.LR [ "enabled=true" ]
+        [ section BALL_ID; "remap=OWN"; "left=right"; "right=Middle"; "right = LEFT"; "x1=disabled"; "x2=X2"
+          section MOUSE_ID; "remap=none"; "left=Right" ] (fun () ->
+        let d = deviceMap BALL_ID
+        Assert.Equal(Remap.Choice.Own, d.choice)
+        Assert.Equal<Remap.Target[]>(targets [ 0, to' 1; 1, to' 0; 3, Remap.Target.Disabled ], d.targets)
+        Assert.True(d.isActive)
+        let d = deviceMap MOUSE_ID
+        Assert.Equal(Remap.Choice.Off, d.choice)
+        Assert.Equal<Remap.Target[]>(targets [], d.targets)
+        Assert.False(d.isActive))
+
+[<Fact>]
+let ``a device whose settings are not valid is not remapped, the common mapping and the others are`` () =
+    withFiles DataID.None [ "enabled=true"; "x1=Right" ]
+        [ section BALL_ID; "remap=own"; "right=Midle"; "middle=Right"
+          section MOUSE_ID; "remap=yes"; "left=Right"
+          section "ID3"; "remap=own"; "left=Right" ] (fun () ->
+        Assert.Equal(Some Remap.Stopped.InvalidFile, stopped BALL_ID)
+        Assert.True((deviceMap BALL_ID).hasInvalidValue)
+        Assert.Equal(Some Remap.Stopped.InvalidFile, stopped "ID3")
+        Assert.False((deviceMap "ID3").hasInvalidValue)
+        // The choice not valid: as if not set
+        Assert.Equal(2, (Remap.getDevices ()).Length)
+        eq Pass (downBy BALL Middle 10 10 1000)
+        eq Pass (upBy BALL Middle 10 10 1050)
+        eq Pass (downBy BALL X1 10 10 1100)
+        eq Pass (upBy BALL X1 10 10 1150)
+        eq Suppress (downBy MOUSE X1 10 10 2000)
+        eq Suppress (upBy MOUSE X1 10 10 2050)
+        assertSent [ Right, true; Right, false ])
+
+[<Fact>]
+let ``Left and Right are not looked for in the file while remapping is off`` () =
+    withFiles DataID.None [] [ section BALL_ID; "remap=own"; "left=Right" ] (fun () ->
+        Assert.Equal(None, stopped BALL_ID)
+        // Turned on: all are looked at
+        let config: Remap.Config = { enabled = true; targets = targets [] }
+        Assert.Equal<(string option * string) list>([ Some BALL_ID, "No Left button" ], Remap.validateChanges config [])
+        Assert.True((Remap.apply config []).IsError)
+        Assert.False(File.Exists(Remap.getFilePath ()))
+        ok (Remap.apply config [ own BALL_ID [ 0, to' 1; 1, to' 0 ] ])
+        Assert.True((deviceMap BALL_ID).isActive))
+
+[<Fact>]
+let ``only the changes of a mapping are written`` () =
+    let others = [ section "ID3"; "remap=own"; "left=what"; "new=1"; "" ]
+    withFiles DataID.LR [ "enabled=true"; "x1=Right" ]
+        (others @ [ section BALL_ID; "scroll=false"; "x2=what"; "new=2" ]) (fun () ->
+        let common = File.ReadAllLines(Remap.getFilePath ())
+        let config = Remap.getConfig ()
+        ok (Remap.apply config [ own BALL_ID [ 1, to' 2; 2, to' 1; 3, to' 3 ]; own MOUSE_ID [] ])
+        Assert.Equal<string list>(
+            others @ [ section BALL_ID; "scroll=false"; "new=2"; "remap=own"; "right=Middle"; "middle=Right"; ""
+                       section MOUSE_ID; "remap=own" ], devicesFile ())
+        // The common one has not changed: not written
+        Assert.Equal<string[]>(common, File.ReadAllLines(Remap.getFilePath ()))
+        // No own mapping any more: its targets are not kept
+        ok (Remap.apply config [ choose BALL_ID Remap.Choice.Off; choose MOUSE_ID Remap.Choice.Common ])
+        Assert.Equal<string list>(others @ [ section BALL_ID; "scroll=false"; "new=2"; "remap=none" ], devicesFile ())
+        // As read at a start
+        let before = Remap.getDevices ()
+        Remap.load ()
+        Ctx.loadDevices ()
+        Assert.Equal<Remap.DeviceMap[]>(before, Remap.getDevices ()))
+
+[<Fact>]
+let ``the file is deleted when no device is set any more`` () =
+    withFiles DataID.LR [] (ballOwn) (fun () ->
+        ok (Remap.apply (Remap.getConfig ()) [ choose BALL_ID Remap.Choice.Common ])
+        Assert.False(File.Exists(devicesPath ()))
+        Assert.Empty(Remap.getDevices ()))
+
+[<Fact>]
+let ``a switch of a device keeps its mapping, and a mapping its switch`` () =
+    withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
+        Ctx.ForTests.setDeviceScroll BALL_ID false
+        DeviceSettings.store ()
+        Assert.Equal<string list>(section BALL_ID :: "scroll=false" :: ballOwn.Tail, devicesFile ())
+        ok (Remap.apply (Remap.getConfig ()) [ choose BALL_ID Remap.Choice.Off ])
+        Assert.True(DeviceSettings.isExcluded BALL_ID)
+        Assert.Equal<string list>([ section BALL_ID; "scroll=false"; "remap=none" ], devicesFile ()))
+
+[<Fact>]
+let ``nothing is applied if the file of the devices cannot be written`` () =
+    withFiles DataID.LR [ "enabled=false" ] ballOwn (fun () ->
+        File.SetAttributes(devicesPath (), FileAttributes.ReadOnly)
+        let before = File.ReadAllLines(Remap.getFilePath ())
+        match Remap.apply { enabled = true; targets = targets [ 3, to' 1 ] } [ own BALL_ID [ 2, to' 3 ] ] with
+        | Error(Remap.ApplyError.DevicesNotStored _) -> ()
+        | res -> failwithf "%A" res
+        Assert.False((Remap.getConfig ()).enabled)
+        Assert.Equal<Remap.Target[]>(targets [ 1, to' 2; 2, to' 1 ], (deviceMap BALL_ID).targets)
+        Assert.Equal<string[]>(before, File.ReadAllLines(Remap.getFilePath ()))
+        Assert.True((Remap.getDevicesStoreError ()).IsSome)
+        File.SetAttributes(devicesPath (), FileAttributes.Normal)
+        ok (Remap.apply { enabled = true; targets = targets [ 3, to' 1 ] } [ own BALL_ID [ 2, to' 3 ] ])
+        Assert.True((Remap.getDevicesStoreError ()).IsNone))
+
+[<Fact>]
+let ``if only the common mapping cannot be written, those of the devices are used with it as it was`` () =
+    withFiles DataID.LR [ "enabled=true"; "x1=Right" ] [] (fun () ->
+        File.SetAttributes(Remap.getFilePath (), FileAttributes.ReadOnly)
+        // To be turned off, with a mapping valid only then
+        match Remap.apply { enabled = false; targets = targets [] } [ own BALL_ID [ 0, to' 1 ]; own MOUSE_ID [ 3, to' 2 ] ] with
+        | Error(Remap.ApplyError.CommonNotStored(_, true)) -> ()
+        | res -> failwithf "%A" res
+        Assert.True((Remap.getConfig ()).enabled)
+        Assert.Equal(to' 1, (Remap.getConfig ()).targets.[3])
+        // By the same rules as at a load
+        Assert.Equal(Some Remap.Stopped.InvalidFile, stopped BALL_ID)
+        Assert.True((deviceMap MOUSE_ID).isActive)
+        Assert.Contains("left=Right", devicesFile ())
+        // Only the common one: nothing applied
+        match Remap.apply { enabled = false; targets = targets [] } [] with
+        | Error(Remap.ApplyError.CommonNotStored(_, false)) -> ()
+        | res -> failwithf "%A" res
+        // The common one as it was after all: nothing left to be stored
+        Assert.True((Remap.getStoreError ()).IsSome)
+        ok (Remap.apply (Remap.getConfig ()) [ choose BALL_ID Remap.Choice.Off ])
+        Assert.True((Remap.getStoreError ()).IsNone))
+
+[<Fact>]
+let ``the devices are not written if their file could not be read`` () =
+    withFiles DataID.LR [] ballOwn (fun () ->
+        use _lock = File.Open(devicesPath (), FileMode.Open, FileAccess.Read, FileShare.None)
+        Ctx.loadDevices ()
+        Assert.False(DeviceSettings.isLoaded ())
+        Assert.Empty(Remap.getDevices ())
+        ok (Remap.apply { enabled = true; targets = targets [ 3, to' 1 ] } [])
+        match Remap.apply (Remap.getConfig ()) [ choose MOUSE_ID Remap.Choice.Off ] with
+        | Error(Remap.ApplyError.DevicesNotStored _) -> ()
+        | res -> failwithf "%A" res)
+
+[<Fact>]
+let ``what stops the changes is found for each device, not what was not changed`` () =
+    withFiles DataID.LR [ "enabled=true"; "left=X1"; "x1=Left" ]
+        [ section BALL_ID; "remap=own"; "left=Middle"; "middle=Left"
+          section "ID3"; "remap=own"; "left=what" ] (fun () ->
+        Ctx.ForTests.setTrigger DataID.Middle
+        let check (enabled: bool) common changes expected =
+            let config: Remap.Config = { enabled = enabled; targets = common }
+            Assert.Equal<(string option * string) list>(expected, Remap.validateChanges config changes)
+        let common = (Remap.getConfig ()).targets
+        // The ball is stopped, not changed
+        check true common [ own MOUSE_ID [ 3, to' 1 ] ] []
+        check true common [ own MOUSE_ID [ 0, to' 1 ] ] [ Some MOUSE_ID, "No Left button" ]
+        check true (targets [ 0, to' 1 ]) [ own BALL_ID [ 0, to' 2; 2, to' 0 ] ]
+              [ None, "No Left button"; Some BALL_ID, "Middle Button conflicts with the trigger" ]
+        check false (targets [ 0, to' 1 ]) [ own BALL_ID [ 0, to' 2 ] ] []
+        // The common one stopped, not changed either
+        Ctx.ForTests.setTrigger DataID.X1
+        Assert.True(Remap.isSuspendedByTriggerConflict ())
+        check true common [ own MOUSE_ID [ 2, to' 1 ] ] []
+        // Turned on: all but the one not valid
+        ok (Remap.apply { enabled = false; targets = common } [])
+        check true common [] [ None, "X1 Button conflicts with the trigger" ]
+        Ctx.ForTests.setTrigger DataID.Middle
+        check true common [] [ Some BALL_ID, "Middle Button conflicts with the trigger" ]
+        check true common [ choose BALL_ID Remap.Choice.Off ] [])

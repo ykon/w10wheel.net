@@ -107,7 +107,7 @@ let ``persistence loads defaults, round-trips valid files, handles errors, and s
     let cfg: Remap.Config =
         { enabled = true
           targets = mkTargets [ 1, Remap.Target.Button 2; 2, Remap.Target.Button 1; 3, Remap.Target.Disabled ] }
-    Assert.True((Remap.applyAndSave cfg).IsOk)
+    Assert.True((Remap.ForTests.applyAndSave cfg).IsOk)
     Assert.True(File.Exists(Remap.getFilePath ()))
     Remap.ForTests.reset ()
     Remap.load ()
@@ -154,7 +154,7 @@ let ``persistence loads defaults, round-trips valid files, handles errors, and s
     // Read-only file -> applyAndSave returns Error and sets storeError
     File.SetAttributes(Remap.getFilePath (), FileAttributes.ReadOnly)
     try
-        let res = Remap.applyAndSave cfg
+        let res = Remap.ForTests.applyAndSave cfg
         Assert.True(res.IsError)
         Assert.True((Remap.getStoreError ()).IsSome)
     finally
@@ -624,11 +624,11 @@ let ``single scroll trigger conflict blocks save, suspends remap on trigger swit
               targets = mkTargets [ 0, Remap.Target.Disabled; 2, Remap.Target.Button 0 ] }
 
         // Blocked while MiddleTrigger is active when enabled = true
-        Assert.True((Remap.applyAndSave conflictCfg).IsError)
+        Assert.True((Remap.ForTests.applyAndSave conflictCfg).IsError)
         Assert.False(Remap.isActive ())
 
         // Saving with enabled = false succeeds even when targets conflict; reload keeps targets cleanly
-        Assert.True((Remap.applyAndSave { conflictCfg with enabled = false }).IsOk)
+        Assert.True((Remap.ForTests.applyAndSave { conflictCfg with enabled = false }).IsOk)
         Assert.False(Remap.isActive ())
         Assert.False(Remap.isSuspendedByTriggerConflict ())
         Remap.ForTests.reset ()
@@ -640,11 +640,11 @@ let ``single scroll trigger conflict blocks save, suspends remap on trigger swit
         Assert.Equal(Remap.Target.Button 0, (Remap.getConfig ()).targets.[2])
         Assert.False(Remap.isActive ())
         Assert.False(Remap.isSuspendedByTriggerConflict ())
-        Assert.True((Remap.applyAndSave conflictCfg).IsError)
+        Assert.True((Remap.ForTests.applyAndSave conflictCfg).IsError)
 
         // Allowed under LRTrigger
         Ctx.ForTests.setTrigger DataID.LR
-        Assert.True((Remap.applyAndSave conflictCfg).IsOk)
+        Assert.True((Remap.ForTests.applyAndSave conflictCfg).IsOk)
         Assert.True(Remap.isActive ())
         Assert.False(Remap.isSuspendedByTriggerConflict ())
 

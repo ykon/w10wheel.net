@@ -104,7 +104,7 @@ let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =
                 // device used for scrolling
                 | DeviceFilter.Action.Drop -> IntPtr(1)
                 | action ->
-                    Windows.handlingButton button isDown info
+                    Windows.handlingButton button isDown info device
                     let res =
                         if action = DeviceFilter.Action.Pass then
                             callNextHook()

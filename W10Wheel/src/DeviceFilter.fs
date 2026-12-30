@@ -46,7 +46,7 @@ let private isInjected (info: HookInfo) = Windows.isInjectedEvent (Mouse.Move(in
 // Before anything else is done for a button: its device (0 if not known, or not told apart). The moves
 // held back came before it: they are decided first (e.g. a drag, before the up of its trigger).
 let deviceOfButton (button: int) (isDown: bool) (info: HookInfo): nativeint =
-    if not (Devices.isFiltering ()) then
+    if not (Devices.isMatching ()) then
         IntPtr.Zero
     elif isInjected info then
         Devices.dropSentButton button isDown info.time
@@ -100,13 +100,13 @@ let private up (button: int) (device: nativeint): Action =
 // Also with no device told apart any more, while a button of one that was not used is pressed
 let actionOfButton (button: int) (isDown: bool) (info: HookInfo) (device: nativeint): Action =
     let isPressedByOthers () = ofOthers |> Array.exists (fun p -> p <> NotPressed)
-    if isInjected info || Ctx.isPaused () || not (Devices.isFiltering () || isPressedByOthers ()) then Action.Handle
+    if isInjected info || Ctx.isPaused () || not (Devices.isMatching () || isPressedByOthers ()) then Action.Handle
     elif isDown then down button device
     else up button device
 
 // After the triggers have handled a button of a device: whether it started a wait or scroll mode
 let handledButton (device: nativeint) =
-    if Devices.isFiltering () then
+    if Devices.isMatching () then
         let wait = EventWaiter.waitId ()
         let struct (known, _) = waitStarter
         if wait <> 0 && wait <> known then waitStarter <- struct (wait, device)

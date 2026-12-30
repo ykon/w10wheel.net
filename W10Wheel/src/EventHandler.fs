@@ -450,7 +450,7 @@ let private exitAndResendDrag (me: MouseEvent): nativeint option =
 
     if not dragged then
         debug "resend click" me
-        Windows.resendClick (clickOf me)
+        Windows.resendClick (Windows.pressOf me) (clickOf me)
 
     suppress()
 

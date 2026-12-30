@@ -244,14 +244,16 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         TaskDialog.ShowDialog(form, page, TaskDialogStartupLocation.CenterOwner) |> ignore
 
     let tryApply (): bool =
-        match Remap.applyAndSave (draftConfig ()) with
+        match Remap.apply (draftConfig ()) [] with
         | Ok () ->
             loadFromApplied ()
             onApplied ()
             true
         | Error e ->
             updateState ()
-            showSaveError e
+            match e with
+            | Remap.ApplyError.Refused _ -> ()
+            | Remap.ApplyError.DevicesNotStored e | Remap.ApplyError.CommonNotStored(e, _) -> showSaveError e
             false
 
     let clearSelections () =
