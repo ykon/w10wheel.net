@@ -325,3 +325,19 @@ let ``the devices are not among the settings of the properties`` () =
         settings.Show()
         pump ()
         Assert.DoesNotContain("Target Devices", all settings.Form |> Seq.map (fun c -> c.Text)))
+
+[<Fact>]
+let ``only the tab selected has a line under it`` () =
+    withDialog both (fun d ->
+        let tabs = all d.Form |> Seq.pick (function :? TabControl as t -> Some t | _ -> None)
+        let lines () =
+            use bmp = new Drawing.Bitmap(tabs.Width, tabs.Height)
+            tabs.DrawToBitmap(bmp, Drawing.Rectangle(0, 0, bmp.Width, bmp.Height))
+            [ for i in 0 .. 1 do
+                let r = tabs.GetTabRect(i)
+                // Above the thin line along all of them
+                bmp.GetPixel(r.X + r.Width / 2, r.Bottom - 2).ToArgb() <> bmp.GetPixel(tabs.Width - 2, r.Bottom - 2).ToArgb() ]
+        Assert.Equal<bool list>([ true; false ], lines ())
+        d.SelectTab DeviceForm.Tab.Remapping
+        pump ()
+        Assert.Equal<bool list>([ false; true ], lines ()))

@@ -43,6 +43,73 @@ let private noTargets = Array.create Remap.BUTTON_COUNT Remap.Target.NoChange
 // shown still: its layout is that of a dialog shown (its handles, the DPI of its display).
 let mutable internal showHiddenForTests = false
 
+// The tabs of Windows Forms are of about the same color, selected or not: drawn as a text with a line in
+// the accent color under the one selected, the others in gray. All of the control is drawn: in the dark
+// mode, the rest is light once the tabs only are drawn by their owner (DrawItem).
+type private Tabs() as this =
+    inherit TabControl()
+    let mutable hovered = -1
+    do this.SetStyle(ControlStyles.UserPaint ||| ControlStyles.AllPaintingInWmPaint ||| ControlStyles.OptimizedDoubleBuffer
+                     ||| ControlStyles.ResizeRedraw, true)
+
+    // The tabs as large as the longest text needs: a control drawn so does not tell Windows its font
+    member this.FitTabs () =
+        let sizes = [ for p in this.TabPages -> measuring this TextFormatFlags.NoPrefix (fun measure -> measure p.Text) ]
+        let size = Size((sizes |> List.map (fun s -> s.Width) |> List.max) + this.LogicalToDeviceUnits(16),
+                        (sizes |> List.map (fun s -> s.Height) |> List.max) + this.LogicalToDeviceUnits(12))
+        if this.ItemSize <> size then this.ItemSize <- size
+
+    member private this.Hover (index: int) =
+        if index <> hovered then
+            hovered <- index
+            this.Invalidate()
+
+    override this.OnPaint (e: PaintEventArgs) =
+        let g = e.Graphics
+        g.Clear(if isNull this.Parent then SystemColors.Control else this.Parent.BackColor)
+        if this.TabCount > 0 then
+            let highContrast = SystemInformation.HighContrast
+            let bottom = this.GetTabRect(0).Bottom
+            use border = new SolidBrush(SettingsForm.Card.FrameColor)
+            g.FillRectangle(border, 0, bottom - 1, this.Width, 1)
+            for i in 0 .. this.TabCount - 1 do
+                let r = this.GetTabRect(i)
+                let selected = i = this.SelectedIndex
+                let color = if selected || i = hovered || highContrast then SystemColors.ControlText else SystemColors.GrayText
+                TextRenderer.DrawText(g, this.TabPages.[i].Text, this.Font, r, color,
+                                      TextFormatFlags.HorizontalCenter ||| TextFormatFlags.VerticalCenter ||| TextFormatFlags.NoPrefix)
+                if selected then
+                    // As the switches
+                    let accent =
+                        if highContrast then SystemColors.Highlight
+                        else SwitchBox.onTrackColor Application.SystemVisualSettings.AccentColor Application.IsDarkModeEnabled
+                    use line = new SolidBrush(accent)
+                    let height = this.LogicalToDeviceUnits(3)
+                    g.FillRectangle(line, r.X, bottom - height, r.Width, height)
+                    if this.Focused && this.ShowFocusCues then
+                        ControlPaint.DrawFocusRectangle(g, Rectangle(r.X + 1, r.Y + 1, r.Width - 2, bottom - height - r.Y - 2))
+
+    // Windows draws again only the tabs it has changed
+    override this.OnSelectedIndexChanged (e: EventArgs) =
+        base.OnSelectedIndexChanged(e)
+        this.Invalidate()
+
+    override this.OnGotFocus (e: EventArgs) =
+        base.OnGotFocus(e)
+        this.Invalidate()
+
+    override this.OnLostFocus (e: EventArgs) =
+        base.OnLostFocus(e)
+        this.Invalidate()
+
+    override this.OnMouseMove (e: MouseEventArgs) =
+        base.OnMouseMove(e)
+        this.Hover(seq { 0 .. this.TabCount - 1 } |> Seq.tryFind (fun i -> this.GetTabRect(i).Contains(e.Location)) |> Option.defaultValue -1)
+
+    override this.OnMouseLeave (e: EventArgs) =
+        base.OnMouseLeave(e)
+        this.Hover -1
+
 // The tabs, in their order
 [<RequireQualifiedAccess>]
 type Tab = Devices = 0 | Remapping = 1
@@ -64,7 +131,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     let root = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                     ColumnCount = 1, Padding = Padding(9))
     // Both tabs as large as the larger one needs (fitTabs): the dialog keeps its size
-    let tabs = new TabControl(Padding = Point(14, 5), Margin = Padding(3))
+    let tabs = new Tabs(SizeMode = TabSizeMode.Fixed, Margin = Padding(3))
     let devicePage, remapPage = new TabPage(), new TabPage()
     let closeButton = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Right, Margin = Padding(3, 6, 3, 3))
 
@@ -174,6 +241,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     let fitTabs () =
         let needed = remapRoot.GetPreferredSize(Size.Empty) + Size(remapRoot.Left * 2, remapRoot.Top * 2)
         remapSize <- Size(max remapSize.Width needed.Width, max remapSize.Height needed.Height)
+        tabs.FitTabs ()
         let frame = tabs.Size - tabs.DisplayRectangle.Size
         let size = remapSize + frame
         if tabs.Size <> size then tabs.Size <- size
