@@ -281,6 +281,17 @@ let private JapaneseMessage =
         "First direction threshold", "初回判定閾値";
         "Switching threshold", "切り替え閾値";
         
+        "Target Devices", "対象のデバイス";
+        "Devices Used for Scrolling", "スクロールに使うデバイス";
+        "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers",
+            "マウスやトラックボールなどのデバイスです\nオフのデバイスのボタンはトリガーになりません";
+        "In use", "使用中";
+        "Not connected", "未接続";
+        "Shared by all the properties", "すべての設定ファイルで共通です";
+        "Devices of the same model are shown as one", "同じ機種のデバイスは1つにまとめて表示されます";
+        "The devices file could not be read: the devices cannot be changed", "デバイスの設定のファイルを読み込めませんでした (変更できません)";
+        "The changes could not be saved to the devices file", "デバイスの設定のファイルに保存できませんでした";
+
         "Program Settings", "プログラムごとの設定";
         "Settings by Program", "プログラムごとのスクロール設定";
         "The programs that scroll with settings of their own\nJudged by the window under the cursor when the scroll starts",

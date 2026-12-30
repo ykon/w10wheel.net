@@ -998,6 +998,35 @@ type internal SearchPage() =
             for part, _ in e.Parts do part.Show true
         for gap, _ in this.Gaps do gap.Show true
 
+// A text on one line of width at most: its middle left out (…) if it is longer (e.g. a hardware ID, its
+// last part tells the devices of a receiver apart)
+let private shortenMiddle (l: Label) (width: int) (text: string) =
+    measuring l (TextFormatFlags.NoPrefix ||| TextFormatFlags.SingleLine) (fun measure ->
+        let fits (s: string) = (measure s).Width + l.Padding.Horizontal <= width
+        let kept (n: int) =
+            let head = (n + 1) / 2
+            let tail = text.Length - (n - head)
+            // Not between the halves of a surrogate pair
+            let head = if head > 0 && Char.IsHighSurrogate(text.[head - 1]) then head - 1 else head
+            let tail = if tail < text.Length && Char.IsLowSurrogate(text.[tail]) then tail + 1 else tail
+            text.Substring(0, head) + "…" + text.Substring(tail)
+        if fits text then text
+        else
+            // The most characters kept that fit
+            let mutable lo = 0
+            let mutable hi = text.Length
+            while hi - lo > 1 do
+                let mid = (lo + hi) / 2
+                if fits (kept mid) then lo <- mid else hi <- mid
+            kept lo)
+
+// A row of a list of switches (SettingsPage.AddSwitches), known by its id: its texts shown as they are
+// (already converted). detail: under its name; state: before its switch ("": none)
+type SwitchRow = { id: string; name: string; detail: string; state: string; isOn: bool }
+
+// The controls of a row: what shows it, sets its texts and fits them in the width of the page
+type private SwitchCard = { card: Card; show: SwitchRow -> unit; retext: unit -> unit; fit: int -> unit }
+
 // The settings of an item of a list (SettingsPage.AddList), in a page under it: title, that of an item
 // (from the item and its text in the list), already converted; hint: the text while none or several
 // are selected (English); add: adds the settings to the page, those of the item it is given (None
@@ -1255,7 +1284,9 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
     // (28 x 14 with a font of 9 points at 96 DPI): its font is larger, as large as the switches of
     // Windows (40 x 20), made from that of the page at retext (at the DPI of the dialog) when its size
     // changes (fontSetter). byUser: called with what the user checked (not by refresh).
-    let makeCheckBox (toggle: bool) (engText: string) (get: unit -> bool) (byUser: bool -> unit) =
+    // register: that of the page, or of a row made later (AddSwitches).
+    let makeCheckBoxWith (register: Binding -> unit) (toggle: bool) (engText: string) (get: unit -> bool)
+                         (byUser: bool -> unit) =
         let switch = toggle && isModernStyles()
         // Drawn by W10Wheel until the runtime draws it as Windows 11 (SwitchBox; to go back: a
         // CheckBox with Appearance.ToggleSwitch)
@@ -1270,6 +1301,8 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
                 if switch then setFont ()
                 if toggle then cb.AccessibleName <- conv engText else cb.Text <- conv engText) }
         cb
+
+    let makeCheckBox = makeCheckBoxWith register
 
     // A check box (or a switch) of a setting: set, then changed
     let checkBox (toggle: bool) (engText: string) (get: unit -> bool) (set: bool -> unit) =
@@ -1985,6 +2018,143 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
                 formHooked <- true
                 // Only if the list is shown (its page): else when its page is shown (VisibleChanged above)
                 form.VisibleChanged.Add(fun _ -> if form.Visible && lv.Visible then describeAgain ()))
+
+    // A list of switches, a card for each, that changes while it is shown (e.g. the devices connected):
+    // get: its rows, read at each refresh; set: the id of a row and its switch; enabled: whether they
+    // can be changed; setShown: called when the list is shown or not any more (its page, the dialog).
+    // Found by the search with its heading (AddHeading), not by its rows. Returns what shows it again a
+    // little later, once for several calls.
+    member _.AddSwitches (get: unit -> SwitchRow[], set: string -> bool -> unit, enabled: unit -> bool,
+                          setShown: bool -> unit): unit -> unit =
+        let panel = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1,
+                                         Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding.Empty)
+        panel.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+        // The texts shortened, whole: as the tooltips of the dialog
+        let tips = new ToolTip(AutoPopDelay = 20000, InitialDelay = 500)
+        let cards = Collections.Generic.Dictionary<string, SwitchCard>(StringComparer.OrdinalIgnoreCase)
+        // The width of the page, once known (addFit)
+        let mutable pageWidth = 0
+
+        // Made once the dialog is scaled (its handle created, see showRows): at its DPI
+        let makeCard (first: SwitchRow) =
+            let scaled (l, t, r, b) =
+                let f = panel.FindForm().LogicalToDeviceUnits: int -> int
+                Padding(f l, f t, f r, f b)
+            let mutable row = first
+            let bindings = ResizeArray<Binding>()
+            let textLabel margin = new Label(AutoSize = true, UseMnemonic = false, Anchor = AnchorStyles.Left, Margin = scaled margin)
+            let name = textLabel (3, 0, 3, 0)
+            let detail = textLabel (3, 2, 3, 0)
+            let state = textLabel (3, 0, 9, 0)
+            let switch = makeCheckBoxWith bindings.Add true "" (fun () -> row.isOn) (fun b -> onChange (fun () -> set row.id b))
+            switch.Margin <- scaled (3, 3, 3, 3)
+            let right = side [ state; switch ]
+            right.Anchor <- AnchorStyles.Right
+            let left = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                           FlowDirection = FlowDirection.TopDown, WrapContents = false,
+                                           Anchor = AnchorStyles.Left, Margin = Padding.Empty)
+            left.Controls.Add(name)
+            left.Controls.Add(detail)
+            let c = new Card(ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                             Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
+                             Padding = scaled (CARD_PADDING - 3, 8, CARD_PADDING, 8), Margin = scaled (0, 0, 0, 4),
+                             Names = [ name ], Grays = [ detail; state ], Inputs = [ switch ])
+            c.Right <- Some(right :> Control)
+            c.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
+            c.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
+            c.Controls.Add(left, 0, 0)
+            c.Controls.Add(right, 1, 0)
+            let fit (width: int) =
+                let w = width - c.Margin.Horizontal - c.Padding.Horizontal - right.GetPreferredSize(Size.Empty).Width
+                        - right.Margin.Horizontal
+                for l, text in [ name, row.name; detail, row.detail ] do
+                    let shown = shortenMiddle l (w - l.Margin.Horizontal) text
+                    if l.Text <> shown then l.Text <- shown
+                    let tip = if shown = text then "" else text
+                    if tips.GetToolTip(l) <> tip then tips.SetToolTip(l, tip)
+            { card = c
+              show = (fun r ->
+                  row <- r
+                  detail.Visible <- r.detail <> ""
+                  state.Visible <- r.state <> ""
+                  state.Text <- r.state
+                  c.Active <- enabled ()
+                  for b in bindings do b.refresh())
+              retext = (fun () ->
+                  c.BackColor <- Card.Color
+                  setSmall detail
+                  setSmall state
+                  for b in bindings do b.retext()
+                  switch.AccessibleName <- (if row.detail = "" then row.name else row.name + ", " + row.detail))
+              fit = fit }
+
+        let layingOut (f: unit -> unit) =
+            panel.SuspendLayout()
+            try f () finally panel.ResumeLayout(true)
+
+        // The cards kept for the rows still there (their focus): the others removed, the new ones added
+        let showRows () =
+            let form = panel.FindForm()
+            if not (isNull form) && form.IsHandleCreated then
+                let rows = get ()
+                layingOut (fun () ->
+                    let ids = Collections.Generic.HashSet<string>(rows |> Array.map (fun r -> r.id), cards.Comparer)
+                    for id in Array.ofSeq cards.Keys do
+                        if not (ids.Contains id) then
+                            let c = cards.[id].card
+                            cards.Remove(id) |> ignore
+                            panel.Controls.Remove(c)
+                            // Later: it may be its switch that is being handled
+                            form.BeginInvoke(Action(c.Dispose)) |> ignore
+                    rows |> Array.iteri (fun i row ->
+                        if not (cards.ContainsKey row.id) then
+                            let c = makeCard row
+                            cards.[row.id] <- c
+                            panel.Controls.Add(c.card)
+                        let c = cards.[row.id]
+                        if panel.Controls.GetChildIndex(c.card) <> i then panel.Controls.SetChildIndex(c.card, i)
+                        c.card.TabIndex <- i
+                        c.show row
+                        // Its name too (the accessible name of its switch)
+                        c.retext ()
+                        if pageWidth > 0 then c.fit pageWidth))
+
+        register { refresh = showRows; retext = (fun () -> for c in cards.Values do c.retext ()) }
+        addFit (fun width ->
+            pageWidth <- width
+            layingOut (fun () -> for c in cards.Values do c.fit width))
+        addRow panel
+        let entry = headed |> Option.defaultWith (fun () -> addEntry [] [] None)
+        headed <- None
+        entry.Rows.Add(PageRow panel)
+
+        // Not at each call: two devices moved together would show it again without end
+        let later = new System.Windows.Forms.Timer(Interval = 100)
+        later.Tick.Add(fun _ ->
+            later.Stop()
+            withRefreshing showRows)
+
+        let mutable isShown = false
+        let update (b: bool) =
+            if b <> isShown then
+                isShown <- b
+                setShown b
+        // A page hidden, or the dialog, raises no VisibleChanged of what is in it
+        let mutable formHooked = false
+        let follow () =
+            let form = panel.FindForm()
+            if not formHooked && not (isNull form) then
+                formHooked <- true
+                form.VisibleChanged.Add(fun _ -> update (form.Visible && panel.Visible))
+            update (panel.Visible && not (isNull form) && form.Visible)
+        panel.VisibleChanged.Add(fun _ -> follow ())
+        table.VisibleChanged.Add(fun _ -> follow ())
+        panel.HandleCreated.Add(fun _ -> follow ())
+        panel.Disposed.Add(fun _ ->
+            update false
+            later.Dispose()
+            tips.Dispose())
+        fun () -> if not panel.IsDisposed && not later.Enabled then later.Start()
 
     // A group of its own (one panel): the other radio buttons of the page are not unchecked. In a
     // card, under the explanation (tip). enabled, shownIf: as AddCheck. itemEnabled: whether a choice (its

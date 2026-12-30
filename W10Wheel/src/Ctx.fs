@@ -1768,15 +1768,15 @@ let loadDevices (): unit =
 // The devices connected read again, after a resume or an unlock (SessionEvents)
 let refreshDevices (): unit = InputThread.invoke Devices.refresh
 
-// Whether the device of an ID is used for scrolling, set by the settings dialog, and stored at once.
-// Scroll mode and the double trigger's wait end: they were started with the devices as they were.
+// Whether the device of an ID is used for scrolling, set by the settings dialog (stored by
+// storeProperties). Scroll mode and the double trigger's wait end: they were started with the devices
+// as they were.
 let private setDeviceScroll (id: string) (b: bool): unit =
     InputThread.invoke (fun () ->
         endWait ()
         exitScrollMode ()
         DeviceSettings.setScroll id b
         Devices.settingsChanged ())
-    DeviceSettings.store ()
 
 // A list of programs of the properties (ProgramList, or ProgramSettingsList), in a file of its own
 // (Properties.getListPath with ext), as it was read from it, or last stored: written when they
@@ -2062,8 +2062,9 @@ let private changedSettings (current: Properties.Properties) =
 // stored if the properties could not be loaded (the settings would be those of other properties, or
 // defaults). The lists of programs are stored too, in their files (storeList), whether the
 // settings could be loaded and written or not; not for other properties whose file is not found
-// (their lists would remain without them).
+// (their lists would remain without them). The settings of the devices too, common to all.
 let storeProperties () =
+    DeviceSettings.store ()
     try
         let name = getSelectedProperties()
         let path = Properties.getPath name
@@ -2292,6 +2293,8 @@ let private storeStatus (): string option =
     // Before a Reload that failed too: their changes are not stored.
     elif ofLists.IsSome then
         ofLists
+    elif (DeviceSettings.getStoreError ()).IsSome then
+        Some "The changes could not be saved to the devices file"
     elif propertiesFile.loadError.IsSome then
         // Reload: the settings are those before, still stored
         Some "The properties file could not be read"
@@ -2300,14 +2303,17 @@ let private storeStatus (): string option =
 
 // After storeProperties, before leaving the selected properties: true if no setting changed in them
 // is left not stored, else whether to go on and lose them (e.g. a read-only file, or properties not
-// loaded), asked with why they could not be stored. lossText: what is lost, actionText: the button
+// loaded), asked with why they could not be stored. withDevices: also the settings of the devices (not
+// those of the properties: kept by a switch of them). lossText: what is lost, actionText: the button
 // of the action; modal to owner (the settings dialog).
-let private confirmUnstoredLoss (owner: IWin32Window) (lossText: string) (actionText: string) =
+let private confirmUnstoredLoss (owner: IWin32Window) (withDevices: bool) (lossText: string) (actionText: string) =
     let settingsUnstored = not (changedSettings (currentSettings ())).IsEmpty
-    if not settingsUnstored && not (listsUnstored ()) then
+    let ofProperties = settingsUnstored || listsUnstored ()
+    if not ofProperties && not (withDevices && DeviceSettings.isUnstored ()) then
         true
     else
-        let why = unstoredReason settingsUnstored |> Option.map (fun e -> e.Message + "\n")
+        let reason = if ofProperties then unstoredReason settingsUnstored else DeviceSettings.getStoreError ()
+        let why = reason |> Option.map (fun e -> e.Message + "\n")
         confirm owner (convLang "The changes could not be saved")
                 ((Option.defaultValue "" why) + convLang lossText) (convLang actionText)
 
@@ -2329,7 +2335,7 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
         // store them). If some could not be (e.g. a read-only file), the new one would load the file
         // without them: asked as when switching.
         storeProperties()
-        if not (confirmUnstoredLoss owner "Restarting loses the changes that could not be saved."
+        if not (confirmUnstoredLoss owner true "Restarting loses the changes that could not be saved."
                                     "Restart as administrator") then
             restarting <- false
             refreshSettingsLater()
@@ -2621,7 +2627,7 @@ let private switchProperties (owner: IWin32Window) name =
     try
         commitSettingsDialog ()
         storeProperties()
-        if not (confirmUnstoredLoss owner "Switching loses the changes that could not be saved." "Switch")
+        if not (confirmUnstoredLoss owner false "Switching loses the changes that could not be saved." "Switch")
            || isExitRequested () then
             // The current properties selected again in the list
             refreshSettingsDialog()
@@ -2735,6 +2741,53 @@ let addUpdateCheck (dialog: SettingsForm.SettingsDialog) (page: SettingsForm.Set
                        | UpdateCheck.Newer v -> Some(info, String.Format(conv "Version {0} is available", v))
                        | UpdateCheck.Failed -> Some(Some Drawing.StockIconId.Warning, conv "Could not check for updates")))
     dialog.OnClosed <- checker.Clear
+
+// The page of the devices (Devices), those not connected but set too: a switch for each. The last one used
+// is told while the page is shown: a device moved is found in the list.
+let private addDevicePage (dialog: SettingsForm.SettingsDialog) =
+    let page = dialog.AddPage "Target Devices"
+    // The names of the products, by ID: looked up on another thread, the ID shown until then. Kept
+    // until the dialog is disposed (also of a device removed meanwhile).
+    let names = Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    let asked = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    // What shows the list again a little later (AddSwitches)
+    let refreshLater = ref (ignore: unit -> unit)
+    let lookUp (id: string) (path: string) =
+        if asked.Add id then
+            Host.runApart (fun () ->
+                Host.productName path |> Option.iter (fun name ->
+                    InputThread.postUI (fun () ->
+                        names.[id] <- name
+                        refreshLater.Value ())))
+    let rows (): SettingsForm.SwitchRow[] =
+        Devices.list () |> Array.map (fun d ->
+            d.path |> Option.iter (lookUp d.id)
+            let name, detail =
+                match names.TryGetValue d.id with
+                | true, name -> name, d.id
+                | _ -> d.id, ""
+            let state =
+                if d.path.IsNone then convLang "Not connected"
+                elif d.isLastUsed then convLang "In use"
+                else ""
+            { id = d.id; name = name; detail = detail; state = state; isOn = not (DeviceSettings.isExcluded d.id) })
+    page.AddHeading("Devices Used for Scrolling",
+                    tip = "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers")
+    refreshLater.Value <-
+        page.AddSwitches(rows, setDeviceScroll, DeviceSettings.isLoaded, (fun shown ->
+            Devices.setShown shown
+            if shown then
+                // A name that could not be read is asked again
+                asked.IntersectWith names.Keys
+                refreshDevices ()
+                refreshLater.Value ()))
+    Devices.setChanged (fun () -> InputThread.postUI refreshLater.Value)
+    page.AddNote "Shared by all the properties"
+    page.AddNote "Devices of the same model are shown as one"
+    page.AddStatus((fun () ->
+        if DeviceSettings.isLoaded () then None
+        else Some(DialogParts.NoteKind.Warning, convLang "The devices file could not be read: the devices cannot be changed")),
+        ofPage = true)
 
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
 // menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
@@ -2887,6 +2940,8 @@ let private createSettingsDialog () =
             elif isAdmin () then Remap.getPausedMessage ()
             else None
         message |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)), ofPage = true)
+
+    addDevicePage dialog
 
     // Whether a setting has a use (Windows.initScroll): in the scroll of all the programs, or in that of
     // one with settings of its own (e.g. the numbers of Real Wheel Mode, turned on for a program only).
