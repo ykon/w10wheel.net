@@ -245,8 +245,6 @@ let validateConfig (config: Config): string option =
     if not config.enabled then None else validate config.targets
 
 let mutable private loadError: LoadError option = None
-let mutable private storeError: exn option = None
-let mutable private devicesStoreError: exn option = None
 
 // Releases the targets held by remapping and ends their presses (Windows.resetRemapState, set at
 // startup): called when a mapping is applied, or is turned on or off by a trigger change. The
@@ -378,14 +376,8 @@ let getConfig (): Config =
 // The devices that do not use the common mapping, connected or not
 let getDevices (): DeviceMap[] = State.Maps.devices
 
-let getDevicesStoreError (): exn option =
-    devicesStoreError
-
 let getLoadError (): LoadError option =
     loadError
-
-let getStoreError (): exn option =
-    storeError
 
 let load (): unit =
     let path = getFilePath ()
@@ -423,28 +415,23 @@ let load (): unit =
             Debug.WriteLine("Remap.load invalid: " + msg)
             setConfigInternal (defaultConfig ())
             loadError <- Some(InvalidFile msg)
-            storeError <- None
         | Ok en, Ok targets ->
             match (if en then validateWithConsumed None targets else None) with
             | Some err ->
                 Debug.WriteLine("Remap.load invalid mapping: " + err)
                 setConfigInternal (defaultConfig ())
                 loadError <- Some(InvalidFile err)
-                storeError <- None
             | None ->
                 setConfigInternal { enabled = en; targets = targets }
                 loadError <- None
-                storeError <- None
     with
         | :? FileNotFoundException | :? DirectoryNotFoundException ->
             setConfigInternal (defaultConfig ())
             loadError <- None
-            storeError <- None
         | e ->
             Debug.WriteLine("Remap.load error: " + e.ToString())
             setConfigInternal (defaultConfig ())
             loadError <- Some(ReadError e)
-            storeError <- None
 
 // Why changes cannot be applied, each with the ID of its device (None: the common mapping). Those not
 // changed are not looked at (one may be stopped by the trigger: it stays so), but when remapping is
@@ -498,27 +485,20 @@ let apply (config: Config) (changes: DeviceChange list): Result<unit, ApplyError
                 Some(changes |> List.fold (fun entries c -> DeviceSettings.withSettings deviceKeys c.id (linesOfDevice c) entries)
                                           (DeviceSettings.getEntries ()))
         match entries |> Option.map DeviceSettings.tryStore with
-        | Some(Error e) ->
-            devicesStoreError <- Some e
-            Error(ApplyError.DevicesNotStored e)
+        | Some(Error e) -> Error(ApplyError.DevicesNotStored e)
         | _ ->
-            devicesStoreError <- None
             let current = State.Maps.common
             // Not written if only the devices have changed
             if entries.IsSome && normalized = current then
                 applyInternal current entries
-                // Nothing of the common one is left to be stored
-                storeError <- None
                 Ok ()
             else
                 match storeCommon normalized with
                 | Ok () ->
                     applyInternal normalized entries
                     loadError <- None
-                    storeError <- None
                     Ok ()
                 | Error e ->
-                    storeError <- Some e
                     if entries.IsSome then applyInternal current entries
                     Error(ApplyError.CommonNotStored(e, entries.IsSome))
 
@@ -528,8 +508,6 @@ module internal ForTests =
         // As at a start (Harness.reset then releases what an earlier test held: Ctx.inputLost)
         setConfigInternal (defaultConfig ())
         loadError <- None
-        storeError <- None
-        devicesStoreError <- None
 
     let setConfig (config: Config) =
         let normalized = normalizeConfig config
@@ -539,7 +517,6 @@ module internal ForTests =
             // As Apply in the dialog
             applyInternal normalized None
             loadError <- None
-            storeError <- None
 
     // Only the common mapping
     let applyAndSave (config: Config): Result<unit, exn> =

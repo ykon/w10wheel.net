@@ -73,12 +73,13 @@ let private withFiles (trigger: string) (common: string list) (devices: string l
         deleteFiles ()
         reset DataID.Middle DataID.None
 
-let private withDialogIn (lang: string) (test: DeviceForm.DeviceDialog -> unit) =
+let private withDialogOn (tab: DeviceForm.Tab) (lang: string) (conv: string -> string) (test: DeviceForm.DeviceDialog -> unit) =
     runOnSta (fun () ->
         DeviceForm.showHiddenForTests <- true
         try
-            use d = new DeviceForm.DeviceDialog(Locale.convLang lang, Locale.convRemapTarget lang, Host.isAdmin, ignore, (fun () -> false))
-            d.Show(DeviceForm.Tab.Remapping)
+            use d = new DeviceForm.DeviceDialog(conv, Locale.convRemapTarget lang, Host.isAdmin, ignore, (fun () -> false),
+                                                      setScroll = (fun id b -> Ctx.ForTests.setDeviceScroll id b; DeviceSettings.store ()))
+            d.Show(tab)
             current <- Some d
             pump ()
             Assert.Null(Form.ActiveForm)
@@ -86,7 +87,8 @@ let private withDialogIn (lang: string) (test: DeviceForm.DeviceDialog -> unit) 
         finally
             current <- None
             DeviceForm.showHiddenForTests <- false)
-let private withDialog = withDialogIn DataID.English
+let private withDialogIn (lang: string) = withDialogOn DeviceForm.Tab.Remapping lang (Locale.convLang lang)
+let private withDialog test = withDialogIn DataID.English test
 
 let private texts (cb: ComboBox) = [ for item in cb.Items -> string item ]
 let private devices (d: DeviceForm.DeviceDialog) = texts d.DeviceCombo
@@ -450,3 +452,82 @@ let ``the texts are changed with the language, the dialog as wide whatever is sh
                 render "mouse"
                 d.SelectTab DeviceForm.Tab.Devices
                 render "list"))
+
+[<Fact>]
+let ``the last device used while the other tab was shown is told in the width there is`` () =
+    withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+        connectNamed MOUSE (Some MOUSE_ID) ("Wireless" + String('-', 100) + "Receiver")
+        for lang in [ DataID.English; DataID.Japanese ] do
+            let toldOn tab =
+                let mutable told = "", ""
+                withDialogOn tab lang (Locale.convLang lang) (fun d ->
+                    let use' device =
+                        d.SelectTab tab
+                        moveBy device (10, 10) (1, 0) 1000 |> ignore
+                        pump ()
+                        d.SelectTab DeviceForm.Tab.Remapping
+                        pump ()
+                        d.LastUsedText ()
+                    let short = use' BALL
+                    told <- short, use' MOUSE)
+                told
+            let short, long = toldOn DeviceForm.Tab.Devices
+            Assert.EndsWith(": Track & Ball", short)
+            Assert.Contains("…", long)
+            Assert.True(long.Length > 40, long)
+            Assert.Equal((short, long), toldOn DeviceForm.Tab.Remapping))
+
+[<Fact>]
+let ``the dialog is as wide in a language chosen later as opened in it`` () =
+    withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+        let long (msg: string) = if msg.StartsWith "The remap file" then msg + String('x', 60) else msg
+        let mutable width = 0
+        withDialogOn DeviceForm.Tab.Remapping DataID.English long (fun d -> width <- d.DialogWidth ())
+        let mutable conv: string -> string = id
+        withDialogOn DeviceForm.Tab.Remapping DataID.English (fun msg -> conv msg) (fun d ->
+            Assert.True(d.DialogWidth () < width)
+            conv <- long
+            d.RetextLater()
+            pump ()
+            Assert.Equal(width, d.DialogWidth ())))
+
+[<Fact>]
+let ``an error of a file is told no more once nothing is left to be saved in it, or it was written`` () =
+    let DEVICES = "The changes could not be saved to the devices file"
+    let failing (path: string) (f: unit -> unit) =
+        Directory.CreateDirectory(path) |> ignore
+        let show = DeviceForm.showErrorPage
+        DeviceForm.showErrorPage <- (fun _ _ -> ())
+        try f () finally
+            DeviceForm.showErrorPage <- show
+            Directory.Delete path
+    withFiles DataID.LR [] [] (fun () ->
+        withDialog (fun d ->
+            // Changed back: the common mapping, then that of a device
+            failing (Remap.getFilePath ()) (fun () ->
+                d.SelectTarget x1 (Remap.Target.Button right)
+                d.EnabledCheck.Checked <- true
+                Assert.False(d.TryApply ())
+                Assert.Equal("The changes could not be saved to the remap file", d.StatusText ())
+                d.EnabledCheck.Checked <- false
+                clear d
+                d.SelectDisable x1
+                d.Combos.[x1].SelectedIndex <- 0
+                pump ()
+                Assert.False(d.IsDirty ())
+                Assert.Equal(APPLY_TEXT, d.StatusText ()))
+            select d 1
+            d.EnabledCheck.Checked <- true
+            choose d NONE
+            failing (devicesPath ()) (fun () ->
+                Assert.False(d.TryApply ())
+                Assert.Equal(DEVICES, d.StatusText ()))
+            // Not applied yet, but the file can be written: by the other tab
+            let rec all (c: Control): Control seq = seq { yield c; for x in c.Controls do yield! all x }
+            let switch = all d.ListPanel |> Seq.pick (function :? CheckBox as c -> Some c | _ -> None)
+            d.SelectTab DeviceForm.Tab.Devices
+            switch.Checked <- false
+            pump ()
+            Assert.Equal(1, devicesFile () |> List.filter ((=) "scroll=false") |> List.length)
+            Assert.True(d.IsDirty ())
+            Assert.Equal(APPLY_TEXT, d.StatusText ())))

@@ -199,7 +199,17 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
     let tips = new ToolTip(AutoPopDelay = 20000, InitialDelay = 500)
 
-    let deviceList = DeviceList.DeviceList(setScroll, fonts.SetSmall, cardColor)
+    let REMAP_NOT_SAVED = "The changes could not be saved to the remap file"
+    let DEVICES_NOT_SAVED = "The changes could not be saved to the devices file"
+    // What the last Apply could not write, while there are changes left
+    let mutable notSaved: string option = None
+
+    let switched (id: string) (b: bool) =
+        setScroll id b
+        // The file could be written now
+        if notSaved = Some DEVICES_NOT_SAVED && (DeviceSettings.getStoreError ()).IsNone then notSaved <- None
+
+    let deviceList = DeviceList.DeviceList(switched, fonts.SetSmall, cardColor)
 
     let withRefreshing f =
         refreshing <- true
@@ -360,15 +370,16 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         clearButton.Enabled <- editable
 
         let errors = draftErrors ()
-        applyButton.Enabled <- admin && isDirty () && errors.IsEmpty
+        let dirty = isDirty ()
+        if not dirty then notSaved <- None
+        applyButton.Enabled <- admin && dirty && errors.IsEmpty
         updateAdminControl ()
 
         let warning =
             errorText errors
             |> Option.orElseWith (fun () -> stoppedText () |> Option.map conv)
             |> Option.orElseWith (fun () ->
-                if Remap.getStoreError().IsSome then Some "The changes could not be saved to the remap file"
-                elif Remap.getDevicesStoreError().IsSome then Some "The changes could not be saved to the devices file"
+                if notSaved.IsSome then notSaved
                 elif not (DeviceSettings.isLoaded ()) then
                     Some "The devices file could not be read: only the common mapping can be changed"
                 else
@@ -386,7 +397,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     let updateListState () =
         let warning =
             if not (DeviceSettings.isLoaded ()) then Some "The devices file could not be read: the devices cannot be changed"
-            elif DeviceSettings.getStoreError().IsSome then Some "The changes could not be saved to the devices file"
+            elif DeviceSettings.getStoreError().IsSome then Some DEVICES_NOT_SAVED
             // A device used for scrolling again: the trigger takes a button of its mapping
             elif isAdmin () then Remap.getDevicePausedMessage ()
             else None
@@ -532,7 +543,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                    "No Left or Right button"
                    "No Left button"
                    "No Right button"
-                   "The changes could not be saved to the remap file"
+                   REMAP_NOT_SAVED
                    "The remap file could not be read: remapping is disabled"
                    "The remap file contains invalid settings: remapping is disabled" |]
                 (Remap.triggerButtons |> Array.collect (fun b -> [| Remap.conflictMessage b; Remap.pausedMessage b |]))
@@ -542,6 +553,8 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         // first tab).
         statusIcon.Visible <- true
         setStatusIcon StockIconId.Warning
+        // Not wrapped in the width of the texts before (another language)
+        statusLabel.MaximumSize <- Size.Empty
         let rowWidth (text: string) =
             statusLabel.Text <- text
             statusPanel.GetPreferredSize(Size.Empty).Width
@@ -637,9 +650,11 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             match e with
             | Remap.ApplyError.Refused _ -> updateState ()
             | Remap.ApplyError.DevicesNotStored e ->
+                notSaved <- Some DEVICES_NOT_SAVED
                 updateState ()
-                showSaveError "The changes could not be saved to the devices file" (e.Message + "\n" + conv "Nothing was applied.")
+                showSaveError DEVICES_NOT_SAVED (e.Message + "\n" + conv "Nothing was applied.")
             | Remap.ApplyError.CommonNotStored(e, hasAppliedDevices) ->
+                notSaved <- Some REMAP_NOT_SAVED
                 // Those of the devices are done: what is left is the common mapping, and the switch
                 if hasAppliedDevices then drafts.Clear()
                 refreshDevices ()
@@ -648,7 +663,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                         "The mappings of the devices were saved and applied, but not the common mapping nor whether remapping is enabled."
                     else
                         "Nothing was applied."
-                showSaveError "The changes could not be saved to the remap file" (e.Message + "\n" + conv what)
+                showSaveError REMAP_NOT_SAVED (e.Message + "\n" + conv what)
                 if hasAppliedDevices then onApplied ()
             false
 

@@ -415,10 +415,9 @@ let ``nothing is applied if the file of the devices cannot be written`` () =
         Assert.False((Remap.getConfig ()).enabled)
         Assert.Equal<Remap.Target[]>(targets [ 1, to' 2; 2, to' 1 ], (deviceMap BALL_ID).targets)
         Assert.Equal<string[]>(before, File.ReadAllLines(Remap.getFilePath ()))
-        Assert.True((Remap.getDevicesStoreError ()).IsSome)
         File.SetAttributes(devicesPath (), FileAttributes.Normal)
         ok (Remap.apply { enabled = true; targets = targets [ 3, to' 1 ] } [ own BALL_ID [ 2, to' 3 ] ])
-        Assert.True((Remap.getDevicesStoreError ()).IsNone))
+        Assert.True((Remap.getConfig ()).enabled))
 
 [<Fact>]
 let ``if only the common mapping cannot be written, those of the devices are used with it as it was`` () =
@@ -438,10 +437,8 @@ let ``if only the common mapping cannot be written, those of the devices are use
         match Remap.apply { enabled = false; targets = targets [] } [] with
         | Error(Remap.ApplyError.CommonNotStored(_, false)) -> ()
         | res -> failwithf "%A" res
-        // The common one as it was after all: nothing left to be stored
-        Assert.True((Remap.getStoreError ()).IsSome)
-        ok (Remap.apply (Remap.getConfig ()) [ choose BALL_ID Remap.Choice.Off ])
-        Assert.True((Remap.getStoreError ()).IsNone))
+        // The common one as it was after all
+        ok (Remap.apply (Remap.getConfig ()) [ choose BALL_ID Remap.Choice.Off ]))
 
 [<Fact>]
 let ``the devices are not written if their file could not be read`` () =

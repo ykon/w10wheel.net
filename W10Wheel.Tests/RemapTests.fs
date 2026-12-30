@@ -100,7 +100,6 @@ let ``persistence loads defaults, round-trips valid files, handles errors, and s
     Remap.load ()
     Assert.False(Remap.isActive ())
     Assert.Equal(None, Remap.getLoadError ())
-    Assert.Equal(None, Remap.getStoreError ())
     Assert.False(File.Exists(Remap.getFilePath ()))
 
     // Save and reload round-trip
@@ -151,12 +150,11 @@ let ``persistence loads defaults, round-trips valid files, handles errors, and s
         | Some(Remap.ReadError _) -> ()
         | other -> failwithf "expected ReadError, got %A" other
 
-    // Read-only file -> applyAndSave returns Error and sets storeError
+    // Read-only file -> applyAndSave returns Error
     File.SetAttributes(Remap.getFilePath (), FileAttributes.ReadOnly)
     try
         let res = Remap.ForTests.applyAndSave cfg
         Assert.True(res.IsError)
-        Assert.True((Remap.getStoreError ()).IsSome)
     finally
         cleanRemapFile ()
 
