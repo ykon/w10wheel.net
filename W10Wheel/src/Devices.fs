@@ -29,9 +29,10 @@ let mutable private shown = false
 let mutable private paused = false
 let mutable private closed = false
 
-// The device of each button is looked for: some devices have settings of their own
+// The device of each button is looked for: some devices have settings of their own, or are given them
+// now (shown): also for a button pressed before they are
 let isMatching (): bool =
-    RawInput.isAlways () && not paused && (DeviceSettings.hasExcluded () || Remap.needsDevices ())
+    RawInput.isAlways () && not paused
 
 // One of them is not used for scrolling: the moves are told apart too
 let isFiltering (): bool =

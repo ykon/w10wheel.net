@@ -121,11 +121,11 @@ let ``the devices are listed after the common mapping, and the last one used is 
             moveBy BALL (10, 10) (1, 0) 1100 |> ignore
             pump ()
             Assert.Equal("Last used device: Track & Ball", d.LastUsedText ())
-            setPaused false
             let taken = rawTaken
             down Middle 10 10 1200 |> ignore
             up Middle 10 10 1250 |> ignore
             Assert.Equal(taken, rawTaken)
+            setPaused false
             Assert.NotEqual(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
             d.Form.Hide()
             Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)

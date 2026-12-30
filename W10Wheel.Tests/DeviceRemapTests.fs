@@ -161,6 +161,17 @@ let ``a click held back follows the mapping applied meanwhile`` () =
     assertSent []
 
 [<Fact>]
+let ``a click held back follows the mapping turned on meanwhile in the dialog`` () =
+    setup "LRTrigger" [ section BALL_ID; "remap=own"; "left=Right"; "right=Left" ]
+    setCommon false []
+    Devices.setShown true
+    eq Suppress (downBy BALL Left 10 10 1000)
+    setCommon true []
+    eq Suppress (upBy BALL Left 10 10 1050)
+    assertSent [ Right, true; Right, false ]
+    Devices.setShown false
+
+[<Fact>]
 let ``the click of a drag trigger is resent by the mapping of its device`` () =
     setup DataID.MiddleDrag ballOwn
     eq Suppress (downBy BALL Middle 10 10 1000)

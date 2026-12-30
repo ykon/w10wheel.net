@@ -87,8 +87,6 @@ let ``RawInput is received always while the devices are shown, also in scroll mo
     Assert.Equal(always, rawRegistered)
     setPaused false
     eq Suppress (down Middle 10 10 1000)
-    // Only shown: the hook does not look in the queue
-    Assert.Equal(0, rawTaken)
     // Closed in scroll mode: still received for it
     Devices.setShown false
     Assert.Equal(WinAPI.RawInput.RIDEV_INPUTSINK, rawRegistered)
@@ -779,3 +777,30 @@ let ``the scroll mode of the double trigger pressed on two devices ends when eit
         eq Suppress (upBy left Right 10 10 5050)
         notScrolling ()
         noButtonSent ()
+
+[<Fact>]
+let ``the button pressed now is not released for a press that ended while the devices were not told apart`` () =
+    for reopened in [ false; true ] do
+        setup MIDDLE
+        Devices.setShown true
+        Remap.ForTests.setConfig
+            { enabled = true
+              targets = [| Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.Button 1; Remap.Target.NoChange |] }
+        try
+            eq Suppress (downBy BALL X1 10 10 1000)
+            assertButtonsSent [ Right, true ]
+            // The last device not used is used
+            setExcluded []
+            if reopened then Devices.setShown false
+            eq Suppress (upBy BALL X1 10 10 1500)
+            assertButtonsSent [ Right, false ]
+            eq Suppress (downBy MOUSE X1 10 10 2000)
+            assertButtonsSent [ Right, true ]
+            Devices.setShown true
+            disconnect BALL
+            noButtonSent ()
+            eq Suppress (upBy MOUSE X1 10 10 3000)
+            assertButtonsSent [ Right, false ]
+        finally
+            Remap.ForTests.reset ()
+            Devices.setShown false

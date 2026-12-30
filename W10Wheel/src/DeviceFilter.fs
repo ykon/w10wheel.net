@@ -101,7 +101,13 @@ let private up (button: int) (device: nativeint): Action =
 // Also with no device told apart any more, while a button of one that was not used is pressed
 let actionOfButton (button: int) (isDown: bool) (info: HookInfo) (device: nativeint): Action =
     let isPressedByOthers () = ofOthers |> Array.exists (fun p -> p <> NotPressed)
-    if isInjected info || Ctx.isPaused () || not (Devices.isMatching () || isPressedByOthers ()) then Action.Handle
+    if isInjected info then
+        Action.Handle
+    elif Ctx.isPaused () || not (Devices.isMatching () || isPressedByOthers ()) then
+        // The press before is over, whichever device it is of: the button would be released with that
+        // device removed later, also pressed on another one then
+        ofScrolling.[button] <- NotPressed
+        Action.Handle
     elif isDown then down button device
     else up button device
 
