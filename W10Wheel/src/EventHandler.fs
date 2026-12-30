@@ -24,15 +24,14 @@ let mutable private lastEvent: MouseEvent = NonEvent
 let mutable private secondTriggerUp = false
 let mutable private dragged = false
 
-// The press of the drag trigger that has not been a drag yet (dragStart): its moves are added up
-// (dragMoveX, dragMoveY: see dragStart). Reset when it is a drag, or its scroll has ended.
-let private dragDefault info = ()
-let mutable private drag: HookInfo -> unit = dragDefault
+// The press of the drag trigger that has not been a drag yet (dragPending): its moves are added up
+// (dragMoveX, dragMoveY: see addDragMove). Reset when it is a drag, or its scroll has ended.
+let mutable private dragPending = false
 let mutable private dragMoveX = 0
 let mutable private dragMoveY = 0
 
 let private resetDrag () =
-    drag <- dragDefault
+    dragPending <- false
     dragMoveX <- 0
     dragMoveY <- 0
 
@@ -380,20 +379,29 @@ let private checkTriggerScrollStart (me: MouseEvent): nativeint option =
 let private isDragged () =
     dragged || Ctx.isScrolled()
 
-// The distances (by axis) of the moves of the drag trigger added up: a drag once one is more than
-// dragThreshold
-let private dragStart (info: HookInfo) =
-    let sx, sy = Ctx.getScrollStartPoint()
-    if not (Windows.isInjectedEvent (Move(info))) && (info.pt.x <> sx || info.pt.y <> sy) then
-        dragMoveX <- dragMoveX + abs (info.pt.x - sx)
-        dragMoveY <- dragMoveY + abs (info.pt.y - sy)
+// The distances of a move from the start point, by axis: 0 for a move of other software
+let private dragDistance (info: HookInfo): struct (int * int) =
+    if Windows.isInjectedEvent (Move(info)) then
+        struct (0, 0)
+    else
+        let sx, sy = Ctx.getScrollStartPoint()
+        struct (abs (info.pt.x - sx), abs (info.pt.y - sy))
+
+// The distances of the moves of the drag trigger added up: a drag once one is more than dragThreshold.
+// Only for the drag trigger's own scroll, also once released (draggedLock: a drag that only scrolled,
+// e.g. toward the edge the cursor is at). Not for the keyboard trigger's (the drag trigger's scroll
+// ended otherwise before it).
+let private addDragMove (struct (x, y)) =
+    if dragPending && not (Ctx.isKeyboardScrollMode()) && (x <> 0 || y <> 0) then
+        dragMoveX <- dragMoveX + x
+        dragMoveY <- dragMoveY + y
         let threshold = Ctx.getDragThreshold()
         if dragMoveX > threshold || dragMoveY > threshold then
             Ctx.releaseScrollHeld()
             if Ctx.isCursorChange() && not (Windows.isVhAdjusting()) then
                 WinCursor.changeVOnce()
 
-            drag <- dragDefault
+            dragPending <- false
             dragged <- true
 
 let private startScrollDrag (me: MouseEvent): nativeint option =
@@ -403,7 +411,7 @@ let private startScrollDrag (me: MouseEvent): nativeint option =
         triggerStarted <- me
 
         resetDrag ()
-        drag <- dragStart
+        dragPending <- true
         dragged <- false
 
         suppress())
@@ -745,11 +753,7 @@ let xUp (info: HookInfo) =
 let move (info: HookInfo) =
     //Debug.WriteLine "Move: test"
     if Ctx.isScrollMode() then
-        // Only for the drag trigger's own scroll, also once released (draggedLock: a drag that only
-        // scrolled, e.g. toward the edge the cursor is at). Not for the keyboard trigger's (the drag
-        // trigger's scroll ended otherwise before it).
-        if not (Ctx.isKeyboardScrollMode()) then
-            drag info
+        if dragPending then addDragMove (dragDistance info)
         //Windows.sendWheel info.pt
         suppress().Value
     // The moves of other software (injected) and those at the point of the waiting down (the
@@ -762,6 +766,57 @@ let move (info: HookInfo) =
         suppress().Value
     else
         callNextHook().Value
+
+// While the devices are told apart (Devices.isFiltering), the moves of scroll mode and of the double
+// trigger's wait are held back in the hook (holdMove), suppressed: whose they are is known only at the
+// WM_INPUT of the next move, which comes after the hook. Decided then, all at once (judgeHeldMoves):
+// those of a device used for scrolling do what move does, the others nothing. Not one by one: several
+// moves can come as one WM_INPUT. Kept: whether there are some, their distances from the start point
+// (addDragMove), and the scroll mode or the wait they were in: they are dropped once it has ended.
+let mutable private isMoveHeld = false
+let mutable private heldX = 0
+let mutable private heldY = 0
+let mutable private heldIn = struct (0, 0)
+
+let discardHeldMoves () =
+    isMoveHeld <- false
+    heldX <- 0
+    heldY <- 0
+
+let private currentScrollAndWait () = struct (Ctx.getScrollId(), EventWaiter.waitId())
+
+let holdMove (info: HookInfo) =
+    let now = currentScrollAndWait ()
+    if heldIn <> now then
+        discardHeldMoves ()
+        heldIn <- now
+    isMoveHeld <- true
+    if Ctx.isScrollMode() then
+        let struct (x, y) = dragDistance info
+        heldX <- heldX + x
+        heldY <- heldY + y
+
+// scrolls: they are of a device used for scrolling
+let judgeHeldMoves (scrolls: bool) =
+    if isMoveHeld then
+        let distance = struct (heldX, heldY)
+        discardHeldMoves ()
+        if scrolls && heldIn = currentScrollAndWait () then
+            if Ctx.isScrollMode() then addDragMove distance else EventWaiter.endNow ()
+
+// The device that pressed a button has been removed: its up does not come. What the button did is
+// forgotten (its scroll mode has been left, see DeviceFilter).
+let forgetButton (button: int) =
+    let isOf (me: MouseEvent) = not me.IsNone && buttonOf me = button
+    if isOf triggerStarted then triggerStarted <- NonEvent
+    if isOf lastEvent then lastEvent <- NonEvent
+    canceledDowns.[button] <- false
+    resentDowns.[button] <- false
+    Ctx.LastFlags.ResetButton button
+    if not (Ctx.isScrollMode()) then
+        resetDrag ()
+        dragged <- false
+        secondTriggerUp <- false
 
 let private changeTrigger (changed: bool): unit =
     InputThread.assertInputThread "EventHandler.changeTrigger"

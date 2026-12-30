@@ -228,6 +228,18 @@ module RawInput =
     let HID_USAGE_GENERIC_MOUSE = 0x02us
     let RIDEV_INPUTSINK = 0x00000100u
     let RIDEV_REMOVE = 0x00000001u
+    // The arrivals and the removals of the devices too (WM_INPUT_DEVICE_CHANGE), also of those already
+    // connected when it is registered
+    let RIDEV_DEVNOTIFY = 0x00002000u
+    let WM_INPUT_DEVICE_CHANGE = 0x00fe
+    let GIDC_ARRIVAL = 1n
+    let GIDC_REMOVAL = 2n
+    let RIDI_DEVICENAME = 0x20000007u
+    // PM_REMOVE, and the messages of QS_RAWINPUT (0x0400) only (WinUser.h has a name for the other kinds,
+    // not for this one)
+    let PM_REMOVE_RAWINPUT = 1u ||| (0x0400u <<< 16)
+    // usButtonFlags: the down of the left, right, middle, X1 and X2 buttons, each followed by its up
+    let RI_MOUSE_BUTTON_1_DOWN = 0x0001us
 
 [<Struct; StructLayout(LayoutKind.Sequential)>]
 type RAWINPUTDEVICE =
@@ -266,6 +278,48 @@ extern bool RegisterRawInputDevices([<MarshalAs(UnmanagedType.LPArray, SizeParam
 
 [<DllImport("user32.dll", SetLastError = true)>]
 extern uint32 GetRawInputData([<In>]nativeint hRawInput, [<In>]uint32 uiCommand, [<Out>]nativeint pData, [<In; Out>]uint32& pcbSize, [<In>]uint32 cbSizeHeader)
+
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type RAWINPUTDEVICELIST =
+    val hDevice : nativeint
+    val dwType  : uint32
+
+// The number of devices, 0xFFFFFFFF if it failed
+[<DllImport("user32.dll", SetLastError = true)>]
+extern uint32 GetRawInputDeviceList([<In; Out>] RAWINPUTDEVICELIST[] pRawInputDeviceList, uint32& puiNumDevices, uint32 cbSize)
+
+// The size in characters for RIDI_DEVICENAME
+[<DllImport("user32.dll", EntryPoint = "GetRawInputDeviceInfoW", SetLastError = true, CharSet = CharSet.Unicode)>]
+extern uint32 GetRawInputDeviceInfo(nativeint hDevice, uint32 uiCommand, System.Text.StringBuilder pData, uint32& pcbSize)
+
+let SM_SWAPBUTTON = 23
+
+[<DllImport("user32.dll")>]
+extern int32 GetSystemMetrics(int32 nIndex)
+
+// The properties of a device, from the path of its interface (that of RIDI_DEVICENAME)
+[<Struct; StructLayout(LayoutKind.Sequential)>]
+type DEVPROPKEY =
+    val fmtid : Guid
+    val pid   : uint32
+    new(g, p) = { fmtid = g; pid = p }
+
+let DEVPKEY_Device_InstanceId = DEVPROPKEY(Guid("78c34fc8-104a-4aca-9ea4-524d52996e57"), 256u)
+let DEVPKEY_Device_HardwareIds = DEVPROPKEY(Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 3u)
+
+// CR_SUCCESS (0) if they succeeded. The sizes in bytes.
+[<DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)>]
+extern uint32 CM_Get_Device_Interface_PropertyW(string pszDeviceInterface, [<In>] DEVPROPKEY& PropertyKey, uint32& PropertyType, nativeint PropertyBuffer, uint32& PropertyBufferSize, uint32 ulFlags)
+
+[<DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)>]
+extern uint32 CM_Locate_DevNodeW(uint32& pdnDevInst, string pDeviceID, uint32 ulFlags)
+
+[<DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)>]
+extern uint32 CM_Get_DevNode_PropertyW(uint32 dnDevInst, [<In>] DEVPROPKEY& PropertyKey, uint32& PropertyType, nativeint PropertyBuffer, uint32& PropertyBufferSize, uint32 ulFlags)
+
+// The name of the product, in the device itself. The size in bytes.
+[<DllImport("hid.dll", CharSet = CharSet.Unicode)>]
+extern [<MarshalAs(UnmanagedType.U1)>] bool HidD_GetProductString(Microsoft.Win32.SafeHandles.SafeFileHandle HidDeviceObject, System.Text.StringBuilder Buffer, uint32 BufferLength)
 
 [<DllImport("user32.dll")>]
 extern int32 GetMessageTime()
@@ -455,6 +509,8 @@ extern nativeint SendMessage(nativeint hWnd, uint32 msg, nativeint wParam, nativ
 let GENERIC_WRITE = 0x40000000u
 let DELETE = 0x00010000u
 let CREATE_NEW = 1u
+let OPEN_EXISTING = 3u
+let FILE_SHARE_READ_WRITE = 3u
 let FILE_ATTRIBUTE_NORMAL = 0x80u
 let ERROR_FILE_EXISTS = 80
 let ERROR_ALREADY_EXISTS = 183
@@ -505,6 +561,12 @@ type MSG =
 // -1 on an error, 0 for WM_QUIT
 [<DllImport("user32.dll", SetLastError = true)>]
 extern int GetMessage(MSG& lpMsg, nativeint hWnd, uint32 wMsgFilterMin, uint32 wMsgFilterMax)
+
+[<DllImport("user32.dll", EntryPoint = "PeekMessageW")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool PeekMessage(MSG& lpMsg, nativeint hWnd, uint32 wMsgFilterMin, uint32 wMsgFilterMax, uint32 wRemoveMsg)
+
+[<DllImport("user32.dll")>]
+extern void PostQuitMessage(int nExitCode)
 
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool TranslateMessage(MSG& lpMsg)

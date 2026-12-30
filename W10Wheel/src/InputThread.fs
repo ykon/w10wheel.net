@@ -117,6 +117,17 @@ let invoke (f: unit -> 'T): 'T =
             e.Throw()
             Unchecked.defaultof<'T>
 
+// f run later on the input thread, not waited for: what another thread has found (e.g. the ID of a
+// device: Devices), never the UI thread's changes (invoke). At once if it has not been started (the
+// tests), not at all once it has been stopped. The wake may be lost (see invoke): f runs at the next one.
+let post (f: unit -> unit): unit =
+    if isNull thread then
+        f ()
+    elif not (Volatile.Read(&stopped.contents)) then
+        queue.Enqueue(fun () ->
+            try f () with e -> Debug.WriteLine("InputThread.post: " + e.ToString()))
+        WinAPI.PostMessage(window.Handle, uint32 WM_APP_INVOKE, IntPtr.Zero, IntPtr.Zero) |> ignore
+
 // f run later on the UI thread (from the message loop), not waited for: what the input thread has
 // it do (e.g. a command received by the hook). At once if there is no UI thread to post to (not
 // started: the tests).

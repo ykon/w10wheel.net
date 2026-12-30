@@ -17,6 +17,7 @@
     <Compile Include="HScrollTests.fs" />
     <Compile Include="ProgramSettingsTests.fs" />
     <Compile Include="DeviceSettingsTests.fs" />
+    <Compile Include="DeviceFilterTests.fs" />
     <Compile Include="NotchSoundTests.fs" />
     <Compile Include="InertiaTests.fs" />
     <Compile Include="WindowsDialogTests.fs" />

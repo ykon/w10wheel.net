@@ -506,6 +506,8 @@ type private Scroll() =
     // (EventHandler.dragStart), so that its up resends the click as for no move.
     [<VolatileField>] static let mutable dragThreshold = 3
     [<VolatileField>] static let mutable held = false
+    // The scroll modes started: that of now is known by it (Id)
+    static let mutable starts = 0
 
     static let setStartPoint (x: int, y: int) =
         sx <- x
@@ -514,7 +516,7 @@ type private Scroll() =
     // Also called when not in scroll mode (e.g. initState, or the drag trigger clicked): only
     // what was done is undone (RawInput is registered in scroll mode only, see WinCursor.restore)
     static let exit () =
-        if mode then RawInput.unregister() |> ignore
+        if mode then Devices.endScroll()
 
         mode <- false
         releasedMode <- false
@@ -530,7 +532,7 @@ type private Scroll() =
         InputThread.assertInputThread "Scroll.Start"
         if not closed && not paused && not mode then
             // Without RawInput, the moves would be suppressed with no scroll: refused
-            if RawInput.register() then
+            if Devices.startScroll() then
                 stime <- info.time
                 setStartPoint(info.pt.x, info.pt.y)
                 initScroll true
@@ -541,12 +543,13 @@ type private Scroll() =
                 byKeyboard <- false
                 scrolled <- false
                 held <- isDragTrigger() && dragThreshold > 0
+                starts <- starts + 1
                 mode <- true
 
     static member Start (info: KHookInfo) =
         InputThread.assertInputThread "Scroll.Start"
         if not closed && not paused && not mode then
-            if RawInput.register() then
+            if Devices.startScroll() then
                 stime <- info.time
                 // Scrolls without it too: the wheel goes where the cursor is, whatever its point
                 let pt = Host.getCursorPos ()
@@ -559,6 +562,7 @@ type private Scroll() =
                 byKeyboard <- true
                 scrolled <- false
                 held <- false
+                starts <- starts + 1
                 mode <- true
 
     static member Exit () = exit ()
@@ -590,6 +594,8 @@ type private Scroll() =
         dt > locktime
 
     static member IsMode with get() = mode
+    // 0 if not in scroll mode
+    static member Id with get() = if mode then starts else 0
     static member ByKeyboard with get() = byKeyboard
     static member Scrolled
         with get() = scrolled
@@ -628,6 +634,7 @@ type private Scroll() =
         and set b = held <- b
 
 let isScrollMode () = Scroll.IsMode
+let getScrollId () = Scroll.Id
 let isScrolled () = Scroll.Scrolled
 let setScrolled () = Scroll.Scrolled <- true
 let getDragThreshold () = Scroll.DragThreshold
@@ -642,8 +649,11 @@ let startScrollModeK (info: KHookInfo) = Scroll.Start info
 let exitScrollMode (): unit = InputThread.invoke (fun () -> Scroll.Exit())
 let closeScrollMode (): unit = InputThread.invoke (fun () -> Scroll.Close())
 
-// Pause.Mode (menu, tray icon and --sendPause) tells Scroll about Pause
-setScrollPause <- (fun b -> Scroll.SetPause b)
+// Pause.Mode (menu, tray icon and --sendPause) tells Scroll about Pause, and the devices (not told
+// apart while paused)
+setScrollPause <- (fun b ->
+    Scroll.SetPause b
+    Devices.setPaused Pause.Mode)
 
 let checkExitScroll (time: uint32) = Scroll.CheckExit time
 let getScrollStartPoint () = Scroll.StartPoint
@@ -891,6 +901,8 @@ type LastFlags() =
         | _ -> false
 
     // The state of the press of the button of an event (ButtonState)
+    static member ResetButton (button: int) = setButton button ButtonState.Idle
+
     static member ResetFor (me: MouseEvent) =
         match me with
         | LeftEvent(_) | RightEvent(_) | MiddleEvent(_) | X1Event(_) | X2Event(_) ->
@@ -1742,6 +1754,29 @@ let private saveDefaults () =
 // ends, its down resent (EventWaiter.endIfExcluded)
 let mutable private endWaitIfExcluded: unit -> unit = ignore
 let setEndWaitIfExcluded f = endWaitIfExcluded <- f
+
+// EventWaiter: the double trigger's wait in progress ended, its down resent
+let mutable private endWait: unit -> unit = ignore
+let setEndWait f = endWait <- f
+
+// The settings of the devices (DeviceSettings), common to all the properties: at startup only, not by a
+// load of the properties
+let loadDevices (): unit =
+    DeviceSettings.load ()
+    InputThread.invoke Devices.settingsChanged
+
+// The devices connected read again, after a resume or an unlock (SessionEvents)
+let refreshDevices (): unit = InputThread.invoke Devices.refresh
+
+// Whether the device of an ID is used for scrolling, set by the settings dialog, and stored at once.
+// Scroll mode and the double trigger's wait end: they were started with the devices as they were.
+let private setDeviceScroll (id: string) (b: bool): unit =
+    InputThread.invoke (fun () ->
+        endWait ()
+        exitScrollMode ()
+        DeviceSettings.setScroll id b
+        Devices.settingsChanged ())
+    DeviceSettings.store ()
 
 // A list of programs of the properties (ProgramList, or ProgramSettingsList), in a file of its own
 // (Properties.getListPath with ext), as it was read from it, or last stored: written when they
@@ -3447,6 +3482,7 @@ module internal ForTests =
     let setPaused (b: bool) = Pause.SetModeCore b
     // The properties files (in Properties.USER_DIR)
     let reloadProperties () = (tryReloadProperties ()).IsNone
+    let setDeviceScroll (id: string) (b: bool) = setDeviceScroll id b
     // The settings of the programs set as by a load, or by Reset to defaults
     let loadProgramSettings (lines: string[]) = programSettingsFile.Load lines
     // Add with a name, and Delete of the selected properties (its confirmation: Host.showTaskDialog)

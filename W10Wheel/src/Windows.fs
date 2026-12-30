@@ -674,21 +674,21 @@ let takeResentDownPassed (up: MouseEvent): bool =
 let pressIdOf (me: MouseEvent): int =
     presses.[Mouse.buttonOf me].id
 
-// Releases any target buttons whose physical buttons are still tracked as remapped-down
-// (direct remap, a down resent by the double trigger that passed the hook, or one still queued).
-let releaseRemappedDowns () =
-    InputThread.assertInputThread "Windows.releaseRemappedDowns"
+// Releases the target buttons that buttons (their physical ones) still hold as remapped (direct remap,
+// a down resent by the double trigger that passed the hook, or one still queued). asItself: also a
+// down resent as the button itself, released by the physical up otherwise.
+let private releaseDowns (buttons: int list) (asItself: bool) =
     let pt = Host.getCursorPos () |> Option.defaultValue (WinAPI.POINT(0, 0))
     let toRelease = List<int * int * int * bool>()
 
-    for i in 0 .. Remap.BUTTON_COUNT - 1 do
+    for i in buttons do
         match unpackDirect (Interlocked.Exchange(&remappedDirect.[i], -1)) with
         | Some(id, targetBtn) ->
             queueRelease presses.[i] id true
             toRelease.Add((i, id, targetBtn, true))
         | None -> ()
 
-    for i in 0 .. Remap.BUTTON_COUNT - 1 do
+    for i in buttons do
         let p = presses.[i]
         for (id, targetBtn) in p.remappedDownsPassed do
             if not (isReleaseQueued p id) then
@@ -697,8 +697,13 @@ let releaseRemappedDowns () =
 
     // Only those resent as another button: the others keep their target for their up (resendUp: e.g.
     // Disabled sends nothing), which would be taken for the button itself without it
-    for i in 0 .. resentTargets.Length - 1 do
+    for i in buttons do
         match Volatile.Read(&resentTargets.[i].contents) with
+        | id, Remap.Target.NoChange when asItself && id <> NO_PRESS ->
+            markResentReleased i id
+            if not (isReleaseQueued presses.[i] id) then
+                queueRelease presses.[i] id false
+                toRelease.Add((i, id, i, false))
         | recordedId, Remap.Target.Button dst when recordedId <> NO_PRESS && dst <> i ->
             markResentReleased i recordedId
             let added =
@@ -718,6 +723,16 @@ let releaseRemappedDowns () =
             sendRemapUp srcBtn id targetBtn pt
         else
             enqueue gen [| createButtonInput pt targetBtn false (resendExtra ResendKind.Release srcBtn id) |]
+
+let releaseRemappedDowns () =
+    InputThread.assertInputThread "Windows.releaseRemappedDowns"
+    releaseDowns [ 0 .. Remap.BUTTON_COUNT - 1 ] false
+
+// The device that pressed a button has been removed: what W10Wheel sent for it is released, the up does
+// not come
+let releaseButton (button: int) =
+    InputThread.assertInputThread "Windows.releaseButton"
+    releaseDowns [ button ] true
 
 // The buttons' ups may have been missed (no hook saw them; the physical up reached the application
 // then): the session was locked or the system suspended (Ctx.inputLost), or Windows had removed the
@@ -739,8 +754,6 @@ let forgetPresses () =
         if not (isReleaseQueued p p.id) then
             p.upPassed <- true
 
-let setForgetPresses () =
-    Ctx.setForgetPresses forgetPresses
 
 // The mapping applied, or turned on or off by a trigger change (Remap.resetHeld), or the state
 // initialized (Esc, --sendInitState: Ctx.initState): the presses held as remapped are not

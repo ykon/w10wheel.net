@@ -70,6 +70,7 @@ let private resumed (automatic: bool) =
     else
         resumeSeen <- true
         Ctx.inputLost ()
+    Ctx.refreshDevices ()
     scheduleReinstall ()
 
 let private locked () =
@@ -77,6 +78,7 @@ let private locked () =
 
 let private unlocked () =
     Ctx.inputLost ()
+    Ctx.refreshDevices ()
     scheduleReinstall ()
 
 let private powerEvent (pbt: int) =

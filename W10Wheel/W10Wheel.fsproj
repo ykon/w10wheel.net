@@ -54,6 +54,7 @@
     <Compile Include="src\LocaleData.fs" />
     <Compile Include="src\Locale.fs" />
     <Compile Include="src\Remap.fs" />
+    <Compile Include="src\Devices.fs" />
     <Compile Include="src\DialogParts.fs" />
     <Compile Include="src\SwitchBox.fs" />
     <Compile Include="src\SliderBox.fs" />
@@ -68,6 +69,7 @@
     <Compile Include="src\W10Message.fs" />
     <Compile Include="src\KEventHandler.fs" />
     <Compile Include="src\EventHandler.fs" />
+    <Compile Include="src\DeviceFilter.fs" />
     <Compile Include="src\Dispatcher.fs" />
     <Compile Include="src\SessionEvents.fs" />
     <Compile Include="src\Program.fs" />

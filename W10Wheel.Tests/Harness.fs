@@ -226,6 +226,22 @@ let mutable private tickStep = 1.0
 let mutable private tickRate = 1.0
 let private tickTime () = int64 (floor (now * tickRate / tickStep) * tickStep)
 
+// The mice connected (their hDevice): their path and hardware ID (None: it cannot be read). The inputs
+// of RawInput in the queue (their time), taken by the hook of a button (Devices) or by the message loop
+// (deliverRaw), known by their number (hRawInput).
+let private mice = Dictionary<nativeint, string * string option>()
+let private rawQueue = Queue<int>()
+let private rawInputs = Dictionary<int, Host.RawMouse * uint32>()
+// How many times the queue has been looked in, and the flags of the last registration
+let mutable rawTaken = 0
+let mutable rawRegistered = 0u
+let mutable buttonsSwapped = false
+// What is run on another thread (Host.runApart): at once, or kept until runKept (keepApart)
+let mutable keepApart = false
+let private kept = Queue<unit -> unit>()
+let runKept () = while kept.Count > 0 do kept.Dequeue() ()
+let private productNames = Dictionary<string, string>()
+
 let private installHost () =
     Host.milliseconds <- (fun () -> now)
     Host.tickCount <- (fun () -> uint32 (tickTime ()))
@@ -264,7 +280,29 @@ let private installHost () =
     Host.restoreSystemCursors <- (fun () -> true)
     Host.registerRawInputDevices <- (fun rid ->
         // RIDEV_REMOVE (unregister) always succeeds
-        not rawInputFails || rid.[0].dwFlags = WinAPI.RawInput.RIDEV_REMOVE)
+        let ok = not rawInputFails || rid.[0].dwFlags = WinAPI.RawInput.RIDEV_REMOVE
+        if ok then rawRegistered <- rid.[0].dwFlags
+        ok)
+    Host.takeRawInput <- (fun hWnd ->
+        rawTaken <- rawTaken + 1
+        if rawQueue.Count = 0 then
+            ValueNone
+        else
+            let n = rawQueue.Dequeue()
+            let mutable msg = WinAPI.MSG()
+            msg.hwnd <- hWnd
+            msg.message <- uint32 WinAPI.RawInput.WM_INPUT
+            msg.lParam <- nativeint n
+            msg.time <- snd rawInputs.[n]
+            ValueSome msg)
+    Host.readRawInput <- (fun h -> ValueSome(fst rawInputs.[int h]))
+    Host.releaseRawInput <- (fun msg -> rawInputs.Remove(int msg.lParam) |> ignore)
+    Host.areButtonsSwapped <- (fun () -> buttonsSwapped)
+    Host.rawMice <- (fun () -> Some(Array.ofSeq mice.Keys))
+    Host.devicePath <- (fun h -> match mice.TryGetValue h with | true, (path, _) -> Some path | _ -> None)
+    Host.hardwareId <- (fun path -> mice.Values |> Seq.tryPick (fun (p, id) -> if p = path then id else None))
+    Host.productName <- (fun path -> match productNames.TryGetValue path with | true, name -> Some name | _ -> None)
+    Host.runApart <- (fun f -> if keepApart then kept.Enqueue f else f ())
     Host.callNextMouseHook <- (fun _ _ wParam info ->
         if info.flags &&& 1u = 0u then appLog.Enqueue(Choice1Of2(int wParam, info.mouseData))
         PASSED)
@@ -352,6 +390,32 @@ let private initialized = lazy (
     Ctx.ForTests.setWindowsColorMode Windows.Forms.SystemColorMode.Classic
     installHost ()
     Program.initSetFunctions ())
+
+// A mouse connected (hDevice, its hardware ID and the name of its product), or removed, as RawInput
+// tells it (WM_INPUT_DEVICE_CHANGE) if it is registered for it
+let private toldOfDevices () = rawRegistered &&& WinAPI.RawInput.RIDEV_DEVNOTIFY <> 0u
+let connectNamed (device: nativeint) (id: string option) (name: string) =
+    let path = sprintf @"\\?\HID#%d" device
+    mice.[device] <- (path, id)
+    if name <> "" then productNames.[path] <- name
+    if toldOfDevices () then Devices.ForTests.arrive device
+let connect (device: nativeint) (id: string) = connectNamed device (Some id) ""
+let disconnect (device: nativeint) =
+    mice.Remove device |> ignore
+    if toldOfDevices () then Devices.ForTests.remove device
+// Not told (e.g. asleep)
+let disconnectSilently (device: nativeint) = mice.Remove device |> ignore
+
+// An input of RawInput queued, and all those queued handled by the message loop
+let mutable private lastRaw = 0
+let queueRaw (m: Host.RawMouse) (time: int) =
+    // Not received while not registered
+    if rawRegistered <> 0u && rawRegistered <> WinAPI.RawInput.RIDEV_REMOVE then
+        lastRaw <- lastRaw + 1
+        rawInputs.[lastRaw] <- (m, uint32 time)
+        rawQueue.Enqueue lastRaw
+let deliverRaw () = while RawInput.handleNext () do ()
+let rawQueued () = rawQueue.Count
 
 let setKeyDown (vk: int) (down: bool) =
     lock keysDown (fun () -> if down then keysDown.Add vk |> ignore else keysDown.Remove vk |> ignore)
@@ -461,6 +525,16 @@ let reset (trigger: string) (targetVK: string) =
     Host.isAdmin <- (fun () -> true)
     Remap.ForTests.reset ()
     Ctx.inputLost ()
+    DeviceSettings.ForTests.setExcluded []
+    Devices.ForTests.reset ()
+    mice.Clear()
+    productNames.Clear()
+    rawQueue.Clear()
+    rawInputs.Clear()
+    kept.Clear()
+    keepApart <- false
+    buttonsSwapped <- false
+    rawTaken <- 0
     takeSent Int32.MaxValue 50 |> ignore
     appLog.Clear()
     lock keysDown (fun () -> keysDown.Clear())
@@ -644,6 +718,28 @@ let takeAppLog (): (Button * bool) list =
 
 let keyDown (vk: int) (time: int) = decisionOf (Dispatcher.keyboardProc 0 (nativeint WM_KEYDOWN) (keyInfo vk (uint32 time)))
 let keyUp (vk: int) (time: int) = decisionOf (Dispatcher.keyboardProc 0 (nativeint WM_KEYUP) (keyInfo vk (uint32 time)))
+
+// The events of a device, by its hDevice, as they were measured: the input of a button before its hook
+// (in the queue then), that of a move after its hook
+let private rawButton (b: Button) (isDown: bool): uint16 =
+    let down = match b with Left -> 0x1us | Right -> 0x4us | Middle -> 0x10us | X1 -> 0x40us | X2 -> 0x100us
+    if isDown then down else down <<< 1
+let rawOf (device: nativeint) (buttons: uint16) (x: int) (y: int): Host.RawMouse =
+    { device = device; absolute = false; buttons = buttons; x = x; y = y }
+let queueButton (device: nativeint) (b: Button) (isDown: bool) (time: int) =
+    queueRaw (rawOf device (rawButton b isDown) 0 0) time
+let downBy (device: nativeint) (b: Button) (x: int) (y: int) (time: int) =
+    queueButton device b true time
+    down b x y time
+let upBy (device: nativeint) (b: Button) (x: int) (y: int) (time: int) =
+    queueButton device b false time
+    up b x y time
+// A move of the cursor to a point, with the counts of RawInput
+let moveBy (device: nativeint) (x: int, y: int) (dx: int, dy: int) (time: int) =
+    let res = move x y time
+    queueRaw (rawOf device 0us dx dy) time
+    deliverRaw ()
+    res
 
 let VK_PAUSE = 0x13
 let VK_LMENU = 0xA4

@@ -148,3 +148,11 @@ let store (): unit =
     elif loaded then
         // As stored (e.g. a change that could not be stored, undone)
         storeError <- None
+
+// For the tests (W10Wheel.Tests): the devices not used for scrolling, as at a start with them
+module internal ForTests =
+    let setExcluded (ids: string list) =
+        setEntries [| for id in ids -> { id = id; lines = [ SCROLL + "=false" ] } |]
+        stored <- toLines (getEntries ())
+        loaded <- true
+        storeError <- None

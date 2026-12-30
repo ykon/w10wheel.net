@@ -157,6 +157,16 @@ let cancel (): MouseEvent option =
         Some(w.down)
     | None -> None
 
+// Ends the wait in progress as a move does (nothing if there is none)
+let endNow (): unit =
+    wait |> Option.iter (fun w -> endByResend w.down |> ignore)
+
+// The wait in progress, 0 if none
+let waitId (): int =
+    match wait with
+    | Some w -> w.id
+    | None -> 0
+
 // Whether a wait is in progress for a down of another button than up's
 let isWaitingOtherThan (up: MouseEvent): bool =
     match wait with
@@ -183,12 +193,13 @@ let private endIfExcluded () =
     match wait with
     | Some w when Windows.isExcludedWindowAt w.down.Info.pt ->
         Debug.WriteLine(sprintf "wait Trigger (%s): excluded now, resend" w.down.Name)
-        endByResend w.down |> ignore
+        endNow ()
     | _ -> ()
 
 let setOfferEW () =
     Ctx.setOfferEW offer
     Ctx.setEndWaitIfExcluded endIfExcluded
+    Ctx.setEndWait endNow
 
 // Called by the mouse hook when the physical down is received (suppressed)
 let start (down: MouseEvent) =

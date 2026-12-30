@@ -87,6 +87,7 @@ let private closeAll () =
         // Exiting while scrolling (e.g. --sendExit): restore the cursor and unregister RawInput.
         // This also refuses later scroll starts.
         Ctx.closeScrollMode()
+        Devices.close()
 
         // Wait for the sender to handle what is queued (also a resent click being sent, or an up
         // it has taken already: their ups are sent), send the ups still queued and stop sending
@@ -183,7 +184,7 @@ let internal initSetFunctions () =
     Windows.setSendWheelRaw ()
     Windows.setInitScroll ()
     EventWaiter.setOfferEW ()
-    Windows.setForgetPresses ()
+    DeviceFilter.init ()
     Windows.setResetRemapState ()
     EventHandler.setInitStateMEH ()
     KEventHandler.setInitStateKEH ()
@@ -226,6 +227,7 @@ let main argv =
 
     Ctx.loadProperties ()
     Remap.load ()
+    Ctx.loadDevices ()
     Ctx.setSystemTray ()
     match InputThread.invoke WinHook.setMouseHook with
     | Some(err) ->
