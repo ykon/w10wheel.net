@@ -238,6 +238,19 @@ Choose **Remap Settings...** in the tray menu, check **Enable button remapping**
 - Buttons are also replaced over the excluded programs, but not while paused.
 - Clicks sent by other software and by Send MiddleClick are not remapped.
 
+#### Remapping each device
+
+All the devices use the **Common mapping** at first. To give a device other buttons, choose it in **Device**, and then in **Remapping**:
+
+- **Own mapping**: only what you choose for this device. It starts as a copy of the common mapping.
+- **No remapping**: its buttons stay as they are.
+
+**Apply** saves the changes of all the devices at once. To remap one device only, leave the common mapping blank and choose **Own mapping** for that device.
+
+- Each device needs its own Left and Right. Do not assign them only to buttons that the device does not have: you could not click with it.
+- If the trigger takes the Left or Right of a device's own mapping, only that device is paused.
+- See [Choosing the devices](#choosing-the-devices) for how to find a device in the list. Devices of the same model cannot be set separately.
+
 If a wrong setting makes the buttons hard to use, double-click the tray icon to pause W10Wheel. The original buttons work while it is paused.
 
 ### Program settings
@@ -408,7 +421,10 @@ The files are text files in UTF-8. After editing one while W10Wheel is running, 
 
 - **`.exclusions`** and **`.hscroll`**: one program on each line, the full path of an `.exe` or `aumid:` followed by the ID of an app (AUMID). Comments cannot be used. Without a `.hscroll` file, only Explorer is in the list. An empty one means no program.
 - **`.remap`**: `name=value` on each line too, with `enabled` (`true` / `false`), and `left`, `right`, `middle`, `x1` and `x2` with what the button becomes: `NoChange`, `Left`, `Right`, `Middle`, `X1`, `X2` or `Disabled`. If a value is not valid, or no button is left for Left or Right, remapping is off. **Apply** in the remap dialog writes the whole file again, so comments are not kept.
-- **`.devices`**: for each device turned off, a line with its hardware ID between `[` and `]` (the ID shown on the Target Devices page), and under it `scroll=false`. A device that is not written is used for scrolling. Comments cannot be used.
+- **`.devices`**: for each device with settings of its own, a line with its hardware ID between `[` and `]` (the ID shown on the Target Devices page), and its settings under it. Comments cannot be used.
+  - `scroll=false`: not used for scrolling.
+  - `remap=own` or `remap=none`: its own mapping, or no remapping. If not written, the common mapping is used.
+  - `left`, `right`, `middle`, `x1` and `x2`: what the button becomes with `remap=own`, as in `.remap`. A button that is not written stays as it is. If a value is not valid, or no button is left for Left or Right, the device is not remapped.
 
 ## List of settings
 
