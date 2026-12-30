@@ -201,7 +201,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
     let REMAP_NOT_SAVED = "The changes could not be saved to the remap file"
     let DEVICES_NOT_SAVED = "The changes could not be saved to the devices file"
-    // What the last Apply could not write, while there are changes left
+    // What the last Apply could not write, while there are changes left for that file
     let mutable notSaved: string option = None
 
     let switched (id: string) (b: bool) =
@@ -370,9 +370,12 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         clearButton.Enabled <- editable
 
         let errors = draftErrors ()
-        let dirty = isDirty ()
-        if not dirty then notSaved <- None
-        applyButton.Enabled <- admin && dirty && errors.IsEmpty
+
+        // Nothing left to be saved in that file
+        if notSaved = Some DEVICES_NOT_SAVED && (changedDevices ()).IsEmpty
+           || notSaved = Some REMAP_NOT_SAVED && not (isEnabledDirty () || isCommonDirty ()) then
+            notSaved <- None
+        applyButton.Enabled <- admin && isDirty () && errors.IsEmpty
         updateAdminControl ()
 
         let warning =

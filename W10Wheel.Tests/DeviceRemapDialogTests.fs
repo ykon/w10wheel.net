@@ -531,3 +531,42 @@ let ``an error of a file is told no more once nothing is left to be saved in it,
             Assert.Equal(1, devicesFile () |> List.filter ((=) "scroll=false") |> List.length)
             Assert.True(d.IsDirty ())
             Assert.Equal(APPLY_TEXT, d.StatusText ())))
+
+[<Fact>]
+let ``an error of one file is told no more with its changes undone, those of the other left`` () =
+    let show = DeviceForm.showErrorPage
+    DeviceForm.showErrorPage <- (fun _ _ -> ())
+    try
+        for path, message, undone in
+            [ devicesPath (), "The changes could not be saved to the devices file", 1
+              Remap.getFilePath (), "The changes could not be saved to the remap file", 0 ] do
+            withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+                withDialog (fun d ->
+                    let set (device: int) (target: Remap.Target) =
+                        select d device
+                        d.SelectTarget x1 target
+                        pump ()
+                    set 0 (Remap.Target.Button right)
+                    select d 1
+                    choose d OWN
+                    set 1 (Remap.Target.Button middle)
+                    // Not written: the devices first, the common one with them left as they are
+                    if undone = 0 then
+                        select d 1
+                        choose d COMMON
+                    File.Delete path
+                    Directory.CreateDirectory path |> ignore
+                    try Assert.False(d.TryApply ()) finally Directory.Delete path
+                    Assert.Equal(message, d.StatusText ())
+                    if undone = 0 then
+                        select d 1
+                        choose d NONE
+                        Assert.Equal(message, d.StatusText ())
+                        set 0 Remap.Target.NoChange
+                    else
+                        select d 1
+                        choose d COMMON
+                    Assert.True(d.IsDirty ())
+                    Assert.Equal(APPLY_TEXT, d.StatusText ())))
+    finally
+        DeviceForm.showErrorPage <- show
