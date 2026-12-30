@@ -5,8 +5,8 @@
  * Licensed under the MIT License.
  *)
 
-// The remap dialog with the mappings of the devices, shown hidden and never activated
-// (RemapForm.showHiddenForTests)
+// The remapping in the dialog of the devices (DeviceForm), shown hidden and never activated
+// (DeviceForm.showHiddenForTests)
 
 open System
 open System.IO
@@ -34,8 +34,17 @@ let private runOnSta (action: unit -> unit) =
     | Some e -> ExceptionDispatchInfo.Capture(e).Throw()
     | None -> ()
 
+// The dialog of the test
+let mutable private current: DeviceForm.DeviceDialog option = None
+
+// Until what has changed is shown (a little later)
 let private pump () =
+    let isPending () = current |> Option.exists (fun d -> d.IsRefreshPending)
+    let limit = Environment.TickCount64 + 2000L
     for _ in 1 .. 3 do
+        Application.DoEvents()
+        Thread.Sleep(5)
+    while isPending () && Environment.TickCount64 < limit do
         Application.DoEvents()
         Thread.Sleep(5)
 
@@ -64,30 +73,32 @@ let private withFiles (trigger: string) (common: string list) (devices: string l
         deleteFiles ()
         reset DataID.Middle DataID.None
 
-let private withDialogIn (lang: string) (test: RemapForm.RemapDialog -> unit) =
+let private withDialogIn (lang: string) (test: DeviceForm.DeviceDialog -> unit) =
     runOnSta (fun () ->
-        RemapForm.showHiddenForTests <- true
+        DeviceForm.showHiddenForTests <- true
         try
-            use d = new RemapForm.RemapDialog(Locale.convLang lang, Locale.convRemapTarget lang, Host.isAdmin, ignore, (fun () -> false))
-            d.Show()
+            use d = new DeviceForm.DeviceDialog(Locale.convLang lang, Locale.convRemapTarget lang, Host.isAdmin, ignore, (fun () -> false))
+            d.Show(DeviceForm.Tab.Remapping)
+            current <- Some d
             pump ()
             Assert.Null(Form.ActiveForm)
             test d
         finally
-            RemapForm.showHiddenForTests <- false)
+            current <- None
+            DeviceForm.showHiddenForTests <- false)
 let private withDialog = withDialogIn DataID.English
 
 let private texts (cb: ComboBox) = [ for item in cb.Items -> string item ]
-let private devices (d: RemapForm.RemapDialog) = texts d.DeviceCombo
-let private rows (d: RemapForm.RemapDialog) = [ for cb in d.Combos -> cb.Text ]
-let private select (d: RemapForm.RemapDialog) (index: int) =
+let private devices (d: DeviceForm.DeviceDialog) = texts d.DeviceCombo
+let private rows (d: DeviceForm.DeviceDialog) = [ for cb in d.Combos -> cb.Text ]
+let private select (d: DeviceForm.DeviceDialog) (index: int) =
     d.DeviceCombo.SelectedIndex <- index
     pump ()
-let private choose (d: RemapForm.RemapDialog) (text: string) =
+let private choose (d: DeviceForm.DeviceDialog) (text: string) =
     d.MappingCombo.SelectedIndex <- d.MappingCombo.Items.IndexOf(text)
     pump ()
-let private clear (d: RemapForm.RemapDialog) = d.ClearButton.PerformClick(); pump ()
-let private areRowsEnabled (d: RemapForm.RemapDialog) = d.Combos |> Array.forall (fun cb -> cb.Enabled)
+let private clear (d: DeviceForm.DeviceDialog) = d.ClearButton.PerformClick(); pump ()
+let private areRowsEnabled (d: DeviceForm.DeviceDialog) = d.Combos |> Array.forall (fun cb -> cb.Enabled)
 let private left, private right, private middle, private x1 = 0, 1, 2, 3
 let private OWN, private COMMON, private NONE = "Own mapping", "Common mapping", "No remapping"
 let private APPLY_TEXT = "Click Apply to save and activate changes"
@@ -362,8 +373,8 @@ let ``only the common mapping can be changed if the file of the devices could no
 [<Fact>]
 let ``what could not be saved is told, and stays changed`` () =
     let shown = Collections.Generic.List<string * string>()
-    let show = RemapForm.showErrorPage
-    RemapForm.showErrorPage <- (fun _ page -> shown.Add((page.Heading, page.Text)))
+    let show = DeviceForm.showErrorPage
+    DeviceForm.showErrorPage <- (fun _ page -> shown.Add((page.Heading, page.Text)))
     try
         withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
             withDialog (fun d ->
@@ -392,7 +403,7 @@ let ``what could not be saved is told, and stays changed`` () =
                 Assert.Equal(APPLY_TEXT, d.StatusText ())
                 Assert.Equal(2, shown.Count)))
     finally
-        RemapForm.showErrorPage <- show
+        DeviceForm.showErrorPage <- show
 
 [<Fact>]
 let ``a device not used for scrolling any more is shown at once`` () =
@@ -436,4 +447,6 @@ let ``the texts are changed with the language, the dialog as wide whatever is sh
                 select d 0
                 render "common"
                 select d 2
-                render "mouse"))
+                render "mouse"
+                d.SelectTab DeviceForm.Tab.Devices
+                render "list"))

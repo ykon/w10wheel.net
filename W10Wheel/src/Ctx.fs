@@ -1045,10 +1045,10 @@ let private makeSetBooleanEvent id =
         let b = item.Checked
         setBooleanOfName id b
 
-// The dialogs, made when they are opened first (not at startup: getSettingsDialog, getRemapDialog),
+// The dialogs, made when they are opened first (not at startup: getSettingsDialog, getDeviceDialog),
 // then kept: closing hides them. Made again in another color mode (followColorMode).
 let mutable private settingsDialog: SettingsForm.SettingsDialog option = None
-let mutable private remapDialog: RemapForm.RemapDialog option = None
+let mutable private deviceDialog: DeviceForm.DeviceDialog option = None
 
 // The settings dialog shows the settings and the list of the properties again when they have been
 // loaded (or a file added or deleted), then what is given is run (at once if it is not made yet)
@@ -1069,9 +1069,9 @@ let private settingsDialogIfShown (): IWin32Window =
     | None -> null
 // The texts when the language has changed
 let private retextSettingsDialog () = settingsDialog |> Option.iter (fun d -> d.RetextLater())
-let private retextRemapDialog () = remapDialog |> Option.iter (fun d -> d.RetextLater())
-let private refreshRemapAdmin () = remapDialog |> Option.iter (fun d -> d.RefreshAdminState())
-let private refreshRemapState () = remapDialog |> Option.iter (fun d -> d.RefreshState())
+let private retextDeviceDialog () = deviceDialog |> Option.iter (fun d -> d.RetextLater())
+let private refreshDeviceAdmin () = deviceDialog |> Option.iter (fun d -> d.RefreshAdminState())
+let private refreshDeviceDialog () = deviceDialog |> Option.iter (fun d -> d.RefreshState())
 
 // Called with whether the trigger has changed (not on every properties load)
 let mutable private changeTrigger: (bool -> unit) = (fun _ -> ())
@@ -1097,7 +1097,7 @@ let private setTrigger (text: string) =
             changed)
     if not res.IsNone then lastMouseTrigger <- res
 
-    if changed then refreshRemapState ()
+    if changed then refreshDeviceDialog ()
 
 let private addClick (item: ToolStripMenuItem) f =
     item.Click.Add (fun e -> f (e))
@@ -1281,9 +1281,9 @@ let RESTART_ADMIN_ARG = AppDef.RESTART_ADMIN_ARG
 // After RESTART_ADMIN_ARG: the settings dialog is opened again (restarted from it)
 [<Literal>]
 let OPEN_SETTINGS_ARG = "--openSettings"
-// After RESTART_ADMIN_ARG: the remap settings dialog is opened again (restarted from it)
+// After RESTART_ADMIN_ARG: the remapping in the dialog of the devices (restarted from it)
 [<Literal>]
-let OPEN_REMAP_ARG = "--openRemapSettings"
+let OPEN_REMAPPING_ARG = "--openRemapping"
 
 type AdminStart =
     | AdminStarted
@@ -1369,7 +1369,7 @@ let private setUILanguage lang =
             notifyIcon.Text <- getTrayText Pause.Mode
         // The dialogs whatever the menu (they exist only once opened, after the menu is made)
         retextSettingsDialog()
-        retextRemapDialog()
+        retextDeviceDialog()
 
 let private prop = Properties.Properties()
 
@@ -1768,16 +1768,15 @@ let loadDevices (): unit =
 // The devices connected read again, after a resume or an unlock (SessionEvents)
 let refreshDevices (): unit = InputThread.invoke Devices.refresh
 
-// Whether the device of an ID is used for scrolling, set by the settings dialog (stored by
-// storeProperties). Scroll mode and the double trigger's wait end: they were started with the devices
-// as they were.
+// Whether the device of an ID is used for scrolling, set by the dialog of the devices. Scroll mode and
+// the double trigger's wait end: they were started with the devices as they were.
 let private setDeviceScroll (id: string) (b: bool): unit =
     InputThread.invoke (fun () ->
         endWait ()
         exitScrollMode ()
         DeviceSettings.setScroll id b
-        // The trigger takes its button or not any more: its mapping may stop or work again (the remap
-        // dialog is told too: Devices.setChanged)
+        // The trigger takes its button or not any more: its mapping may stop or work again (the dialog
+        // is told: Devices.setChanged)
         Remap.devicesChanged ())
 
 // A list of programs of the properties (ProgramList, or ProgramSettingsList), in a file of its own
@@ -2066,7 +2065,9 @@ let private changedSettings (current: Properties.Properties) =
 // settings could be loaded and written or not; not for other properties whose file is not found
 // (their lists would remain without them). The settings of the devices too, common to all.
 let storeProperties () =
+    let wasUnstored = (DeviceSettings.getStoreError ()).IsSome
     DeviceSettings.store ()
+    if wasUnstored then refreshDeviceDialog ()
     try
         let name = getSelectedProperties()
         let path = Properties.getPath name
@@ -2295,8 +2296,6 @@ let private storeStatus (): string option =
     // Before a Reload that failed too: their changes are not stored.
     elif ofLists.IsSome then
         ofLists
-    elif (DeviceSettings.getStoreError ()).IsSome then
-        Some "The changes could not be saved to the devices file"
     elif propertiesFile.loadError.IsSome then
         // Reload: the settings are those before, still stored
         Some "The properties file could not be read"
@@ -2332,7 +2331,7 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
         restarting <- true
         // The button grayed until the answer (nothing is loaded: a number being typed is kept)
         refreshSettingsLater()
-        refreshRemapAdmin()
+        refreshDeviceAdmin()
         // Stored first: the new instance reads them (again when this one has exited, which does not
         // store them). If some could not be (e.g. a read-only file), the new one would load the file
         // without them: asked as when switching.
@@ -2341,7 +2340,7 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
                                     "Restart as administrator") then
             restarting <- false
             refreshSettingsLater()
-            refreshRemapAdmin()
+            refreshDeviceAdmin()
         else
             let ui = SynchronizationContext.Current
             Tasks.Task.Run(fun () ->
@@ -2353,7 +2352,7 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
                     | AdminFailed _ ->
                         restarting <- false
                         refreshSettingsLater()
-                        refreshRemapAdmin()
+                        refreshDeviceAdmin()
                         match res with
                         | AdminFailed e -> Dialog.errorMessageE e
                         | _ -> ()), null)) |> ignore
@@ -2744,42 +2743,6 @@ let addUpdateCheck (dialog: SettingsForm.SettingsDialog) (page: SettingsForm.Set
                        | UpdateCheck.Failed -> Some(Some Drawing.StockIconId.Warning, conv "Could not check for updates")))
     dialog.OnClosed <- checker.Clear
 
-// The page of the devices (Devices), those not connected but set too: a switch for each. The last one used
-// is told while the page is shown: a device moved is found in the list.
-let private addDevicePage (dialog: SettingsForm.SettingsDialog) =
-    let page = dialog.AddPage "Target Devices"
-    let rows (): SettingsForm.SwitchRow[] =
-        Devices.list () |> Array.map (fun d ->
-            let name, detail =
-                match DeviceNames.find d with
-                | Some name -> name, d.id
-                | None -> d.id, ""
-            let state =
-                if d.path.IsNone then convLang "Not connected"
-                elif d.isLastUsed then convLang "In use"
-                else ""
-            { id = d.id; name = name; detail = detail; state = state; isOn = not (DeviceSettings.isExcluded d.id) })
-    page.AddHeading("Devices Used for Scrolling",
-                    tip = "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers")
-    // What shows the list again a little later
-    let refreshLater =
-        page.AddSwitches(rows, setDeviceScroll, DeviceSettings.isLoaded, (fun shown ->
-            Devices.setShown Devices.Viewer.Settings shown
-            if shown then
-                DeviceNames.askAgain ()
-                refreshDevices ()
-                Devices.tellChanged ()))
-    Devices.setChanged Devices.Viewer.Settings (fun () -> InputThread.postUI refreshLater)
-    page.AddNote "Shared by all the properties"
-    page.AddNote "Devices of the same model are shown as one"
-    page.AddStatus((fun () ->
-        if not (DeviceSettings.isLoaded ()) then Some "The devices file could not be read: the devices cannot be changed"
-        // A device used for scrolling again: the trigger takes a button of its mapping
-        elif isAdmin () then Remap.getDevicePausedMessage ()
-        else None
-        |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)),
-        ofPage = true)
-
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
 // menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
 // reloaded yet.
@@ -2931,8 +2894,6 @@ let private createSettingsDialog () =
             elif isAdmin () then Remap.getPausedMessage () |> Option.orElseWith Remap.getDevicePausedMessage
             else None
         message |> Option.map (fun msg -> DialogParts.NoteKind.Warning, convLang msg)), ofPage = true)
-
-    addDevicePage dialog
 
     // Whether a setting has a use (Windows.initScroll): in the scroll of all the programs, or in that of
     // one with settings of its own (e.g. the numbers of Real Wheel Mode, turned on for a program only).
@@ -3206,15 +3167,20 @@ let private createSettingsDialog () =
     about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
     dialog
 
-let private createRemapDialog () =
-    new RemapForm.RemapDialog(convLang, (fun msg -> Locale.convRemapTarget (getUILanguage()) msg), isAdmin,
-        (fun owner -> restartAsAdminWith owner (Some OPEN_REMAP_ARG)),
+let private createDeviceDialog () =
+    new DeviceForm.DeviceDialog(convLang, (fun msg -> Locale.convRemapTarget (getUILanguage()) msg), isAdmin,
+        (fun owner -> restartAsAdminWith owner (Some OPEN_REMAPPING_ARG)),
         (fun () -> restarting),
+        // Stored at once, and the settings dialog tells if the trigger stops a mapping now
+        setScroll = (fun id b ->
+            setDeviceScroll id b
+            DeviceSettings.store ()
+            refreshSettingsLater ()),
         onApplied = refreshSettingsLater)
 
 // Where the dialogs disposed by followColorMode were left: those made in their place are shown there
 let mutable private settingsLeft: (DialogParts.Place option * string) option = None
-let mutable private remapLeft: DialogParts.Place option = None
+let mutable private deviceLeft: (DialogParts.Place option * DeviceForm.Tab) option = None
 
 let private getSettingsDialog () =
     match settingsDialog with
@@ -3225,13 +3191,13 @@ let private getSettingsDialog () =
         settingsDialog <- Some dialog
         dialog
 
-let private getRemapDialog () =
-    match remapDialog with
+let private getDeviceDialog () =
+    match deviceDialog with
     | Some dialog -> dialog
     | None ->
-        let dialog = createRemapDialog ()
-        dialog.StartAt remapLeft
-        remapDialog <- Some dialog
+        let dialog = createDeviceDialog ()
+        deviceLeft |> Option.iter dialog.StartAt
+        deviceDialog <- Some dialog
         dialog
 
 // The mode of Windows (that of the tests: ForTests)
@@ -3251,9 +3217,9 @@ let private followColorMode () =
             settingsLeft <- Some dialog.Left
             settingsDialog <- None
             dialog.Dispose())
-        remapDialog |> Option.iter (fun dialog ->
-            remapLeft <- dialog.Left
-            remapDialog <- None
+        deviceDialog |> Option.iter (fun dialog ->
+            deviceLeft <- Some dialog.Left
+            deviceDialog <- None
             (dialog :> IDisposable).Dispose())
         Application.SetColorMode(mode)
 
@@ -3278,10 +3244,14 @@ let private createInfoMenuItem () =
     let item = createMenuItem_NonID "About"
     addClick item (fun _ -> showAbout())
 
-// Also at startup after a restart from the dialog (Program: OPEN_REMAP_ARG)
-let showRemapDialog () =
+let showDeviceDialog () =
     followColorMode ()
-    getRemapDialog().Show()
+    getDeviceDialog().Show()
+
+// At startup after a restart from its tab of the remapping (Program: OPEN_REMAPPING_ARG)
+let showRemapping () =
+    followColorMode ()
+    getDeviceDialog().Show(DeviceForm.Tab.Remapping)
 
 // In bold: the main item of the menu (the double click on the icon switches Pause)
 let private createSettingsMenuItem () =
@@ -3289,9 +3259,9 @@ let private createSettingsMenuItem () =
     item.Font <- new Drawing.Font(item.Font, Drawing.FontStyle.Bold)
     addClick item (fun _ -> showSettingsDialog ())
 
-let private createRemapMenuItem () =
-    let item = createMenuItem_NonID "Remap Settings..."
-    addClick item (fun _ -> showRemapDialog ())
+let private createDevicesMenuItem () =
+    let item = createMenuItem_NonID "Device Settings..."
+    addClick item (fun _ -> showDeviceDialog ())
 
 // The submenu of the properties, those selected checked
 let private createPropertiesMenuItem () =
@@ -3335,7 +3305,7 @@ let private createContextMenuStrip (): ContextMenuStrip =
     let add = fun (item: ToolStripMenuItem) -> menu.Items.Add(item) |> ignore
     // The settings are in the dialog. Pause is also switched by a double click on the icon.
     add settings
-    add (createRemapMenuItem())
+    add (createDevicesMenuItem())
     add properties
     add (createPauseMenuItem())
     addSeparator menu.Items
@@ -3550,15 +3520,15 @@ module internal ForTests =
         settingsDialog <- Some dialog
         dialog
     // The dialogs of the menu (made on first use, as when they are opened), and whether they are made
-    let dialogsMade () = settingsDialog.IsSome, remapDialog.IsSome
+    let dialogsMade () = settingsDialog.IsSome, deviceDialog.IsSome
     // The next ones made anew, as at the start (those made are left to the test, to dispose)
     let forgetDialogs () =
         settingsDialog <- None
         settingsLeft <- None
-        remapDialog <- None
-        remapLeft <- None
+        deviceDialog <- None
+        deviceLeft <- None
     let settingsDialog () = getSettingsDialog ()
-    let remapDialog () = getRemapDialog ()
+    let deviceDialog () = getDeviceDialog ()
     // The mode of Windows, not that of the computer of the tests
     let setWindowsColorMode (mode: SystemColorMode) = windowsColorMode <- (fun () -> mode)
     let storeStatus () = storeStatus ()

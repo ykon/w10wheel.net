@@ -512,7 +512,7 @@ let ``held remapped buttons release their original target on config change, Paus
     eq Pass (up Right 10 10 130)
 
 [<Fact>]
-let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () =
+let ``the dialog of the devices opens and retexts cleanly for non-admin and admin states`` () =
     let runOnSta (action: unit -> unit) =
         let mutable err: exn option = None
         let t = new Thread(fun () ->
@@ -527,10 +527,10 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
 
     reset DataID.RightDrag DataID.None
     // Shown with nothing seen on the desktop and never activated (the user's work goes on)
-    RemapForm.showHiddenForTests <- true
+    DeviceForm.showHiddenForTests <- true
     try
       runOnSta (fun () ->
-        let checkLayout (dlg: RemapForm.RemapDialog) (expectedTexts: string[]) =
+        let checkLayout (dlg: DeviceForm.DeviceDialog) (expectedTexts: string[]) =
             // Not activated: no form of W10Wheel is the active window
             Assert.Null(Form.ActiveForm)
             let actual = dlg.ComboBoxBoundsAndTexts ()
@@ -545,8 +545,8 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
 
         // Non-admin with default config (Japanese)
         let nonAdminWidthJa =
-            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, Locale.convRemapTarget DataID.Japanese, (fun () -> false), ignore, (fun () -> false))
-            dlg.Show ()
+            use dlg = new DeviceForm.DeviceDialog(Locale.convLang DataID.Japanese, Locale.convRemapTarget DataID.Japanese, (fun () -> false), ignore, (fun () -> false))
+            dlg.Show DeviceForm.Tab.Remapping
             Application.DoEvents ()
             checkLayout dlg [| ""; ""; ""; ""; "" |]
             dlg.RetextLater ()
@@ -557,8 +557,8 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
 
         // Non-admin with default config (English)
         let nonAdminWidthEn =
-            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.English, Locale.convRemapTarget DataID.English, (fun () -> false), ignore, (fun () -> false))
-            dlg.Show ()
+            use dlg = new DeviceForm.DeviceDialog(Locale.convLang DataID.English, Locale.convRemapTarget DataID.English, (fun () -> false), ignore, (fun () -> false))
+            dlg.Show DeviceForm.Tab.Remapping
             Application.DoEvents ()
             checkLayout dlg [| ""; ""; ""; ""; "" |]
             dlg.DialogWidth ()
@@ -566,8 +566,8 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
         // Admin with active remap config (English and Japanese, including X1/X2 labels)
         setRemap true [ 1, Remap.Target.Button 3; 2, Remap.Target.Button 4; 3, Remap.Target.Button 1; 4, Remap.Target.Button 2 ]
         let adminWidthEn =
-            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.English, Locale.convRemapTarget DataID.English, (fun () -> true), ignore, (fun () -> false))
-            dlg.Show ()
+            use dlg = new DeviceForm.DeviceDialog(Locale.convLang DataID.English, Locale.convRemapTarget DataID.English, (fun () -> true), ignore, (fun () -> false))
+            dlg.Show DeviceForm.Tab.Remapping
             Application.DoEvents ()
             checkLayout dlg [| ""; "X1 (Back)"; "X2 (Forward)"; "Right"; "Middle" |]
             dlg.RetextLater ()
@@ -575,8 +575,8 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
             dlg.DialogWidth ()
 
         let adminWidthJa =
-            use dlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, Locale.convRemapTarget DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
-            dlg.Show ()
+            use dlg = new DeviceForm.DeviceDialog(Locale.convLang DataID.Japanese, Locale.convRemapTarget DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
+            dlg.Show DeviceForm.Tab.Remapping
             Application.DoEvents ()
             checkLayout dlg [| ""; "X1 (戻る)"; "X2 (進む)"; "右"; "中" |]
             let initialWidth = dlg.DialogWidth ()
@@ -596,8 +596,8 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
         // Trigger conflict state + RefreshState keep exact same width and update paused status
         Ctx.ForTests.setTrigger DataID.LR
         setRemap true [ 0, Remap.Target.Disabled; 2, Remap.Target.Button 0 ]
-        use conflictDlg = new RemapForm.RemapDialog(Locale.convLang DataID.Japanese, Locale.convRemapTarget DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
-        conflictDlg.Show ()
+        use conflictDlg = new DeviceForm.DeviceDialog(Locale.convLang DataID.Japanese, Locale.convRemapTarget DataID.Japanese, (fun () -> true), ignore, (fun () -> false))
+        conflictDlg.Show DeviceForm.Tab.Remapping
         Application.DoEvents ()
         Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
         Assert.Equal("「適用」を押すと設定を保存して反映します", conflictDlg.StatusText ())
@@ -612,7 +612,7 @@ let ``RemapDialog opens and retexts cleanly for non-admin and admin states`` () 
         Assert.Equal(adminWidthJa, conflictDlg.DialogWidth ())
         Assert.Equal("「適用」を押すと設定を保存して反映します", conflictDlg.StatusText ()))
     finally
-        RemapForm.showHiddenForTests <- false
+        DeviceForm.showHiddenForTests <- false
 
 [<Fact>]
 let ``single scroll trigger conflict blocks save, suspends remap on trigger switch or reload, and resumes when resolved`` () =
@@ -992,12 +992,12 @@ let ``a Reload updates the open remap dialog: the trigger's conflict and the lan
     Ctx.loadProperties ()
     // Enabled, nothing mapped: the edit below is the dialog's only
     setRemap true []
-    RemapForm.showHiddenForTests <- true
+    DeviceForm.showHiddenForTests <- true
     try
         runOnSta (fun () ->
-            Ctx.showRemapDialog ()
+            Ctx.showDeviceDialog ()
             Application.DoEvents ()
-            let dlg = Ctx.ForTests.remapDialog ()
+            let dlg = Ctx.ForTests.deviceDialog ()
             try
                 // Left disabled and Middle sent as Left: the Middle trigger takes Middle, no Left left
                 dlg.SelectDisable 0
@@ -1020,7 +1020,7 @@ let ``a Reload updates the open remap dialog: the trigger's conflict and the lan
             finally
                 (dlg :> IDisposable).Dispose())
     finally
-        RemapForm.showHiddenForTests <- false
+        DeviceForm.showHiddenForTests <- false
         // The language as before for the other tests, and no file left
         writeProperties "RightDragTrigger" language
         Ctx.ForTests.reloadProperties () |> ignore

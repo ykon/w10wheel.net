@@ -81,8 +81,8 @@ let private JapaneseMessage =
 
         "Settings...", "設定...";
         "Settings", "設定";
-        "Remap Settings...", "リマップ設定...";
-        "Remap Settings", "リマップ設定";
+        "Device Settings...", "デバイス設定...";
+        "Device Settings", "デバイス設定";
         "Available only as administrator", "管理者として実行時のみ有効です";
         "Enable button remapping", "リマップを有効にする";
         "Left Button", "左ボタン";
@@ -301,7 +301,6 @@ let private JapaneseMessage =
             "マウスやトラックボールなどのデバイスです\nオフのデバイスのボタンはトリガーになりません";
         "In use", "使用中";
         "Not connected", "未接続";
-        "Shared by all the properties", "すべての設定ファイルで共通です";
         "Devices of the same model are shown as one", "同じ機種のデバイスは1つにまとめて表示されます";
         "The devices file could not be read: the devices cannot be changed", "デバイスの設定のファイルを読み込めませんでした (変更できません)";
         "The changes could not be saved to the devices file", "デバイスの設定のファイルに保存できませんでした";

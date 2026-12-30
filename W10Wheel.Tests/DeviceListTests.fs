@@ -1,12 +1,12 @@
-﻿module DevicePageTests
+﻿module DeviceListTests
 
 (*
  * Copyright (c) 2016 Yuki Ono
  * Licensed under the MIT License.
  *)
 
-// The page of the devices in the settings dialog of W10Wheel, shown hidden and never activated
-// (SettingsForm.showHiddenForTests)
+// The list of the devices used for scrolling in the dialog of the devices (DeviceForm), shown hidden and
+// never activated (DeviceForm.showHiddenForTests)
 
 open System
 open System.IO
@@ -32,7 +32,7 @@ let private pump () =
     for _ in 1 .. 5 do
         Application.DoEvents()
         Thread.Sleep(10)
-// Until the list is shown again (AddSwitches: a little later)
+// Until the list is shown again (a little later)
 let private pumpList () =
     let until = Environment.TickCount64 + 250L
     while Environment.TickCount64 < until do
@@ -47,7 +47,7 @@ let rec private all (c: Control) : Control seq =
 let private deleteFiles () =
     for f in Directory.GetFiles(Properties.USER_DIR) do File.Delete(f)
 
-let private PAGE = "Target Devices"
+// A page of the settings dialog
 let private showPage (d: SettingsForm.SettingsDialog) (name: string) =
     let nav =
         all d.Form
@@ -60,9 +60,9 @@ let private loadLanguage (lang: string) =
     Ctx.setSelectedProperties Properties.DEFAULT_DEF
     Ctx.loadProperties ()
 
-// The settings dialog in English, in the folder of the tests, with the devices connected by prepare
-// (and the file of their settings), the first page shown; its files deleted after
-let private withDialog (prepare: unit -> unit) (test: SettingsForm.SettingsDialog -> unit) =
+// The dialog of the devices in English, in the folder of the tests, with the devices connected by prepare
+// (and the file of their settings); its files deleted after
+let private withDialog (prepare: unit -> unit) (test: DeviceForm.DeviceDialog -> unit) =
     reset DataID.Middle DataID.None
     let language = Ctx.getUILanguage ()
     deleteFiles ()
@@ -73,14 +73,20 @@ let private withDialog (prepare: unit -> unit) (test: SettingsForm.SettingsDialo
         prepare ()
         Ctx.loadDevices ()
         runOnSta (fun () ->
+            DeviceForm.showHiddenForTests <- true
             SettingsForm.showHiddenForTests <- true
-            let d = Ctx.ForTests.newSettingsDialog ()
+            Ctx.ForTests.forgetDialogs ()
+            let d = Ctx.ForTests.deviceDialog ()
             d.Show()
             try
-                pump ()
+                pumpList ()
+                Assert.Null(Form.ActiveForm)
                 test d
             finally
-                d.Form.Dispose())
+                d.Form.Dispose()
+                if fst (Ctx.ForTests.dialogsMade ()) then Ctx.ForTests.settingsDialog().Form.Dispose()
+                Ctx.ForTests.forgetDialogs ()
+                DeviceForm.showHiddenForTests <- false)
         Assert.Equal(DeviceSettings.hasExcluded (), rawRegistered <> WinAPI.RawInput.RIDEV_REMOVE)
     finally
         loadLanguage language
@@ -95,16 +101,14 @@ let private both () =
     connectNamed BALL (Some BALL_ID) "Track & Ball"
     connectNamed MOUSE (Some MOUSE_ID) "USB Mouse"
 
-let private cards (d: SettingsForm.SettingsDialog) =
-    all d.Form |> Seq.choose (function :? SettingsForm.Card as c when c.Visible -> Some c | _ -> None) |> List.ofSeq
+let private cards (d: DeviceForm.DeviceDialog) =
+    all d.ListPanel |> Seq.choose (function :? SettingsForm.Card as c when c.Visible -> Some c | _ -> None) |> List.ofSeq
 let private switchOf (card: SettingsForm.Card) = all card |> Seq.pick (function :? CheckBox as c -> Some c | _ -> None)
 // The texts of the rows shown (name, ID, state), and their switches
-let private rows (d: SettingsForm.SettingsDialog) =
+let private rows (d: DeviceForm.DeviceDialog) =
     [ for c in cards d ->
         [ for l in all c do if l :? Label && l.Visible then yield l.Text ], (switchOf c).Checked ]
-let private isShown (d: SettingsForm.SettingsDialog) (text: string) =
-    all d.Form |> Seq.exists (fun c -> c :? Label && c.Visible && c.Text.Replace("\n", " ") = text)
-let private flip (d: SettingsForm.SettingsDialog) (index: int) =
+let private flip (d: DeviceForm.DeviceDialog) (index: int) =
     let s = switchOf (cards d).[index]
     s.Checked <- not s.Checked
     pumpList ()
@@ -116,11 +120,10 @@ let private always = WinAPI.RawInput.RIDEV_INPUTSINK ||| WinAPI.RawInput.RIDEV_D
 let private readFile () = File.ReadAllLines(DeviceSettings.getFilePath ()) |> List.ofArray
 
 [<Fact>]
-let ``the devices are listed while the page is shown, the last one used told`` () =
+let ``the devices are listed on the first tab while the dialog is shown, the last one used told`` () =
     withDialog both (fun d ->
-        Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
-        showPage d PAGE
-        pumpList ()
+        Assert.Equal(DeviceForm.Tab.Devices, d.SelectedTab)
+        Assert.Equal("Changes are applied and saved at once", d.ListStatusText ())
         Assert.Equal(always, rawRegistered)
         Assert.Equal<(string list * bool) list>(
             [ [ "Track & Ball"; BALL_ID ], true; [ "USB Mouse"; MOUSE_ID ], true ], rows d)
@@ -130,25 +133,27 @@ let ``the devices are listed while the page is shown, the last one used told`` (
         moveOf BALL
         Assert.Equal<string list>([ "Track & Ball"; BALL_ID; "In use" ], fst (rows d).[0])
         Assert.Equal<string list>([ "USB Mouse"; MOUSE_ID ], fst (rows d).[1])
-        // Another page, then this one again
-        showPage d "General"
-        Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
-        showPage d PAGE
+        // The dialog as large with either tab
+        let size = d.Form.Size
+        d.SelectTab DeviceForm.Tab.Remapping
+        pump ()
+        Assert.Equal(size, d.Form.Size)
         Assert.Equal(always, rawRegistered)
-        // The dialog hidden and shown again
+        // Hidden and shown again: on the tab it was left on, or on the one asked
         d.Form.Hide()
         pump ()
         Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
         d.Show()
         pumpList ()
         Assert.Equal(always, rawRegistered)
+        Assert.Equal(DeviceForm.Tab.Remapping, d.SelectedTab)
+        d.Show(DeviceForm.Tab.Devices)
+        pumpList ()
         Assert.Equal(2, (rows d).Length))
 
 [<Fact>]
 let ``a device turned off is stored and not a trigger, turned on not set any more`` () =
     withDialog both (fun d ->
-        showPage d PAGE
-        pumpList ()
         flip d 1
         Assert.Equal<string list>([ sprintf "[%s]" MOUSE_ID; "scroll=false" ], readFile ())
         Assert.Equal<bool list>([ true; false ], rows d |> List.map snd)
@@ -171,8 +176,6 @@ let ``the list follows the devices connected and removed, its other rows kept`` 
     withDialog (fun () ->
                     both ()
                     File.WriteAllLines(DeviceSettings.getFilePath (), [ sprintf "[%s]" MOUSE_ID; "scroll=false" ])) (fun d ->
-        showPage d PAGE
-        pumpList ()
         let ball, mouse = (cards d).[0], (cards d).[1]
         disconnect MOUSE
         pumpList ()
@@ -202,16 +205,12 @@ let ``the list follows the devices connected and removed, its other rows kept`` 
 [<Fact>]
 let ``a device not connected at the start is shown by its ID`` () =
     withDialog (fun () -> File.WriteAllLines(DeviceSettings.getFilePath (), [ sprintf "[%s]" MOUSE_ID; "scroll=false" ])) (fun d ->
-        showPage d PAGE
-        pumpList ()
         Assert.Equal<(string list * bool) list>([ [ MOUSE_ID; "Not connected" ], false ], rows d))
 
 [<Fact>]
 let ``a long ID is shortened in the middle, whole in its tooltip`` () =
     let id = @"HID\" + String('A', 300) + "&Col02"
     withDialog (fun () -> connectNamed BALL (Some id) "Track & Ball") (fun d ->
-        showPage d PAGE
-        pumpList ()
         let width = d.Form.Width
         let shown = (fst (rows d).[0]).[1]
         Assert.StartsWith(@"HID\A", shown)
@@ -222,14 +221,22 @@ let ``a long ID is shortened in the middle, whole in its tooltip`` () =
         let label = all card |> Seq.find (fun c -> c.Text = shown)
         Assert.True(label.PointToScreen(Drawing.Point(label.Width, 0)).X
                     <= (switchOf card).PointToScreen(Drawing.Point.Empty).X)
-        // Wider: more of it
-        d.Form.Width <- width + 200
-        pump ()
-        let wider = (fst (rows d).[0]).[1]
-        Assert.True(wider.Length > shown.Length)
+        // Not wider for it
+        Assert.Equal(width, d.Form.Width)
         // Its state takes some of the place
         moveOf BALL
-        Assert.True((fst (rows d).[0]).[1].Length < wider.Length))
+        Assert.True((fst (rows d).[0]).[1].Length < shown.Length))
+
+[<Fact>]
+let ``many devices are scrolled, the dialog as large`` () =
+    let mutable size = Drawing.Size.Empty
+    withDialog both (fun d -> size <- d.Form.Size)
+    withDialog (fun () -> for i in 1 .. 12 do connectNamed (nativeint (1000 + i)) (Some(sprintf @"HID\%02d" i)) "Mouse") (fun d ->
+        Assert.Equal(12, (rows d).Length)
+        Assert.Equal(size, d.Form.Size)
+        let panel = all d.Form |> Seq.pick (function :? Panel as p when p.AutoScroll -> Some p | _ -> None)
+        Assert.True(panel.VerticalScroll.Visible)
+        Assert.False(panel.HorizontalScroll.Visible))
 
 [<Fact>]
 let ``the devices cannot be changed if their file could not be read`` () =
@@ -241,18 +248,16 @@ let ``the devices cannot be changed if their file could not be read`` () =
                         both ()
                         File.WriteAllLines(path, [ sprintf "[%s]" MOUSE_ID; "scroll=false" ])
                         locked <- new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) (fun d ->
-            showPage d PAGE
-            pumpList ()
             Assert.Equal<bool list>([ true; true ], rows d |> List.map snd)
             for c in cards d do Assert.False((switchOf c).Enabled)
-            Assert.True(isShown d NOT_READ)
+            Assert.Equal(NOT_READ, d.ListStatusText ())
             locked.Dispose()
             Ctx.storeProperties ()
             Assert.Equal(2, File.ReadAllLines(path).Length)
             // Read (at the next start)
             Ctx.loadDevices ()
-            d.RefreshValues()
-            Assert.False(isShown d NOT_READ)
+            pumpList ()
+            Assert.NotEqual(NOT_READ, d.ListStatusText ())
             for c in cards d do Assert.True((switchOf c).Enabled))
     finally
         if not (isNull locked) then locked.Dispose()
@@ -260,26 +265,28 @@ let ``the devices cannot be changed if their file could not be read`` () =
 [<Fact>]
 let ``a change that could not be stored is told, in use, and stored with the next one`` () =
     withDialog both (fun d ->
-        showPage d PAGE
-        pumpList ()
         // A folder in the place of the file
         let path = DeviceSettings.getFilePath ()
         Directory.CreateDirectory(path) |> ignore
         try
             flip d 1
-            Assert.Equal(Some "The changes could not be saved to the devices file", Ctx.ForTests.storeStatus ())
-            Assert.True(isShown d "The changes could not be saved to the devices file")
+            Assert.Equal("The changes could not be saved to the devices file", d.ListStatusText ())
             Assert.False((snd (rows d).[1]))
             Assert.Equal(Pass, downBy MOUSE Middle 10 10 1000)
             Assert.Equal(Pass, upBy MOUSE Middle 10 10 1100)
         finally
             Directory.Delete(path)
+        // Stored with a change of the settings too: told no more
         Ctx.storeProperties ()
-        Assert.Equal(None, Ctx.ForTests.storeStatus ())
-        Assert.Equal(2, (readFile ()).Length))
+        pumpList ()
+        Assert.Equal("Changes are applied and saved at once", d.ListStatusText ())
+        Assert.Equal(2, (readFile ()).Length)
+        flip d 0
+        Assert.Equal("Changes are applied and saved at once", d.ListStatusText ())
+        Assert.Equal(5, (readFile ()).Length))
 
 [<Fact>]
-let ``the mapping of a device stopped by the trigger is told on the page of what stopped it`` () =
+let ``the mapping of a device stopped by the trigger is told where it was stopped`` () =
     let PAUSED = "The mapping of a device is paused: Middle Button conflicts with the trigger"
     let own = [ sprintf "[%s]" MOUSE_ID; "scroll=false"; "remap=own"; "left=Middle"; "middle=Left" ]
     withDialog (fun () ->
@@ -287,34 +294,34 @@ let ``the mapping of a device stopped by the trigger is told on the page of what
                     File.WriteAllLines(Remap.getFilePath (), [ "enabled=true" ])
                     File.WriteAllLines(DeviceSettings.getFilePath (), own)
                     Remap.load ()) (fun d ->
-        showPage d PAGE
-        pumpList ()
+        let settings = Ctx.ForTests.settingsDialog ()
+        settings.Show()
+        showPage settings "Trigger"
+        let isTold () =
+            pumpList ()
+            all settings.Form |> Seq.exists (fun c -> c :? Label && c.Visible && c.Text.Replace("\n", " ") = PAUSED)
         // Not used for scrolling: the trigger does not take its button
-        Assert.False(isShown d PAUSED)
+        Assert.NotEqual(PAUSED, d.ListStatusText ())
+        Assert.False(isTold ())
         flip d 1
-        Assert.True(isShown d PAUSED)
-        showPage d "Trigger"
-        Assert.True(isShown d PAUSED)
+        Assert.Equal(PAUSED, d.ListStatusText ())
+        Assert.True(isTold ())
         Ctx.ForTests.setTrigger DataID.LR
-        d.RefreshValues()
-        Assert.False(isShown d PAUSED)
+        settings.RefreshValues()
+        Assert.False(isTold ())
+        Assert.NotEqual(PAUSED, d.ListStatusText ())
         Ctx.ForTests.setTrigger DataID.Middle
-        d.RefreshValues()
-        Assert.True(isShown d PAUSED)
-        showPage d PAGE
+        settings.RefreshValues()
+        Assert.True(isTold ())
         flip d 1
-        Assert.False(isShown d PAUSED)
+        Assert.NotEqual(PAUSED, d.ListStatusText ())
+        Assert.False(isTold ())
         Assert.Equal<string list>(own, readFile ()))
 
 [<Fact>]
-let ``the list is found by the search with its heading`` () =
+let ``the devices are not among the settings of the properties`` () =
     withDialog both (fun d ->
-        let box = all d.Form |> Seq.pick (function :? SearchBox.SearchBox as t -> Some t | _ -> None)
-        box.Text <- "trackballs"
-        pumpList ()
-        Assert.Equal(2, (rows d).Length)
-        Assert.Equal(always, rawRegistered)
-        box.Text <- "Dragged Lock"
-        pumpList ()
-        Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
-        box.Text <- "")
+        let settings = Ctx.ForTests.settingsDialog ()
+        settings.Show()
+        pump ()
+        Assert.DoesNotContain("Target Devices", all settings.Form |> Seq.map (fun c -> c.Text)))

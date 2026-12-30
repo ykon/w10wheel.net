@@ -81,7 +81,7 @@ let ``RawInput is received always while a device is not used, not while paused``
 [<Fact>]
 let ``RawInput is received always while the devices are shown, also in scroll mode and while paused`` () =
     reset MIDDLE DataID.None
-    Devices.setShown Devices.Viewer.Settings true
+    Devices.setShown true
     Assert.Equal(always, rawRegistered)
     setPaused true
     Assert.Equal(always, rawRegistered)
@@ -90,11 +90,11 @@ let ``RawInput is received always while the devices are shown, also in scroll mo
     // Only shown: the hook does not look in the queue
     Assert.Equal(0, rawTaken)
     // Closed in scroll mode: still received for it
-    Devices.setShown Devices.Viewer.Settings false
+    Devices.setShown false
     Assert.Equal(WinAPI.RawInput.RIDEV_INPUTSINK, rawRegistered)
-    Devices.setShown Devices.Viewer.Settings true
+    Devices.setShown true
     Assert.Equal(always, rawRegistered)
-    Devices.setShown Devices.Viewer.Settings false
+    Devices.setShown false
     eq Suppress (up Middle 10 10 2000)
     Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
 
@@ -629,7 +629,7 @@ let ``the devices removed or connected with no notice are found again`` () =
 [<Fact>]
 let ``the devices are listed once for each ID, those set and not connected too`` () =
     reset MIDDLE DataID.None
-    Devices.setShown Devices.Viewer.Settings true
+    Devices.setShown true
     connect BALL BALL_ID
     connect MOUSE MOUSE_ID
     connect (nativeint 203) (MOUSE_ID.ToLowerInvariant())
@@ -641,7 +641,7 @@ let ``the devices are listed once for each ID, those set and not connected too``
     deliverRaw ()
     let list = Devices.list () |> Array.map (fun d -> d.id, d.path.IsSome, d.isLastUsed)
     Assert.Equal<(string * bool * bool)[]>([| BALL_ID, true, false; MOUSE_ID, true, true; "HID\\GONE", false, false |], list)
-    Devices.setShown Devices.Viewer.Settings false
+    Devices.setShown false
 
 // A device removed
 

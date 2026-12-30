@@ -27,10 +27,10 @@ let private pump () =
 let private inLight (test: unit -> unit) =
     Harness.reset DataID.Middle DataID.None
     SettingsForm.showHiddenForTests <- true
-    RemapForm.showHiddenForTests <- true
+    DeviceForm.showHiddenForTests <- true
     let disposeDialogs () =
         if fst (Ctx.ForTests.dialogsMade ()) then Ctx.ForTests.settingsDialog().Dispose()
-        if snd (Ctx.ForTests.dialogsMade ()) then (Ctx.ForTests.remapDialog () :> IDisposable).Dispose()
+        if snd (Ctx.ForTests.dialogsMade ()) then (Ctx.ForTests.deviceDialog () :> IDisposable).Dispose()
         Ctx.ForTests.forgetDialogs ()
     let mutable err: exn option = None
     let t = new Thread(fun () ->
@@ -46,7 +46,7 @@ let private inLight (test: unit -> unit) =
     t.SetApartmentState(ApartmentState.STA)
     t.Start()
     t.Join()
-    RemapForm.showHiddenForTests <- false
+    DeviceForm.showHiddenForTests <- false
     err |> Option.iter (fun e -> ExceptionDispatchInfo.Capture(e).Throw())
 
 let private openSettings () =
@@ -95,19 +95,21 @@ let ``the settings dialog is made again in the new mode, where it was left`` () 
         Assert.Same(dark, openSettings ()))
 
 [<Fact>]
-let ``the remap dialog is made again in the new mode, where it was left`` () =
+let ``the dialog of the devices is made again in the new mode, where it was left`` () =
     inLight (fun () ->
-        let openRemap () =
-            Ctx.showRemapDialog ()
+        let openDevices () =
+            Ctx.showDeviceDialog ()
             pump ()
-            let dialog = Ctx.ForTests.remapDialog ()
+            let dialog = Ctx.ForTests.deviceDialog ()
             dialog, Application.OpenForms |> Seq.cast<Form> |> Seq.find (fun f -> f.Visible)
-        let light, form = openRemap ()
+        let light, form = openDevices ()
         form.Location <- form.Location + Size(30, -20)
         let bounds = form.Bounds
+        light.SelectTab DeviceForm.Tab.Remapping
         form.Close()
         Ctx.ForTests.setWindowsColorMode DARK
-        let dark, darkForm = openRemap ()
+        let dark, darkForm = openDevices ()
+        Assert.Equal(DeviceForm.Tab.Remapping, dark.SelectedTab)
         Assert.NotSame(light, dark)
         Assert.True(form.IsDisposed)
         Assert.Equal(DARK, Application.ColorMode)
@@ -117,7 +119,7 @@ let ``the remap dialog is made again in the new mode, where it was left`` () =
 let ``the mode is followed once all the dialogs are closed`` () =
     inLight (fun () ->
         let settings = openSettings ()
-        Ctx.showRemapDialog ()
+        Ctx.showDeviceDialog ()
         pump ()
         let remap =
             Application.OpenForms |> Seq.cast<Form>

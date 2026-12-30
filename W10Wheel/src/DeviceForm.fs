@@ -1,4 +1,4 @@
-module RemapForm
+module DeviceForm
 
 (*
  * Copyright (c) 2016 Yuki Ono
@@ -16,8 +16,9 @@ open DialogParts
 let mutable internal showErrorPage: Form -> TaskDialogPage -> unit =
     fun form page -> TaskDialog.ShowDialog(form, page, TaskDialogStartupLocation.CenterOwner) |> ignore
 
-// The dedicated dialog for simple mouse button remapping, independent from SettingsDialog.
-// Built at 96 DPI and scaled by WinForms PerMonitorV2, following SettingsForm / MessageForm.
+// The dialog of what belongs to the devices, common to all the properties, apart from SettingsDialog:
+// a tab for which of them scroll (set and stored at once), and one for the remapping of their buttons
+// (at Apply). Built at 96 DPI and scaled by WinForms PerMonitorV2, following SettingsForm / MessageForm.
 
 let private makeChoices (physButton: int): Remap.Target[] =
     let others =
@@ -42,10 +43,16 @@ let private noTargets = Array.create Remap.BUTTON_COUNT Remap.Target.NoChange
 // shown still: its layout is that of a dialog shown (its handles, the DPI of its display).
 let mutable internal showHiddenForTests = false
 
-// convTarget: the texts of the remap targets (Locale.convRemapTarget), apart from conv
-type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: unit -> bool,
-                 restartAsAdmin: IWin32Window -> unit, isRestarting: unit -> bool,
-                 ?onApplied: unit -> unit) =
+// The tabs, in their order
+[<RequireQualifiedAccess>]
+type Tab = Devices = 0 | Remapping = 1
+
+// convTarget: the texts of the remap targets (Locale.convRemapTarget), apart from conv; setScroll:
+// whether the device of an ID is used for scrolling, set by the user; onApplied: a remapping applied
+type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin: unit -> bool,
+                  restartAsAdmin: IWin32Window -> unit, isRestarting: unit -> bool,
+                  ?setScroll: string -> bool -> unit, ?onApplied: unit -> unit) =
+    let setScroll = defaultArg setScroll (fun _ _ -> ())
     let onApplied = defaultArg onApplied ignore
     let form = new DialogForm(showHiddenForTests)
     let fonts = DialogFonts(form)
@@ -55,7 +62,25 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     let mutable refreshing = false
 
     let root = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                    ColumnCount = 1, Padding = Padding(12))
+                                    ColumnCount = 1, Padding = Padding(9))
+    // Both tabs as large as the larger one needs (fitTabs): the dialog keeps its size
+    let tabs = new TabControl(Padding = Point(14, 5), Margin = Padding(3))
+    let devicePage, remapPage = new TabPage(), new TabPage()
+    let closeButton = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Right, Margin = Padding(3, 6, 3, 3))
+
+    // The first tab: the list of the devices, scrolled if there are many
+    let deviceScroll = new Panel(Dock = DockStyle.Fill, AutoScroll = true, Padding = Padding(12))
+    let deviceRoot = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                          ColumnCount = 1, Location = Point(12, 12))
+    let headingLabel = new Label(AutoSize = true, Margin = Padding(3, 0, 3, 3))
+    let smallLabel (margin: Padding) = new Label(AutoSize = true, Margin = margin, ForeColor = SystemColors.GrayText)
+    let explanationLabel = smallLabel (Padding(3, 0, 3, 9))
+    let sameLabel = smallLabel (Padding(3, 5, 3, 3))
+    let listStatusPanel, listStatusIcon, listStatusLabel, setListStatusIcon = makeNoteRow ()
+
+    // The second tab
+    let remapRoot = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                                         ColumnCount = 1, Location = Point(9, 9))
 
     let adminPanel, adminIcon, adminLabel, setAdminIcon = makeNoteRow ()
     let mutable restartButton: Button option = None
@@ -103,12 +128,11 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                                       ColumnCount = 2, Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
                                       Margin = Padding(0, 6, 0, 0))
     let clearButton = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(0, 0, 12, 0))
-    let rightButtons = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                                           WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty)
-    let applyButton = new DialogButton(AutoSize = true, Margin = Padding(0, 0, 6, 0))
-    let closeButton = new DialogButton(AutoSize = true, Margin = Padding.Empty)
+    let applyButton = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Right, Margin = Padding.Empty)
 
     let tips = new ToolTip(AutoPopDelay = 20000, InitialDelay = 500)
+
+    let deviceList = DeviceList.DeviceList(setScroll, fonts.SetSmall, cardColor)
 
     let withRefreshing f =
         refreshing <- true
@@ -143,6 +167,24 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
     let mutable selected: string option = None
     // What the list shows, to be made again only if it changes
     let mutable listed: string[] = [||]
+
+    // The tabs as large as the second one needs with all its rows, or grown for a longer text. The
+    // first one has that place for its list.
+    let mutable remapSize = Size.Empty
+    let fitTabs () =
+        let needed = remapRoot.GetPreferredSize(Size.Empty) + Size(remapRoot.Left * 2, remapRoot.Top * 2)
+        remapSize <- Size(max remapSize.Width needed.Width, max remapSize.Height needed.Height)
+        let frame = tabs.Size - tabs.DisplayRectangle.Size
+        let size = remapSize + frame
+        if tabs.Size <> size then tabs.Size <- size
+        // The list as wide as its tab, the bar of a long one left out
+        let bar = SystemInformation.GetVerticalScrollBarWidthForDpi(form.DeviceDpi)
+        let width = remapSize.Width - deviceScroll.Padding.Horizontal - bar
+        if width > 0 then
+            deviceRoot.MinimumSize <- Size(width, 0)
+            for l in [ headingLabel; explanationLabel; sameLabel ] do l.MaximumSize <- Size(width - l.Margin.Horizontal, 0)
+            listStatusLabel.MaximumSize <- Size(width - listStatusPanel.Margin.Horizontal - listStatusLabel.Font.Height - listStatusLabel.Margin.Horizontal, 0)
+            deviceList.Fit width
 
     let appliedOf (id: string): Remap.DeviceMap option =
         Remap.getDevices () |> Array.tryFind (fun d -> DeviceSettings.sameId d.id id)
@@ -269,7 +311,20 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         keepingOnScreen form (fun () ->
             match warning with
             | Some text -> showNote statusIcon statusLabel setStatusIcon NoteKind.Warning text
-            | None -> showNote statusIcon statusLabel setStatusIcon NoteKind.Plain (conv "Click Apply to save and activate changes"))
+            | None -> showNote statusIcon statusLabel setStatusIcon NoteKind.Plain (conv "Click Apply to save and activate changes")
+            fitTabs ())
+
+    // The state of the first tab: the changes of its switches are stored at once, and may stop a mapping
+    let updateListState () =
+        let warning =
+            if not (DeviceSettings.isLoaded ()) then Some "The devices file could not be read: the devices cannot be changed"
+            elif DeviceSettings.getStoreError().IsSome then Some "The changes could not be saved to the devices file"
+            // A device used for scrolling again: the trigger takes a button of its mapping
+            elif isAdmin () then Remap.getDevicePausedMessage ()
+            else None
+        match warning with
+        | Some text -> showNote listStatusIcon listStatusLabel setListStatusIcon NoteKind.Warning (conv text)
+        | None -> showNote listStatusIcon listStatusLabel setListStatusIcon NoteKind.Plain (conv "Changes are applied and saved at once")
 
     // The mapping of the device selected, in the rows
     let showSelected () =
@@ -316,6 +371,10 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
     let mutable lastUsed: string option = None
 
+    // What has changed is shown a little later, once for several changes: two devices moved together
+    // would show it again without end
+    let later = new Timer(Interval = 100)
+
     // The devices connected or set, and those edited, also removed meanwhile. Not while the list is
     // open: when it is closed.
     let refreshDevices () =
@@ -344,6 +403,16 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                 selected |> Option.bind (fun id ->
                     items |> Array.tryPick (fun d -> d.id |> Option.filter (DeviceSettings.sameId id)))
             lastUsed <- named |> Array.tryFind (fun (d, _) -> d.isLastUsed) |> Option.map nameOf
+            let rows: DeviceList.Row[] =
+                [| for d in devices do
+                    let name = DeviceNames.find d
+                    { id = d.id
+                      name = Option.defaultValue d.id name
+                      detail = (if name.IsSome then d.id else "")
+                      state = (if d.path.IsNone then conv "Not connected" elif d.isLastUsed then conv "In use" else "")
+                      isOn = not (DeviceSettings.isExcluded d.id) } |]
+            deviceList.Show(rows, DeviceSettings.isLoaded ())
+            updateListState ()
             showNames ()
             showLastUsed lastUsed
             showSelected ()
@@ -401,7 +470,8 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                 (Remap.triggerButtons |> Array.collect (fun b -> [| Remap.conflictMessage b; Remap.pausedMessage b |]))
         // The width the status row takes with each text and its icon, as laid out (the text and the
         // icon are set again by updateState after): the dialog does not widen when one is shown. The
-        // admin note has the same icon and label.
+        // admin note has the same icon and label. Wide enough for the ID of most of the devices (the
+        // first tab).
         statusIcon.Visible <- true
         setStatusIcon StockIconId.Warning
         let rowWidth (text: string) =
@@ -413,7 +483,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             |> Array.fold max (rowWidth (conv "Available only as administrator"))
         let panelMarginH = max statusPanel.Margin.Horizontal adminPanel.Margin.Horizontal
         let neededForStatus = maxRowW + panelMarginH - card.Margin.Horizontal
-        let minWidth = max (form.LogicalToDeviceUnits(360)) neededForStatus
+        let minWidth = max (form.LogicalToDeviceUnits(450)) neededForStatus
         card.MinimumSize <- Size(minWidth, 0)
         // The longer texts (those of the devices) are wrapped in that width
         let width = max minWidth (card.GetPreferredSize(Size.Empty).Width) + card.Margin.Horizontal - panelMarginH
@@ -421,7 +491,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
     let retext () =
         keepingOnScreen form (fun () ->
-            let containers: Control[] = [| form; root; deviceCard; card |]
+            let containers: Control[] = [| form; root; deviceRoot; remapRoot; deviceCard; card |]
             for c in containers do c.SuspendLayout()
             try
                 withRefreshing (fun () ->
@@ -429,8 +499,14 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                     fonts.SetSmall adminLabel
                     fonts.SetSmall statusLabel
                     fonts.SetSmall lastUsedLabel
+                    for l in [ explanationLabel; sameLabel; listStatusLabel ] do fonts.SetSmall l
+                    devicePage.Text <- conv "Target Devices"
+                    remapPage.Text <- conv "Remapping"
+                    headingLabel.Text <- conv "Devices Used for Scrolling"
+                    explanationLabel.Text <- conv "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers"
+                    sameLabel.Text <- conv "Devices of the same model are shown as one"
                     let savedIndices = combos |> Array.map (fun cb -> cb.SelectedIndex)
-                    form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Remap Settings")
+                    form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Device Settings")
                     setRestartText ()
                     card.BackColor <- cardColor ()
                     deviceCard.BackColor <- cardColor ()
@@ -466,11 +542,16 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                     statusLabel.MinimumSize <- Size(0, statusLabel.Font.Height)
                     lastUsedLabel.Height <- lastUsedLabel.PreferredHeight
                     fitDialogWidth ()
-                    updateState ())
+                    // With the row that is hidden for the common mapping
+                    mappingLabel.Visible <- true
+                    mappingCombo.Visible <- true
+                    remapSize <- Size.Empty
+                    updateState ()
+                    deviceList.Retext())
             finally
-                for c in Array.rev containers do c.ResumeLayout(true))
-        // In the width of the card, laid out now
-        refreshDevices ()
+                for c in Array.rev containers do c.ResumeLayout(true)
+            // In the width of the card, laid out now
+            refreshDevices ())
 
     let showSaveError (heading: string) (text: string) =
         let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Error,
@@ -510,6 +591,8 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         targetsEdited ()
 
     let confirmAndClose () =
+        // What is asked about
+        tabs.SelectedTab <- remapPage
         match draftErrors () with
         | [] ->
             // The buttons say what they do, as the other confirmations (Ctx.confirm); Cancel (or
@@ -564,7 +647,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
         if not (isAdmin ()) then
             adminPanel.Margin <- Padding(3, 0, 3, 6)
-            root.Controls.Add(adminPanel)
+            remapRoot.Controls.Add(adminPanel)
 
             let b = new DialogButton(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
                                      TextImageRelation = TextImageRelation.ImageBeforeText, Padding = Padding(8, 2, 8, 2),
@@ -572,7 +655,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             let setShield = stockIconSetter b b (fun () -> b.Image) (fun i -> b.Image <- i)
             b.Click.Add(fun _ -> restartAsAdmin (form :> IWin32Window))
             restartButton <- Some b
-            root.Controls.Add(b)
+            remapRoot.Controls.Add(b)
 
             setRestartText <- (fun () ->
                 showNote adminIcon adminLabel setAdminIcon NoteKind.Warning
@@ -582,7 +665,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                 tips.SetToolTip(b, conv "Windows asks for permission (User Account Control)"))
 
         enabledCheck.CheckedChanged.Add(fun _ -> if not refreshing then updateState ())
-        root.Controls.Add(enabledCheck)
+        remapRoot.Controls.Add(enabledCheck)
 
         deviceCard.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
         deviceCard.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
@@ -598,7 +681,7 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
         deviceCombo.DropDownClosed.Add(fun _ -> form.BeginInvoke(Action(refreshDevices)) |> ignore)
         deviceCombo.SizeChanged.Add(fun _ -> if form.Visible && not refreshing then showNames ())
         mappingCombo.SelectedIndexChanged.Add(fun _ -> if not refreshing then mappingEdited ())
-        root.Controls.Add(deviceCard)
+        remapRoot.Controls.Add(deviceCard)
 
         card.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
         card.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
@@ -608,24 +691,33 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
             let cb = combos.[i]
             cb.SelectedIndexChanged.Add(fun _ -> if not refreshing then targetsEdited ())
             card.Controls.Add(cb, 1, i)
-        root.Controls.Add(card)
+        remapRoot.Controls.Add(card)
 
         // The names of the devices may have an &
         statusLabel.UseMnemonic <- false
         statusPanel.Margin <- Padding(3, 8, 3, 4)
-        root.Controls.Add(statusPanel)
+        remapRoot.Controls.Add(statusPanel)
 
         clearButton.Click.Add(fun _ -> clearSelections ())
         applyButton.Click.Add(fun _ -> tryApply () |> ignore)
         closeButton.Click.Add(fun _ -> form.Close())
 
-        rightButtons.Controls.Add(applyButton)
-        rightButtons.Controls.Add(closeButton)
         bottom.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
         bottom.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
         bottom.Controls.Add(clearButton, 0, 0)
-        bottom.Controls.Add(rightButtons, 1, 0)
-        root.Controls.Add(bottom)
+        bottom.Controls.Add(applyButton, 1, 0)
+        remapRoot.Controls.Add(bottom)
+
+        let rows: Control list = [ headingLabel; explanationLabel; deviceList.Panel; sameLabel; listStatusPanel ]
+        for c in rows do deviceRoot.Controls.Add(c)
+        listStatusPanel.Margin <- Padding(0, 5, 3, 0)
+        deviceScroll.Controls.Add(deviceRoot)
+        devicePage.Controls.Add(deviceScroll)
+        remapPage.Controls.Add(remapRoot)
+        tabs.TabPages.Add(devicePage)
+        tabs.TabPages.Add(remapPage)
+        root.Controls.Add(tabs)
+        root.Controls.Add(closeButton)
 
         form.Controls.Add(root)
         form.CancelButton <- closeButton
@@ -644,20 +736,24 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
                 else
                     form.Hide())
         form.VisibleChanged.Add(fun _ ->
-            Devices.setShown Devices.Viewer.Remap form.Visible
+            Devices.setShown form.Visible
             if form.Visible then
                 DeviceNames.askAgain ()
                 InputThread.invoke Devices.refresh
                 refreshDevices ())
-        Devices.setChanged Devices.Viewer.Remap (fun () ->
-            // Posted: not while the list is being handled
-            InputThread.postUI (fun () ->
-                if form.IsHandleCreated && not form.IsDisposed && form.Visible then refreshDevices ()))
+        later.Tick.Add(fun _ ->
+            later.Stop()
+            if form.Visible then refreshDevices ())
+        Devices.setChanged (fun () ->
+            InputThread.postUI (fun () -> if not form.IsDisposed && form.Visible && not later.Enabled then later.Start()))
         form.Disposed.Add(fun _ ->
-            Devices.setShown Devices.Viewer.Remap false
+            Devices.setShown false
+            later.Dispose()
             tips.Dispose())
 
-    member _.Show () =
+    // On a tab, if it is given, else on the last one shown
+    member _.Show (?tab: Tab) =
+        tab |> Option.iter (fun t -> tabs.SelectedIndex <- int t)
         if not laidOut then
             form.ResumeLayout(false)
             laidOut <- true
@@ -674,12 +770,13 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
         if not showHiddenForTests then form.Activate()
 
-    // Where the dialog was left, for the one made in its place, given there before its first Show
-    // (as SettingsDialog)
-    member _.Left = placeOf form
+    // Where the dialog was left, and its tab, for the one made in its place, given there before its
+    // first Show (as SettingsDialog)
+    member _.Left = placeOf form, enum<Tab> tabs.SelectedIndex
 
-    member _.StartAt (left: Place option) =
+    member _.StartAt (left: Place option, tab: Tab) =
         place <- left
+        tabs.SelectedIndex <- int tab
         left |> Option.iter (startAt form)
 
     member _.RetextLater () =
@@ -723,6 +820,12 @@ type RemapDialog(conv: string -> string, convTarget: string -> string, isAdmin: 
 
     member internal _.ApplyEnabled () = applyButton.Enabled
     member internal _.Form: Form = form
+    member internal _.SelectTab (tab: Tab) = tabs.SelectedIndex <- int tab
+    member internal _.SelectedTab = enum<Tab> tabs.SelectedIndex
+    member internal _.ListPanel = deviceList.Panel
+    member internal _.ListStatusText () = listStatusLabel.Text
+    // Whether a change is still to be shown (later)
+    member internal _.IsRefreshPending = later.Enabled
     member internal _.DeviceCombo = deviceCombo
     member internal _.MappingCombo = mappingCombo
     member internal _.Combos = combos

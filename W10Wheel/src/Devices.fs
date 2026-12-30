@@ -24,12 +24,8 @@ open System.Diagnostics
 
 // The registration of RawInput
 
-// The dialogs that show the devices: the page of the settings dialog, the remap dialog
-[<RequireQualifiedAccess>]
-type Viewer = Settings | Remap
-
 let mutable private scrolling = false
-let mutable private viewers: Set<Viewer> = Set.empty
+let mutable private shown = false
 let mutable private paused = false
 let mutable private closed = false
 
@@ -62,12 +58,12 @@ let private MATCH_MS = 50L
 // The most inputs a hook takes from the queue
 let private MAX_TAKEN = 256
 
-// The devices, or the last one used, have changed (for the dialogs), and a device has been removed
+// The devices, or the last one used, have changed (for the dialog that shows them), and a device has been removed
 // (DeviceFilter: what it held is released), before it is forgotten here
-let mutable private listeners: Map<Viewer, unit -> unit> = Map.empty
-let tellChanged () = for f in listeners.Values do f ()
+let mutable private changed: unit -> unit = ignore
+let tellChanged () = changed ()
 let mutable private deviceRemoved: nativeint -> unit = ignore
-let setChanged (viewer: Viewer) f = listeners <- listeners.Add(viewer, f)
+let setChanged f = changed <- f
 let setDeviceRemoved f = deviceRemoved <- f
 
 let private idOf (device: nativeint): string option =
@@ -139,7 +135,7 @@ let private update (): RawInput.Registration =
     InputThread.assertInputThread "Devices.update"
     let wasAlways = RawInput.isAlways ()
     let always =
-        not closed && (not viewers.IsEmpty || (not paused && (DeviceSettings.hasExcluded () || Remap.needsDevices ())))
+        not closed && (shown || (not paused && (DeviceSettings.hasExcluded () || Remap.needsDevices ())))
     let wanted =
         if always then RawInput.Registration.Always
         elif scrolling then RawInput.Registration.Scroll
@@ -166,14 +162,14 @@ let setPaused (b: bool): unit =
     paused <- b
     update () |> ignore
 
-// The devices are shown by a dialog, or not any more: the last one used is told, also while paused
-let setShown (viewer: Viewer) (b: bool): unit =
+// The devices are shown (DeviceForm), or not any more: the last one used is told, also while paused
+let setShown (b: bool): unit =
     InputThread.invoke (fun () ->
-        viewers <- if b then viewers.Add viewer else viewers.Remove viewer
-        update () |> ignore)
+        if b <> shown then
+            shown <- b
+            update () |> ignore)
 
-// The settings of the devices, or the mappings, have been loaded or changed (for the dialogs too: one
-// shows what was changed by the other)
+// The settings of the devices, or the mappings, have been loaded or changed (for the dialog too)
 let settingsChanged (): unit =
     update () |> ignore
     tellChanged ()
@@ -265,7 +261,7 @@ let dropSentButton (button: int) (isDown: bool) (time: uint32): unit =
 
 let getLastMoved (): nativeint = lastMoved
 
-// The devices for the settings dialog
+// The devices for the dialog
 
 type Info =
     { id: string
@@ -303,7 +299,7 @@ let init () =
 module internal ForTests =
     // As at the start
     let reset () =
-        viewers <- Set.empty
+        shown <- false
         paused <- false
         scrolling <- false
         update () |> ignore

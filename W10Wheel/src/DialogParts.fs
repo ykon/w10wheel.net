@@ -5,7 +5,7 @@
  * Licensed under the MIT License.
  *)
 
-// The parts shared by the dialogs (MessageForm, SettingsForm, RemapForm) and the menu (MenuStyle)
+// The parts shared by the dialogs (MessageForm, SettingsForm, DeviceForm) and the menu (MenuStyle)
 
 open System.Drawing
 open System.Windows.Forms

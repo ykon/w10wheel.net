@@ -5,7 +5,7 @@
  * Licensed under the MIT License.
  *)
 
-// The names of the products of the devices (Devices.list), for the dialogs that show them: on the UI
+// The names of the products of the devices (Devices.list), for the dialog that shows them: on the UI
 // thread. Looked up on another thread, by hardware ID, and kept, also of a device removed meanwhile.
 
 open System
@@ -14,7 +14,7 @@ open System.Collections.Generic
 let private names = Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 let private asked = HashSet<string>(StringComparer.OrdinalIgnoreCase)
 
-// The name of a device, None if it has none, or is not known yet: the dialogs are told when it is
+// The name of a device, None if it has none, or is not known yet: the dialog is told when it is
 // (Devices.setChanged)
 let find (d: Devices.Info): string option =
     d.path |> Option.iter (fun path ->
@@ -28,7 +28,7 @@ let find (d: Devices.Info): string option =
     | true, name -> Some name
     | _ -> None
 
-// A dialog is shown: a name that could not be read is asked again
+// The dialog is shown: a name that could not be read is asked again
 let askAgain (): unit = asked.IntersectWith names.Keys
 
 // For the tests (W10Wheel.Tests)
