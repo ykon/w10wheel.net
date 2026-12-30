@@ -699,7 +699,9 @@ let private releaseDowns (buttons: int list) (asItself: bool) =
     // Disabled sends nothing), which would be taken for the button itself without it
     for i in buttons do
         match Volatile.Read(&resentTargets.[i].contents) with
-        | id, Remap.Target.NoChange when asItself && id <> NO_PRESS ->
+        // Of the press now: that of an earlier one may be left (e.g. its up passed after the state was
+        // initialized), whose button is released already
+        | id, Remap.Target.NoChange when asItself && id <> NO_PRESS && id = presses.[i].id ->
             markResentReleased i id
             if not (isReleaseQueued presses.[i] id) then
                 queueRelease presses.[i] id false
@@ -753,7 +755,6 @@ let forgetPresses () =
             p.downPassedButton <- -1
         if not (isReleaseQueued p p.id) then
             p.upPassed <- true
-
 
 // The mapping applied, or turned on or off by a trigger change (Remap.resetHeld), or the state
 // initialized (Esc, --sendInitState: Ctx.initState): the presses held as remapped are not

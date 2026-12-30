@@ -900,9 +900,9 @@ type LastFlags() =
             getButton (Mouse.buttonOf me) = ButtonState.Suppressed
         | _ -> false
 
-    // The state of the press of the button of an event (ButtonState)
     static member ResetButton (button: int) = setButton button ButtonState.Idle
 
+    // The state of the press of the button of an event (ButtonState)
     static member ResetFor (me: MouseEvent) =
         match me with
         | LeftEvent(_) | RightEvent(_) | MiddleEvent(_) | X1Event(_) | X2Event(_) ->

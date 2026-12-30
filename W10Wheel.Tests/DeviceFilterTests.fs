@@ -36,8 +36,13 @@ let private wheelsOf (sent: WinAPI.MINPUT list) =
     |> List.length
 // The wheel events and the buttons sent, all of them
 let private takeAll () = takeSent Int32.MaxValue 60
+// At least count of them waited for (the sender thread may be late), and those after them
+let private takeFrom (count: int) = takeSent count 2000 @ takeAll ()
 let private scrolled () = wheelsOf (takeAll ()) > 0
 let private buttonsSent () = takeAll () |> List.choose buttonOfInput
+let private assertButtonsSent (expected: (Button * bool) list) =
+    Assert.Equal<(Button * bool) list>(expected, takeFrom expected.Length |> List.choose buttonOfInput)
+let private assertScrolled () = Assert.True(wheelsOf (takeFrom 1) > 0)
 let private noButtonSent () = Assert.Equal<(Button * bool) list>([], buttonsSent ())
 let private scrolling () = Assert.True(isScrolling ())
 let private notScrolling () = Assert.False(isScrolling ())
@@ -123,7 +128,7 @@ let ``the trigger works on the trackball, and is a button of the mouse, one afte
         eq Suppress (moveBy BALL (10, 20) (0, 30) (time + 1100))
         eq Suppress (upBy BALL Middle 10 10 (time + 2000))
         notScrolling ()
-        Assert.True(scrolled ())
+        assertScrolled ()
     Assert.Equal<(Button * bool) list>([ Middle, true; Middle, false; Middle, true; Middle, false ], 
                                        takeAppLog () |> List.filter (fun (b, _) -> b = Middle))
 
@@ -138,7 +143,7 @@ let ``a device not known is used for scrolling`` () =
         eq Suppress (moveBy device (10, 20) (0, 30) 1100)
         eq Suppress (upBy device Middle 10 10 2000)
         notScrolling ()
-        Assert.True(scrolled ())
+        assertScrolled ()
 
 [<Fact>]
 let ``the mouse in scroll mode: its moves and buttons are dropped, not its wheel`` () =
@@ -154,7 +159,7 @@ let ``the mouse in scroll mode: its moves and buttons are dropped, not its wheel
     // A button pressed now is dropped to its end, also after the scroll
     eq Suppress (downBy MOUSE Right 10 10 1400)
     eq Suppress (moveBy BALL (10, 20) (0, 30) 1500)
-    Assert.True(scrolled ())
+    assertScrolled ()
     eq Suppress (upBy BALL Middle 10 10 2000)
     notScrolling ()
     eq Suppress (upBy MOUSE Right 10 10 2100)
@@ -197,7 +202,7 @@ let ``the keyboard trigger scrolls by the trackball only`` () =
     eq Suppress (moveBy MOUSE (10, 40) (0, 50) 1100)
     Assert.False(scrolled ())
     eq Suppress (moveBy BALL (10, 40) (0, 50) 1200)
-    Assert.True(scrolled ())
+    assertScrolled ()
     eq Suppress (keyUp VK_LMENU 2000)
     notScrolling ()
     eq Pass (moveBy MOUSE (10, 40) (0, 50) 2100)
@@ -212,7 +217,7 @@ let ``Send MiddleClick does not work with the mouse`` () =
     noButtonSent ()
     eq Suppress (downBy BALL Middle 10 10 1200)
     eq Suppress (upBy BALL Middle 10 10 1300)
-    Assert.Equal<(Button * bool) list>([ Middle, true; Middle, false ], buttonsSent ())
+    assertButtonsSent [ Middle, true; Middle, false ]
 
 [<Fact>]
 let ``a button of the mouse released with Esc initializes the state, passed as its down was`` () =
@@ -234,7 +239,7 @@ let ``the mapping is applied to the buttons of the mouse`` () =
     try
         eq Suppress (downBy MOUSE X1 10 10 1000)
         eq Suppress (upBy MOUSE X1 10 10 1100)
-        Assert.Equal<(Button * bool) list>([ Right, true; Right, false ], buttonsSent ())
+        assertButtonsSent [ Right, true; Right, false ]
     finally
         Remap.ForTests.reset ()
 
@@ -298,7 +303,7 @@ let ``the wait past its time is over for a button of the mouse, the timer being 
     setup LR
     eq Suppress (downBy BALL Left 10 10 1000)
     eq Pass (downBy MOUSE X1 10 10 1300)
-    Assert.Equal<(Button * bool) list>([ Left, true ], buttonsSent ())
+    assertButtonsSent [ Left, true ]
     eq Pass (upBy MOUSE X1 10 10 1400)
 
 [<Fact>]
@@ -319,13 +324,13 @@ let ``a click of the drag trigger is a click with the mouse moved`` () =
     eq Suppress (downBy BALL Right 10 10 1000)
     eq Suppress (moveBy MOUSE (60, 60) (50, 50) 1050)
     eq Suppress (upBy BALL Right 10 10 1100)
-    Assert.Equal<(Button * bool) list>([ Right, true; Right, false ], buttonsSent ())
+    assertButtonsSent [ Right, true; Right, false ]
     // A move within the threshold of the trackball, one past it of the mouse
     eq Suppress (downBy BALL Right 10 10 2000)
     eq Suppress (moveBy BALL (12, 10) (2, 0) 2010)
     eq Suppress (moveBy MOUSE (60, 60) (50, 50) 2020)
     eq Suppress (upBy BALL Right 10 10 2100)
-    Assert.Equal<(Button * bool) list>([ Right, true; Right, false ], buttonsSent ())
+    assertButtonsSent [ Right, true; Right, false ]
 
 [<Fact>]
 let ``a drag of the trackball scrolls from the move that passes the threshold`` () =
@@ -335,7 +340,7 @@ let ``a drag of the trackball scrolls from the move that passes the threshold`` 
     eq Suppress (moveBy BALL (10, 12) (0, 20) 1010)
     Assert.False(scrolled ())
     eq Suppress (moveBy BALL (10, 12) (0, 20) 1020)
-    Assert.True(scrolled ())
+    assertScrolled ()
     eq Suppress (upBy BALL Right 10 10 2000)
     noButtonSent ()
 
@@ -359,7 +364,7 @@ let ``a drag released before the input of its move is a drag, not a click`` () =
     queueRaw (rawOf BALL 0us 0 30) 1050
     eq Suppress (upBy BALL Right 10 10 1060)
     notScrolling ()
-    Assert.Equal<(Button * bool) list>([], (let s = takeAll () in Assert.True(wheelsOf s > 0); List.choose buttonOfInput s))
+    Assert.Equal<(Button * bool) list>([], (let s = takeFrom 1 in Assert.True(wheelsOf s > 0); List.choose buttonOfInput s))
     // Not come at all: of the last device moved
     eq Suppress (downBy BALL Right 10 10 2000)
     eq Suppress (move 10 40 2050)
@@ -370,7 +375,7 @@ let ``a drag released before the input of its move is a drag, not a click`` () =
     eq Suppress (downBy BALL Right 10 10 3000)
     eq Suppress (move 10 40 3050)
     eq Suppress (upBy BALL Right 10 10 3060)
-    Assert.Equal<(Button * bool) list>([ Right, true; Right, false ], buttonsSent ())
+    assertButtonsSent [ Right, true; Right, false ]
 
 [<Fact>]
 let ``the moves held back in a scroll are not those of the next`` () =
@@ -380,7 +385,7 @@ let ``the moves held back in a scroll are not those of the next`` () =
     Ctx.initState ()
     eq Suppress (downBy BALL Right 10 10 2000)
     eq Suppress (upBy BALL Right 10 10 2060)
-    Assert.Equal<(Button * bool) list>([ Right, true; Right, false ], buttonsSent ())
+    assertButtonsSent [ Right, true; Right, false ]
 
 [<Fact>]
 let ``the moves before the trigger do not scroll, those before its up do`` () =
@@ -390,14 +395,14 @@ let ``the moves before the trigger do not scroll, those before its up do`` () =
     Assert.False(scrolled ())
     queueRaw (rawOf BALL 0us 0 30) 1500
     eq Suppress (upBy BALL Middle 10 10 2000)
-    Assert.True(scrolled ())
+    assertScrolled ()
     // One after it stays in the queue
     queueButton BALL Middle true 3000
     queueRaw (rawOf BALL 0us 0 30) 3001
     eq Suppress (down Middle 10 10 3000)
     Assert.Equal(1, rawQueued ())
     deliverRaw ()
-    Assert.True(scrolled ())
+    assertScrolled ()
 
 [<Fact>]
 let ``a move sent by other software in scroll mode is not held back`` () =
@@ -406,7 +411,7 @@ let ``a move sent by other software in scroll mode is not held back`` () =
     eq Suppress (moveInjected 10 60 1050)
     queueRaw (rawOf BALL 0us 0 0) 1050
     eq Suppress (upBy BALL Right 10 10 1100)
-    Assert.Equal<(Button * bool) list>([ Right, true; Right, false ], buttonsSent ())
+    assertButtonsSent [ Right, true; Right, false ]
 
 // Which device a button is of
 
@@ -569,7 +574,7 @@ let ``a device turned off or on ends scroll mode and the wait`` () =
     setup LR
     eq Suppress (downBy BALL Left 10 10 1000)
     Ctx.ForTests.setDeviceScroll BALL_ID false
-    Assert.Equal<(Button * bool) list>([ Left, true ], buttonsSent ())
+    assertButtonsSent [ Left, true ]
     Ctx.ForTests.setDeviceScroll BALL_ID true
     Ctx.ForTests.setDeviceScroll MOUSE_ID true
 
@@ -706,7 +711,7 @@ let ``a down resent by the wait is released when its device is removed`` () =
         connect BALL BALL_ID
         eq Suppress (downBy BALL Left 10 10 2000)
         eq Suppress (upBy BALL Left 10 10 2050)
-        Assert.Equal<(Button * bool) list>([ Left, true; Left, false ], buttonsSent ())
+        assertButtonsSent [ Left, true; Left, false ]
 
 [<Fact>]
 let ``a remapped button is released when its device is removed, those of the other are not`` () =
@@ -717,10 +722,33 @@ let ``a remapped button is released when its device is removed, those of the oth
     try
         eq Suppress (downBy MOUSE X1 10 10 1000)
         eq Suppress (downBy BALL X2 10 10 1100)
-        Assert.Equal<(Button * bool) list>([ Right, true; Left, true ], buttonsSent ())
+        assertButtonsSent [ Right, true; Left, true ]
         disconnect MOUSE
-        Assert.Equal<(Button * bool) list>([ Right, false ], buttonsSent ())
+        assertButtonsSent [ Right, false ]
         eq Suppress (upBy BALL X2 10 10 1200)
-        Assert.Equal<(Button * bool) list>([ Left, false ], buttonsSent ())
+        assertButtonsSent [ Left, false ]
+    finally
+        Remap.ForTests.reset ()
+
+[<Fact>]
+let ``only the button of the press now is released when its device is removed, not that of an earlier one`` () =
+    setup "LX1Trigger"
+    // Resent alone, the state initialized before its up, which passes: nothing is left of it
+    eq Suppress (downBy BALL X1 10 10 1000)
+    Assert.True(waitTimesOut ())
+    let sent = takeSent 1 1000
+    Assert.Equal<(Button * bool) list>([ X1, true ], sent |> List.choose buttonOfInput)
+    eq Pass (receive (List.exactlyOne sent))
+    Ctx.initState ()
+    eq Pass (upBy BALL X1 10 10 1500)
+    // The same button of the mouse, remapped
+    Remap.ForTests.setConfig
+        { enabled = true
+          targets = [| Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.Button 1; Remap.Target.NoChange |] }
+    try
+        eq Suppress (downBy MOUSE X1 10 10 2000)
+        assertButtonsSent [ Right, true ]
+        disconnect MOUSE
+        assertButtonsSent [ Right, false ]
     finally
         Remap.ForTests.reset ()
