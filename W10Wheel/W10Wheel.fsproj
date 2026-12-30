@@ -49,6 +49,7 @@
     <Compile Include="src\Keyboard.fs" />
     <Compile Include="src\ProcessPriority.fs" />
     <Compile Include="src\Properties.fs" />
+    <Compile Include="src\DeviceSettings.fs" />
     <Compile Include="src\WinHook.fs" />
     <Compile Include="src\LocaleData.fs" />
     <Compile Include="src\Locale.fs" />
