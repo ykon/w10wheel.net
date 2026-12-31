@@ -478,7 +478,7 @@ let ``Add and Delete change nothing if they cannot be stored`` () =
     setSettingsReadOnly true
     try
         Ctx.ForTests.addProperties "Test"
-        Assert.Single(takeErrorsShown ()) |> ignore
+        Assert.Single(takeDialogsShown ()) |> ignore
         unchanged ()
         Ctx.ForTests.deleteProperties ()
         // The confirmation, then the error

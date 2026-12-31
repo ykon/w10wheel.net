@@ -1666,13 +1666,14 @@ let private loadProfile (name: string): unit =
     | None -> refreshSettingsDialog()
 
 // The changes stored in the settings file: if they cannot be, they stay in the document, and are with the
-// next change (Settings.store). The dialog of the devices tells it too.
+// next change (Settings.store). The dialog of the devices tells it too, and that a mapping of it could not
+// be, until the file is written.
 let storeProperties () =
-    let isFailed () = (Settings.getStoreError ()).IsSome
-    let wasFailed = isFailed ()
+    let state () = Settings.getWrites (), (Settings.getStoreError ()).IsSome
+    let before = state ()
     writeChanges ()
     Settings.store ()
-    if isFailed () <> wasFailed then refreshDeviceDialog ()
+    if state () <> before then refreshDeviceDialog ()
 
 // Reload, --sendReloadProp: the settings file read again, the selected profile looked up in it (Default if
 // it is not there any more), and the dialog of the devices showing what was read. If it cannot be read, the
@@ -1734,7 +1735,7 @@ let private showError (owner: IWin32Window) (heading: string) (e: exn) =
 
 // The new profile is a copy of the selected one in the document (also what could not be stored, or applied),
 // and selected. Nothing changes if it cannot be stored. ask: its name, None if canceled.
-let private addPropertiesWith (ask: unit -> string option) =
+let private addPropertiesWith (owner: IWin32Window) (ask: unit -> string option) =
     ask () |> Option.iter (fun name ->
         match whyInvalidPropertiesName name with
         | Some why -> Dialog.errorMessage (sprintf "%s: %s" (convLang why) name) (convLang "Name Error")
@@ -1742,10 +1743,10 @@ let private addPropertiesWith (ask: unit -> string option) =
             storeProperties()
             match Settings.tryStore (fun root -> Settings.addProfile root (getSelectedProperties()) name) with
             | Ok () -> loadProfile name
-            | Error e -> Dialog.errorMessageE e)
+            | Error e -> showError owner (convLang "The changes could not be saved") e)
 
 let private addProperties (owner: IWin32Window) =
-    addPropertiesWith (fun () ->
+    addPropertiesWith owner (fun () ->
         SettingsForm.askText owner convLang (convLang "Add Profile") (convLang "Profile Name")
                              whyInvalidPropertiesName)
 
@@ -3019,7 +3020,7 @@ module internal ForTests =
         applyDevices ()
     let setDeviceScroll (id: string) (b: bool) = setDeviceScroll id b
     // Add with a name, and Delete of the selected profile (its confirmation: Host.showTaskDialog)
-    let addProperties (name: string) = addPropertiesWith (fun () -> Some name)
+    let addProperties (name: string) = addPropertiesWith null (fun () -> Some name)
     let deleteProperties () = deleteProperties null
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()

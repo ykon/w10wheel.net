@@ -33,16 +33,17 @@ let exclusionsPath (name: string): string = pathOf "exclusions" name
 let hscrollPath (name: string): string = pathOf "hscroll" name
 let remapPath (): string = pathOf "remap" Settings.DEFAULT_PROFILE
 
-let private nameRegex = Regex(sprintf @"^%s\.(?!--)(.+)\.properties$" (Regex.Escape PREFIX))
+let private nameRegex = Regex(sprintf @"^%s\.(.+)\.properties$" (Regex.Escape PREFIX))
 
-// Those of the files but Default, in the order of their names without case. A file of the name Default,
-// whatever its case, was never one of a profile.
+// Those of the files but Default, in the order of their names without case. Not those that cannot be the name
+// of a profile (e.g. only spaces), nor Default, whatever its case: a file of this name was never one of a
+// profile.
 let profileNames (): string[] =
     Directory.GetFiles Settings.USER_DIR
     |> Array.choose (fun path ->
         let m = nameRegex.Match(Path.GetFileName path)
         if m.Success then Some m.Groups.[1].Value else None)
-    |> Array.filter (fun name -> not (name.Equals(Settings.DEFAULT_PROFILE, StringComparison.OrdinalIgnoreCase)))
+    |> Array.filter (fun name -> name <> Settings.DEFAULT_PROFILE && Settings.isProfileName name)
     |> Array.sortWith Apps.entryOrder
 
 // key=value: the value can have spaces and "=", the key cannot. The last one of a key; "#" starts a

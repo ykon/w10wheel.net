@@ -436,6 +436,48 @@ let ``a change that could not be stored is told by both dialogs, in use, and sto
         Assert.Equal(4, (storedDevices ()).Length))
 
 [<Fact>]
+let ``what could not be saved is told no more once the settings file is written, by a profile added or deleted too`` () =
+    let NOT_SAVED = "The changes could not be saved to the settings file"
+    let mutable timeout = 300
+    let change () =
+        timeout <- timeout + 1
+        Ctx.ForTests.setNumber DataID.pollTimeout timeout
+        Ctx.storeProperties ()
+    let show = DeviceForm.showErrorPage
+    DeviceForm.showErrorPage <- (fun _ _ -> ())
+    try
+        withDialog (fun () ->
+                        both ()
+                        writeRemap [ "enabled=true" ]) (fun d ->
+            answerDialog <- (fun _ -> true)
+            let failures =
+                [ "a change of the settings", change
+                  "a mapping", (fun () ->
+                    d.SelectTarget 3 (Remap.Target.Button 1)
+                    Assert.False(d.TryApply ())) ]
+            let writes =
+                [ "a change", change
+                  "Add", (fun () -> Ctx.ForTests.addProperties "Game")
+                  "Delete", Ctx.ForTests.deleteProperties ]
+            let left =
+                [ for failure, fail in failures do
+                    for write, store in writes do
+                        setSettingsReadOnly true
+                        fail ()
+                        setSettingsReadOnly false
+                        pumpList ()
+                        Assert.Equal(NOT_SAVED, d.StatusText ())
+                        store ()
+                        pumpList ()
+                        if d.StatusText () = NOT_SAVED || d.ListStatusText () = NOT_SAVED then
+                            yield failure + ", " + write
+                            d.RefreshState () ]
+            Assert.Equal<string list>([], left)
+            Assert.Equal(DEFAULT, Ctx.getSelectedProperties ()))
+    finally
+        DeviceForm.showErrorPage <- show
+
+[<Fact>]
 let ``the mapping of a device stopped by the trigger is told where it was stopped`` () =
     let PAUSED = "The mapping of a device is paused: Middle Button conflicts with the trigger"
     let own = [ sprintf "[%s]" MOUSE_ID; "remap=own"; "left=Middle"; "middle=Left"; "scroll=false" ]

@@ -524,6 +524,8 @@ let setFailSendInput (f: WinAPI.MINPUT -> bool) = failSendInput <- f
 let reset (trigger: string) (targetVK: string) =
     initialized.Force()
     releaseSender ()
+    // Those of another test, maybe disposed
+    Ctx.ForTests.forgetDialogs ()
     failSendInput <- (fun _ -> false)
     Ctx.ForTests.setPaused false
     Host.isAdmin <- (fun () -> true)

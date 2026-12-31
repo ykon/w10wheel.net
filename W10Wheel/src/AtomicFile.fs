@@ -25,7 +25,13 @@ let BACKUP_SUFFIX = ".replace-backup"
 // file may not exist.
 let targetOf (path: string): string =
     let info = FileInfo(path)
-    if isNull info.LinkTarget then info.FullName else info.ResolveLinkTarget(true).FullName
+    if isNull info.LinkTarget then
+        info.FullName
+    else
+        match info.ResolveLinkTarget true with
+        // Not a link any more: replaced meanwhile
+        | null -> info.FullName
+        | target -> target.FullName
 
 let backupOf (path: string): string = targetOf path + BACKUP_SUFFIX
 
