@@ -575,3 +575,29 @@ let ``an error of one file is told no more with its changes undone, those of the
                     Assert.Equal(APPLY_TEXT, d.StatusText ())))
     finally
         DeviceForm.showErrorPage <- show
+
+[<Fact>]
+let ``an error of a device not shown is told with its name, whole in the tooltip if it is shortened`` () =
+    withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+        let longName = "Wireless" + String('-', 100) + "Receiver"
+        connectNamed MOUSE (Some MOUSE_ID) longName
+        withDialog (fun d ->
+            let error (index: int) =
+                select d index
+                choose d OWN
+                d.SelectTarget left (Remap.Target.Button right)
+                pump ()
+                Assert.Equal("No Left button", d.StatusText ())
+                Assert.Equal("", d.StatusTip ())
+                select d 0
+                let told = d.StatusText (), d.StatusTip ()
+                select d index
+                choose d COMMON
+                Assert.Equal(APPLY_TEXT, d.StatusText ())
+                Assert.Equal("", d.StatusTip ())
+                told
+            Assert.Equal(("Track & Ball: No Left button", ""), error 1)
+            let shown, whole = error 2
+            Assert.Contains("…", shown)
+            Assert.EndsWith(": No Left button", shown)
+            Assert.Equal(longName + ": No Left button", whole)))

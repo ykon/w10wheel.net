@@ -342,17 +342,21 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                         | Remap.Stopped.InvalidFile -> "The devices file contains invalid settings: this device is not remapped")
             | _ -> if isCommonDirty () then None else Remap.getPausedMessage ()
 
-    // An error is that of the mapping shown first, else with the name of its device
-    let errorText (errors: (string option * string) list): string option =
+    // An error is that of the mapping shown first, else with the name of its device: as shown, and whole
+    // for the tooltip ("" if it is shown so)
+    let errorText (errors: (string option * string) list): (string * string) option =
         let isShown (id: string option, _) =
             match id, selected with
             | None, None -> true
             | Some a, Some b -> DeviceSettings.sameId a b
             | _ -> false
         match List.tryFind isShown errors, errors with
-        | Some(_, msg), _ -> Some(conv msg)
+        | Some(_, msg), _ -> Some(conv msg, "")
         | None, (id, msg) :: _ ->
-            Some(sprintf "%s: %s" (shortened statusLabel (statusLabel.MaximumSize.Width * 2 / 3) (nameOf id)) (conv msg))
+            let name = nameOf id
+            let shown = shortened statusLabel (statusLabel.MaximumSize.Width * 2 / 3) name
+            let withName (name: string) = sprintf "%s: %s" name (conv msg)
+            Some(withName shown, (if shown = name then "" else withName name))
         | None, [] -> None
 
     let updateState () =
@@ -377,7 +381,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
         let warning =
             errorText errors
-            |> Option.orElseWith (fun () -> stoppedText () |> Option.map conv)
+            |> Option.orElseWith (fun () -> stoppedText () |> Option.map (fun text -> conv text, ""))
             |> Option.orElseWith (fun () ->
                 if notSaved.IsSome then notSaved
                 elif not (DeviceSettings.isLoaded ()) then
@@ -386,10 +390,11 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                     Remap.getLoadError () |> Option.map (function
                         | Remap.ReadError _ -> "The remap file could not be read: remapping is disabled"
                         | Remap.InvalidFile _ -> "The remap file contains invalid settings: remapping is disabled")
-                |> Option.map conv)
+                |> Option.map (fun text -> conv text, ""))
+        setTip statusLabel (warning |> Option.map snd |> Option.defaultValue "")
         keepingOnScreen form (fun () ->
             match warning with
-            | Some text -> showNote statusIcon statusLabel setStatusIcon NoteKind.Warning text
+            | Some(text, _) -> showNote statusIcon statusLabel setStatusIcon NoteKind.Warning text
             | None -> showNote statusIcon statusLabel setStatusIcon NoteKind.Plain (conv "Click Apply to save and activate changes")
             fitTabs ())
 
@@ -925,3 +930,4 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     interface IDisposable with
         member _.Dispose () =
             form.Dispose()
+    member internal _.StatusTip () = tips.GetToolTip(statusLabel)
