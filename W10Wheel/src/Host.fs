@@ -11,8 +11,11 @@
 // (W10Wheel.Tests) replace them, so that they neither send input nor change the cursor, and tell
 // what the handlers did.
 
+#nowarn "9" // NativePtr (readRawInput)
+
 open System
 open System.Runtime.InteropServices
+open Microsoft.FSharp.NativeInterop
 
 let private MINPUT_SIZE = Marshal.SizeOf(typeof<WinAPI.MINPUT>)
 
@@ -43,6 +46,153 @@ let mutable restoreSystemCursors: unit -> bool =
 // RegisterRawInputDevices
 let mutable registerRawInputDevices: WinAPI.RAWINPUTDEVICE[] -> bool =
     fun rid -> WinAPI.RegisterRawInputDevices(rid, uint32 rid.Length, uint32 (Marshal.SizeOf(typeof<WinAPI.RAWINPUTDEVICE>)))
+
+// A mouse input of WM_INPUT: its device (0: of other software, or a touchpad), whether its move is a
+// position (absolute), its buttons (RI_MOUSE_BUTTON_1_DOWN...), and its move
+[<Struct>]
+type RawMouse =
+    { device: nativeint
+      absolute: bool
+      buttons: uint16
+      x: int
+      y: int }
+
+// The buffer of readRawInput (the input thread only), kept: made larger if an input needs it
+let mutable private rawBuffer = IntPtr.Zero
+let mutable private rawBufferSize = 0u
+
+// The mouse input of a WM_INPUT (its lParam): none if it cannot be read, or is not of a mouse
+let mutable readRawInput: nativeint -> RawMouse voption =
+    fun hRawInput ->
+        let headerSize = uint32 (Marshal.SizeOf<WinAPI.RAWINPUTHEADER>())
+        let leastSize = uint32 (Marshal.SizeOf<WinAPI.RAWINPUT>())
+        let grow (size: uint32) =
+            let larger = Marshal.AllocHGlobal(int size)
+            if rawBuffer <> IntPtr.Zero then Marshal.FreeHGlobal(rawBuffer)
+            rawBuffer <- larger
+            rawBufferSize <- size
+        if rawBufferSize = 0u then grow 256u
+        let read () =
+            let mutable size = rawBufferSize
+            let n = WinAPI.GetRawInputData(hRawInput, WinAPI.RawInput.RID_INPUT, rawBuffer, &size, headerSize)
+            struct (n, size)
+        // 0xFFFFFFFF if it failed, size the one needed if the buffer is too small
+        let struct (n, size) = read ()
+        let n =
+            if n = UInt32.MaxValue && size > rawBufferSize then
+                grow size
+                let struct (n, _) = read ()
+                n
+            else
+                n
+        if n = UInt32.MaxValue || n < leastSize then
+            ValueNone
+        else
+            let ri = NativePtr.read (NativePtr.ofNativeInt<WinAPI.RAWINPUT> rawBuffer)
+            if ri.header.dwType <> WinAPI.RawInput.RIM_TYPEMOUSE then
+                ValueNone
+            else
+                // usFlags can have other bits with a relative move (e.g. MOUSE_MOVE_NOCOALESCE)
+                ValueSome { device = ri.header.hDevice
+                            absolute = ri.mouse.usFlags &&& WinAPI.RawInput.MOUSE_MOVE_ABSOLUTE <> 0us
+                            buttons = ri.mouse.usButtonFlags
+                            x = ri.mouse.lLastX
+                            y = ri.mouse.lLastY }
+
+// The next WM_INPUT of a window taken from the queue, none if there is none. Only this message: no
+// timer nor other message is handled. PeekMessage can give WM_QUIT whatever the message asked: posted
+// again (it ends the input thread: InputThread.stop).
+let mutable takeRawInput: nativeint -> WinAPI.MSG voption =
+    fun hWnd ->
+        let WM_INPUT = uint32 WinAPI.RawInput.WM_INPUT
+        let mutable msg = WinAPI.MSG()
+        if not (WinAPI.PeekMessage(&msg, hWnd, WM_INPUT, WM_INPUT, WinAPI.RawInput.PM_REMOVE_RAWINPUT)) then
+            ValueNone
+        elif msg.message = WM_INPUT then
+            ValueSome msg
+        else
+            if msg.message = 0x0012u then WinAPI.PostQuitMessage(int msg.wParam)
+            ValueNone
+
+// Once a WM_INPUT taken has been read: Windows frees it (DefWindowProc)
+let mutable releaseRawInput: WinAPI.MSG -> unit =
+    fun msg -> WinAPI.DefWindowProc(msg.hwnd, msg.message, msg.wParam, msg.lParam) |> ignore
+
+// Whether the left and the right button are exchanged in Windows
+let mutable areButtonsSwapped: unit -> bool =
+    fun () -> WinAPI.GetSystemMetrics(WinAPI.SM_SWAPBUTTON) <> 0
+
+// The mice connected (their hDevice): none if the list cannot be read
+let mutable rawMice: unit -> nativeint[] option =
+    fun () ->
+        let itemSize = uint32 (Marshal.SizeOf<WinAPI.RAWINPUTDEVICELIST>())
+        // Again if one has been connected between the two calls
+        let rec read tries =
+            let mutable count = 0u
+            if WinAPI.GetRawInputDeviceList(null, &count, itemSize) = UInt32.MaxValue then
+                None
+            else
+                let list = Array.zeroCreate<WinAPI.RAWINPUTDEVICELIST> (int count)
+                let n = if count = 0u then 0u else WinAPI.GetRawInputDeviceList(list, &count, itemSize)
+                if n <> UInt32.MaxValue then
+                    Some(list |> Array.truncate (int n)
+                         |> Array.filter (fun d -> d.dwType = WinAPI.RawInput.RIM_TYPEMOUSE)
+                         |> Array.map (fun d -> d.hDevice))
+                elif tries > 1 then read (tries - 1)
+                else None
+        read 3
+
+// The path of a device (its interface), None if it cannot be read (e.g. removed)
+let mutable devicePath: nativeint -> string option =
+    fun hDevice ->
+        let buffer = System.Text.StringBuilder(1024)
+        let mutable size = uint32 buffer.Capacity
+        let n = WinAPI.GetRawInputDeviceInfo(hDevice, WinAPI.RawInput.RIDI_DEVICENAME, buffer, &size)
+        if n = UInt32.MaxValue || n = 0u || buffer.Length = 0 then None else Some(buffer.ToString())
+
+// The first hardware ID of a device, from its path. About 1 ms, more for some: not on the input thread.
+let mutable hardwareId: string -> string option =
+    fun path ->
+        let BUFFER_SIZE = 4096
+        let buffer = Marshal.AllocHGlobal(BUFFER_SIZE + 2)
+        try
+            // The first text read (the hardware IDs are a list of them), size its bytes
+            let text (size: uint32) =
+                Marshal.WriteInt16(buffer, int size, 0s)
+                Marshal.PtrToStringUni(buffer)
+            let mutable instanceKey = WinAPI.DEVPKEY_Device_InstanceId
+            let mutable idsKey = WinAPI.DEVPKEY_Device_HardwareIds
+            let mutable kind = 0u
+            let mutable node = 0u
+            let mutable size = uint32 BUFFER_SIZE
+            if WinAPI.CM_Get_Device_Interface_PropertyW(path, &instanceKey, &kind, buffer, &size, 0u) <> 0u then
+                None
+            else
+                let instanceId = text size
+                size <- uint32 BUFFER_SIZE
+                // An empty ID would be that of the root of all the devices
+                if instanceId = "" || WinAPI.CM_Locate_DevNodeW(&node, instanceId, 0u) <> 0u
+                   || WinAPI.CM_Get_DevNode_PropertyW(node, &idsKey, &kind, buffer, &size, 0u) <> 0u then
+                    None
+                else
+                    Some(text size) |> Option.filter (fun id -> id <> "")
+        finally
+            Marshal.FreeHGlobal(buffer)
+
+// The name of the product of a device, as the device tells it (often that of its receiver), from its
+// path. None if it has none (e.g. PS/2). Opened with no access: a mouse cannot be opened for reading.
+let mutable productName: string -> string option =
+    fun path ->
+        use handle = WinAPI.CreateFile(path, 0u, WinAPI.FILE_SHARE_READ_WRITE, IntPtr.Zero, WinAPI.OPEN_EXISTING, 0u, IntPtr.Zero)
+        let name = System.Text.StringBuilder(128)
+        if handle.IsInvalid || not (WinAPI.HidD_GetProductString(handle, name, 254u)) then None
+        else Some(name.ToString().Trim()) |> Option.filter (fun s -> s <> "")
+
+// Run on another thread, not waited for
+let mutable runApart: (unit -> unit) -> unit =
+    fun f ->
+        System.Threading.ThreadPool.QueueUserWorkItem(fun _ ->
+            try f () with e -> Diagnostics.Debug.WriteLine("runApart: " + e.Message)) |> ignore
 
 // CallNextHookEx of the mouse and keyboard hooks
 let mutable callNextMouseHook: nativeint -> int -> nativeint -> WinAPI.MSLLHOOKSTRUCT -> nativeint =

@@ -4,11 +4,8 @@ open System
 open System.Diagnostics
 open System.Runtime.InteropServices
 open System.Windows.Forms
-open System.Threading
-open System.ComponentModel
 
 open WinAPI.RawInput
-open Dialog
 
 // The time of the move (as the time of the hook events), then the move
 let mutable private sendWheelRaw: uint32 -> int -> int -> unit = (fun _ _ _ -> ())
@@ -16,31 +13,25 @@ let mutable private sendWheelRaw: uint32 -> int -> int -> unit = (fun _ _ _ -> (
 let setSendWheelRaw f =
     sendWheelRaw <- f
 
-let private procRawInput (lParam:nativeint): unit =
-    let mutable pcbSize = 0u
-    let cbSizeHeader = uint32 <| Marshal.SizeOf(typeof<WinAPI.RAWINPUTHEADER>)
+// Told of each mouse input (its time) before its move is used: whether it is (DeviceFilter: not that of
+// a device not used for scrolling)
+let mutable private received: uint32 -> Host.RawMouse -> bool = (fun _ _ -> true)
 
-    let getRawInputData data =
-        WinAPI.GetRawInputData(lParam, RID_INPUT, data, &pcbSize, cbSizeHeader)
+let setReceived f =
+    received <- f
 
-    let isMouseMoveRelative (ri:WinAPI.RAWINPUT) =
-        // usFlags can have other bits with a relative move (e.g. MOUSE_MOVE_NOCOALESCE)
-        (ri.header.dwType = RIM_TYPEMOUSE) && ((ri.mouse.usFlags &&& MOUSE_MOVE_ABSOLUTE) = 0us)
+// A device connected or removed (hDevice), told while registered for them (Always)
+let mutable private deviceArrived: nativeint -> unit = ignore
+let mutable private deviceRemoved: nativeint -> unit = ignore
 
-    // Not smaller than RAWINPUT (a mouse input, the only device registered): it is read whole
-    // from the buffer, which would be read past otherwise
-    let minSize = uint32 <| Marshal.SizeOf(typeof<WinAPI.RAWINPUT>)
+let setDeviceChanged arrived removed =
+    deviceArrived <- arrived
+    deviceRemoved <- removed
 
-    if (getRawInputData IntPtr.Zero) = 0u && pcbSize >= minSize then
-        let buf = Marshal.AllocHGlobal(int pcbSize)
-        try
-            if (getRawInputData buf) = pcbSize then
-                let ri = Marshal.PtrToStructure(buf, typeof<WinAPI.RAWINPUT>) :?> WinAPI.RAWINPUT
-                if isMouseMoveRelative ri then
-                    let rm = ri.mouse
-                    sendWheelRaw (uint32 (WinAPI.GetMessageTime())) rm.lLastX rm.lLastY
-        finally
-            Marshal.FreeHGlobal(buf)
+let private procRawInput (hRawInput: nativeint) (time: uint32): unit =
+    match Host.readRawInput hRawInput with
+    | ValueSome m -> if received time m && not m.absolute then sendWheelRaw time m.x m.y
+    | ValueNone -> ()
 
 type MessageWindow() =
     inherit NativeWindow()
@@ -51,8 +42,11 @@ type MessageWindow() =
 
     override self.WndProc(m:Message byref): unit =
         if m.Msg = WM_INPUT then
-            procRawInput(m.LParam)
-        
+            procRawInput m.LParam (uint32 (WinAPI.GetMessageTime()))
+        elif m.Msg = WM_INPUT_DEVICE_CHANGE then
+            if m.WParam = GIDC_ARRIVAL then deviceArrived m.LParam
+            elif m.WParam = GIDC_REMOVAL then deviceRemoved m.LParam
+
         base.WndProc(&m)
 
 // Made on the input thread (createWindow), which gets its WM_INPUT: the moves are handled there, with
@@ -63,21 +57,45 @@ let private messageWindow = lazy (new MessageWindow())
 let createWindow () =
     messageWindow.Force() |> ignore
 
+// The next input in the queue handled now, as it would be from the message loop (its time is that of
+// its message), false if there is none. For the hook of a button: the input of the button, which tells
+// its device, is mostly already there (Devices).
+let handleNext (): bool =
+    match Host.takeRawInput messageWindow.Value.Handle with
+    | ValueSome msg ->
+        try
+            procRawInput msg.lParam msg.time
+        finally
+            Host.releaseRawInput msg
+        true
+    | ValueNone -> false
+
+// When the input is received: never, in scroll mode only, or always, with the devices connected and
+// removed (a device has settings of its own, or the devices are shown: Devices)
+[<RequireQualifiedAccess>]
+type Registration = Off | Scroll | Always
+
+let mutable private registration = Registration.Off
+
 let private registerMouseRawInputDevice (dwFlags:uint32) (hwnd:nativeint) =
     let rid = [| WinAPI.RAWINPUTDEVICE(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_MOUSE, dwFlags, hwnd) |]
     Host.registerRawInputDevices rid
 
-// Called by Ctx.Scroll in the hook (a trigger starting scroll mode): no dialog, the hook would not
-// return (no mouse input, the dialog could not be closed). Returns whether it succeeded: scroll
-// mode does not start if it failed.
-let register (): bool =
-    let res = registerMouseRawInputDevice RIDEV_INPUTSINK messageWindow.Value.Handle
-    if not res then
-        Debug.WriteLine("Failed register RawInput: " + (Marshal.GetLastPInvokeErrorMessage()))
-    res
-         
-let unregister (): bool =
-    let res = registerMouseRawInputDevice RIDEV_REMOVE IntPtr.Zero
-    if not res then
-        Debug.WriteLine("Failed unregister RawInput: " + (Marshal.GetLastPInvokeErrorMessage()))
-    res
+// Changes the registration (nothing if it is the same): the one there is now, as before if it failed.
+// Called by the triggers starting scroll mode, in the hook: no dialog, the hook would not return (no
+// mouse input, the dialog could not be closed). Only Devices calls it: it knows what needs the input.
+let register (wanted: Registration): Registration =
+    if wanted <> registration then
+        let ok =
+            match wanted with
+            | Registration.Off -> registerMouseRawInputDevice RIDEV_REMOVE IntPtr.Zero
+            | Registration.Scroll -> registerMouseRawInputDevice RIDEV_INPUTSINK messageWindow.Value.Handle
+            | Registration.Always ->
+                registerMouseRawInputDevice (RIDEV_INPUTSINK ||| RIDEV_DEVNOTIFY) messageWindow.Value.Handle
+        if ok then
+            registration <- wanted
+        else
+            Debug.WriteLine(sprintf "Failed RawInput registration (%A): %s" wanted (Marshal.GetLastPInvokeErrorMessage()))
+    registration
+
+let isAlways (): bool = registration = Registration.Always

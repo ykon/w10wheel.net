@@ -19,17 +19,6 @@ open DialogParts
 // in the current language)
 type internal Binding = { refresh: unit -> unit; retext: unit -> unit }
 
-// The texts of c measured (f: with a measure of a text): with the device context of its dialog once
-// it exists (not c's: the controls of the pages not shown yet have none): on a display of another
-// DPI than the main one, the screen's would measure at the DPI of the main display
-let private measuring (c: Control) (flags: TextFormatFlags) (f: (string -> Size) -> 'a): 'a =
-    let form = c.FindForm()
-    if not (isNull form) && form.IsHandleCreated then
-        use g = form.CreateGraphics()
-        f (fun text -> TextRenderer.MeasureText(g, text, c.Font, Size.Empty, flags))
-    else
-        f (fun text -> TextRenderer.MeasureText(text, c.Font, Size.Empty, flags))
-
 // A ComboBox (DropDownList) does not size itself: wide enough for its longest item. Measured again
 // at Load.
 let private fitComboBox (cb: ComboBox) =
@@ -328,7 +317,7 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     rowButtons.Controls.Add(delete)
     // Copy from: a table chosen, copied by Copy
     let copyLabel = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
-    let tablesBox = new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left)
+    let tablesBox = new DialogComboBox(Anchor = AnchorStyles.Left)
     let copy = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left)
     let copyRow = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                       WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(0, 6, 0, 0))
@@ -1214,7 +1203,7 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
     let comboBoxOf (items: (string * (unit -> string)) list) (widest: unit -> string list)
                    (isCurrent: string -> bool) (set: string -> unit) =
         let ids = items |> List.map fst |> Array.ofList
-        let cb = new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left)
+        let cb = new DialogComboBox(Anchor = AnchorStyles.Left)
         cb.SelectedIndexChanged.Add(fun _ ->
             if cb.SelectedIndex >= 0 then onChange (fun () -> set ids.[cb.SelectedIndex]))
         register {
@@ -2019,7 +2008,7 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
             entry.Keys.Add k
         activeIf c shownIf enabled
 
-// The settings dialog shown hidden and never activated, for the tests (as RemapForm)
+// The settings dialog shown hidden and never activated, for the tests (as DeviceForm)
 let mutable internal showHiddenForTests = false
 
 // The dialog: the properties at the top (AddPropertiesComboBox, AddPropertiesButton), the pages
@@ -2700,7 +2689,7 @@ type SettingsDialog(conv: string -> string) =
     // has been changed by the user.
     member _.AddPropertiesComboBox (getItems: unit -> (string * string) list, isCurrent: string -> bool,
                                     switchTo: string -> unit) =
-        let cb = new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left)
+        let cb = new DialogComboBox(Anchor = AnchorStyles.Left)
         let mutable ids: string[] = [||]
 
         let selectCurrent () =

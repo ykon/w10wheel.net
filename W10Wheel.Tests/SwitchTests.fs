@@ -620,7 +620,7 @@ let ``the submenu of the properties lists them, those selected checked`` () =
             opens ()
             Assert.True(sub.Available)
             Assert.True(sub.Enabled)
-            Assert.Equal<string list>([ "Settings..."; "Remap Settings..."; "Properties"; "Pause"; "About"; "Exit" ],
+            Assert.Equal<string list>([ "Settings..."; "Device Settings..."; "Properties"; "Pause"; "About"; "Exit" ],
                                       itemsOf menu.Items |> List.map (fun i -> i.Text))
             Assert.Equal<(string * bool) list>(
                 [ "Default", true; "a && b", false; GAME, false; "Pause", false; "Test", false ], shownIn menu)

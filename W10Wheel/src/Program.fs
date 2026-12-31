@@ -22,8 +22,8 @@ let private messageDoubleLaunch () =
 let mutable private waitForLock = false
 // Restarted from the settings dialog (Ctx.OPEN_SETTINGS_ARG): it is opened again once running
 let mutable private openSettings = false
-// Restarted from the remap settings dialog (Ctx.OPEN_REMAP_ARG): it is opened again once running
-let mutable private openRemapSettings = false
+// Restarted from the remapping in the dialog of the devices (Ctx.OPEN_REMAPPING_ARG): it is opened again once running
+let mutable private openRemapping = false
 
 // The lock of the old instance is waited for after a restart (30 s at most): it is released when
 // the old one has exited (it stored the properties before starting this one, Ctx.restartAsAdminWith)
@@ -87,6 +87,7 @@ let private closeAll () =
         // Exiting while scrolling (e.g. --sendExit): restore the cursor and unregister RawInput.
         // This also refuses later scroll starts.
         Ctx.closeScrollMode()
+        Devices.close()
 
         // Wait for the sender to handle what is queued (also a resent click being sent, or an up
         // it has taken already: their ups are sent), send the ups still queued and stop sending
@@ -162,8 +163,8 @@ let private procArgv (argv: string[]) =
                 | Ctx.OPEN_SETTINGS_ARG :: r ->
                     openSettings <- true
                     r
-                | Ctx.OPEN_REMAP_ARG :: r ->
-                    openRemapSettings <- true
+                | Ctx.OPEN_REMAPPING_ARG :: r ->
+                    openRemapping <- true
                     r
                 | r -> r
             rest |> List.tryHead |> Option.iter setSelectedProperties
@@ -183,7 +184,7 @@ let internal initSetFunctions () =
     Windows.setSendWheelRaw ()
     Windows.setInitScroll ()
     EventWaiter.setOfferEW ()
-    Windows.setForgetPresses ()
+    DeviceFilter.init ()
     Windows.setResetRemapState ()
     EventHandler.setInitStateMEH ()
     KEventHandler.setInitStateKEH ()
@@ -226,6 +227,7 @@ let main argv =
 
     Ctx.loadProperties ()
     Remap.load ()
+    Ctx.loadDevices ()
     Ctx.setSystemTray ()
     match InputThread.invoke WinHook.setMouseHook with
     | Some(err) ->
@@ -248,7 +250,7 @@ let main argv =
         // Shown when the message loop runs (after the hooks and the tray icon)
         Ctx.showStartupLoadError ()
         if openSettings then Ctx.showSettingsDialog ()
-        if openRemapSettings then Ctx.showRemapDialog ()
+        if openRemapping then Ctx.showRemapping ()
 
         // Again: maybe asked while they were made
         if not (Ctx.isExitRequested ()) then

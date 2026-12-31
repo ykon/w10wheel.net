@@ -81,8 +81,8 @@ let private JapaneseMessage =
 
         "Settings...", "設定...";
         "Settings", "設定";
-        "Remap Settings...", "リマップ設定...";
-        "Remap Settings", "リマップ設定";
+        "Device Settings...", "デバイス設定...";
+        "Device Settings", "デバイス設定";
         "Available only as administrator", "管理者として実行時のみ有効です";
         "Enable button remapping", "リマップを有効にする";
         "Left Button", "左ボタン";
@@ -109,6 +109,20 @@ let private JapaneseMessage =
         "Remapping is paused: Middle Button conflicts with the trigger", "リマップ停止中: 中ボタンはトリガーと競合しています";
         "Remapping is paused: X1 Button conflicts with the trigger", "リマップ停止中: X1 ボタンはトリガーと競合しています";
         "Remapping is paused: X2 Button conflicts with the trigger", "リマップ停止中: X2 ボタンはトリガーと競合しています";
+        "The mapping of a device is paused: Middle Button conflicts with the trigger", "専用のリマップを停止中: 中ボタンはトリガーと競合しています";
+        "The mapping of a device is paused: X1 Button conflicts with the trigger", "専用のリマップを停止中: X1 ボタンはトリガーと競合しています";
+        "The mapping of a device is paused: X2 Button conflicts with the trigger", "専用のリマップを停止中: X2 ボタンはトリガーと競合しています";
+        "Device", "デバイス";
+        "Remapping", "リマップ";
+        "Common mapping", "共通のリマップ";
+        "Own mapping", "専用のリマップ";
+        "No remapping", "リマップしない";
+        "Last used device: {0}", "最後に使ったデバイス: {0}";
+        "The devices file contains invalid settings: this device is not remapped", "デバイスの設定のファイルに不正な値があります (このデバイスはリマップされません)";
+        "The devices file could not be read: only the common mapping can be changed", "デバイスの設定のファイルを読み込めませんでした (変更できるのは共通のリマップだけです)";
+        "Nothing was applied.", "変更は何も反映されていません。";
+        "The mappings of the devices were saved and applied, but not the common mapping nor whether remapping is enabled.",
+            "デバイス別のリマップは保存して反映しました。共通のリマップと「リマップを有効にする」の変更は反映されていません。";
         "Click Apply to save and activate changes", "「適用」を押すと設定を保存して反映します";
         "The changes could not be saved to the remap file", "リマップ設定ファイルに保存できませんでした";
         "The remap file could not be read: remapping is disabled", "リマップ設定ファイルを読み込めませんでした (リマップは無効です)";
@@ -281,6 +295,17 @@ let private JapaneseMessage =
         "First direction threshold", "初回判定閾値";
         "Switching threshold", "切り替え閾値";
         
+        "Target Devices", "対象のデバイス";
+        "Devices Used for Scrolling", "スクロールに使うデバイス";
+        "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers",
+            "マウスやトラックボールなどのデバイスです\nオフのデバイスのボタンはトリガーになりません";
+        "In use", "使用中";
+        "Not connected", "未接続";
+        "Delete the settings of this device?", "このデバイスの設定を削除しますか？";
+        "Devices of the same model are shown as one", "同じ機種のデバイスは1つにまとめて表示されます";
+        "The devices file could not be read: the devices cannot be changed", "デバイスの設定のファイルを読み込めませんでした (変更できません)";
+        "The changes could not be saved to the devices file", "デバイスの設定のファイルに保存できませんでした";
+
         "Program Settings", "プログラムごとの設定";
         "Settings by Program", "プログラムごとのスクロール設定";
         "The programs that scroll with settings of their own\nJudged by the window under the cursor when the scroll starts",

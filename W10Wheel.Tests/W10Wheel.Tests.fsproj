@@ -16,6 +16,11 @@
     <Compile Include="ScrollTests.fs" />
     <Compile Include="HScrollTests.fs" />
     <Compile Include="ProgramSettingsTests.fs" />
+    <Compile Include="DeviceSettingsTests.fs" />
+    <Compile Include="DeviceFilterTests.fs" />
+    <Compile Include="DeviceRemapTests.fs" />
+    <Compile Include="DeviceRemapDialogTests.fs" />
+    <Compile Include="DeviceListTests.fs" />
     <Compile Include="NotchSoundTests.fs" />
     <Compile Include="InertiaTests.fs" />
     <Compile Include="WindowsDialogTests.fs" />

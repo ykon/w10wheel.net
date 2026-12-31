@@ -5,7 +5,7 @@
  * Licensed under the MIT License.
  *)
 
-// The parts shared by the dialogs (MessageForm, SettingsForm, RemapForm) and the menu (MenuStyle)
+// The parts shared by the dialogs (MessageForm, SettingsForm, DeviceForm) and the menu (MenuStyle)
 
 open System.Drawing
 open System.Windows.Forms
@@ -76,6 +76,21 @@ type DialogButton() =
         this.SetTextColor()
         base.OnSystemVisualSettingsChanged(e)
 
+// A box of the dialogs to choose from a list. The one of Windows draws itself at once when its choice is
+// set by the program, without WM_PAINT, which WinForms draws it in: a disabled one was left white in the
+// dark mode. Not drawn then, but by WinForms after it. Not while hidden: WM_SETREDRAW would show it.
+type DialogComboBox() =
+    inherit ComboBox(DropDownStyle = ComboBoxStyle.DropDownList)
+
+    override this.WndProc(m: Message byref) =
+        if m.Msg = 0x014E && this.Visible then // CB_SETCURSEL
+            let setRedraw (on: nativeint) = WinAPI.SendMessage(this.Handle, 0x000Bu, on, 0n) |> ignore
+            setRedraw 0n
+            base.WndProc(&m)
+            setRedraw 1n
+            this.Invalidate()
+        else base.WndProc(&m)
+
 // The fonts of a dialog, its texts as large as in the settings of Windows: those of the dialog (the names,
 // the controls) larger than the font of the dialogs of Windows (at 96 DPI 14 pixels, not 12: 10.5
 // points, not 9), the explanations and the notes (SetSmall) as large as it. The font of the dialogs
@@ -113,6 +128,39 @@ let glyphFont =
     lazy (["Segoe Fluent Icons"; "Segoe MDL2 Assets"]
           |> List.tryFind (fun name -> FontFamily.Families |> Array.exists (fun f -> f.Name = name)))
 
+// The texts of c measured (f: with a measure of a text): with the device context of its dialog once
+// it exists (not c's: the controls of the pages not shown yet have none): on a display of another
+// DPI than the main one, the screen's would measure at the DPI of the main display
+let measuring (c: Control) (flags: TextFormatFlags) (f: (string -> Size) -> 'a): 'a =
+    let form = c.FindForm()
+    if not (isNull form) && form.IsHandleCreated then
+        use g = form.CreateGraphics()
+        f (fun text -> TextRenderer.MeasureText(g, text, c.Font, Size.Empty, flags))
+    else
+        f (fun text -> TextRenderer.MeasureText(text, c.Font, Size.Empty, flags))
+
+// A text on one line of width at most: its middle left out (…) if it is longer (e.g. a hardware ID, its
+// last part tells the devices of a receiver apart)
+let shortenMiddle (l: Control) (width: int) (text: string) =
+    measuring l (TextFormatFlags.NoPrefix ||| TextFormatFlags.SingleLine) (fun measure ->
+        let fits (s: string) = (measure s).Width + l.Padding.Horizontal <= width
+        let kept (n: int) =
+            let head = (n + 1) / 2
+            let tail = text.Length - (n - head)
+            // Not between the halves of a surrogate pair
+            let head = if head > 0 && System.Char.IsHighSurrogate(text.[head - 1]) then head - 1 else head
+            let tail = if tail < text.Length && System.Char.IsLowSurrogate(text.[tail]) then tail + 1 else tail
+            text.Substring(0, head) + "…" + text.Substring(tail)
+        if fits text then text
+        else
+            // The most characters kept that fit
+            let mutable lo = 0
+            let mutable hi = text.Length
+            while hi - lo > 1 do
+                let mid = (lo + hi) / 2
+                if fits (kept mid) then lo <- mid else hi <- mid
+            kept lo)
+
 // Sets a stock icon of Windows (e.g. the shield of UAC) as the image of owner (get, set), as high
 // as a line of the text of lineOf: made again only when the icon or that height changes (another
 // DPI), the image it replaces disposed (and the last one with owner)
@@ -147,8 +195,9 @@ type DialogForm(hidden: bool) =
 
     override _.CreateParams =
         let cp = base.CreateParams
-        // WS_EX_TRANSPARENT: the clicks go to the windows under it
-        if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20
+        // WS_EX_TRANSPARENT: the clicks go to the windows under it. WS_EX_NOACTIVATE: Windows does not
+        // bring it to the foreground when the window there is closed.
+        if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20 ||| 0x08000000
         cp
 
 // The dialog moved into the working area of its display (as far as it fits). Not if it is

@@ -32,7 +32,7 @@ let private procMouseEvent (wParam: nativeint) (info: HookInfo) (callNextHook: u
         callNextHook()
     else
         match wParam.ToInt32() with
-        | WM_MOUSEMOVE -> EventHandler.move info
+        | WM_MOUSEMOVE -> DeviceFilter.move info
         | WM_LBUTTONDOWN -> EventHandler.leftDown info
         | WM_LBUTTONUP -> EventHandler.leftUp info
         | WM_RBUTTONDOWN -> EventHandler.rightDown info
@@ -78,6 +78,12 @@ let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =
         let outer = EventHandler.getCallNextHook()
         EventHandler.setCallNextHook callNextHook
         try
+            // Whose button it is, first: the moves before it are handled
+            let device =
+                match buttonEvent with
+                | Some(button, isDown) -> DeviceFilter.deviceOfButton button isDown info
+                | None -> IntPtr.Zero
+
             // A button later than the double trigger's timeout (its timer may not have ticked yet):
             // the timeout is handled first, before this event resets the flags of its press
             // (EventHandler.procDown) and the handlers look at the wait (not the pair, see
@@ -92,12 +98,23 @@ let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =
             // handles them, in the order the application gets them
             match buttonEvent with
             | Some(button, isDown) when Windows.dropResent button isDown info -> IntPtr(1)
-            | _ ->
-                buttonEvent |> Option.iter (fun (button, isDown) -> Windows.handlingButton button isDown info)
-                let res = procMouseEvent wParam info callNextHook
-                buttonEvent |> Option.iter (fun (button, isDown) ->
-                    Windows.handledButton button isDown info passed.Value)
-                res
+            | Some(button, isDown) ->
+                match DeviceFilter.actionOfButton button isDown info device with
+                // Not recorded as a press (Windows.handlingButton): the button may be pressed on a
+                // device used for scrolling
+                | DeviceFilter.Action.Drop -> IntPtr(1)
+                | action ->
+                    Windows.handlingButton button isDown info device
+                    let res =
+                        if action = DeviceFilter.Action.Pass then
+                            callNextHook()
+                        else
+                            let res = procMouseEvent wParam info callNextHook
+                            DeviceFilter.handledButton device
+                            res
+                    Windows.handledButton button isDown info passed.Value
+                    res
+            | None -> procMouseEvent wParam info callNextHook
         finally
             EventHandler.setCallNextHook outer
 

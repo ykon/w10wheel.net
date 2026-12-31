@@ -21,8 +21,9 @@ open Mouse
 type private Wait =
     { id: int
       down: MouseEvent
-      // The press of the physical down (Windows.pressIdOf), for the hook (Windows.dropResent)
-      pressId: int
+      // The press of the physical down (Windows.pressOf): for the hook (Windows.dropResent), and the
+      // mapping of its device
+      press: Windows.PressRef
       // The keyboard trigger's scroll mode was on when the wait started (see fromDown)
       keyboardScroll: bool
       timeout: int }
@@ -39,7 +40,7 @@ let private fromMove (w: Wait) =
     Debug.WriteLine(sprintf "wait Trigger (%s -->> Move): resend %s" w.down.Name w.down.Name)
     // The down first, then its flag: the up of the press comes after it (passed, or resent if the
     // down is still queued: EventHandler.checkResentDown)
-    Windows.resendDown w.pressId w.down
+    Windows.resendDown w.press w.down
     Ctx.LastFlags.SetResent w.down
 
 // The same button's up (the other's is not offered: EventHandler.offerEventWaiter): resent with the
@@ -53,10 +54,10 @@ let private fromUp (w: Wait) (up: MouseEvent) =
     if Mouse.samePoint down up then
         let mc = Mouse.clickOf down
         Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): resend %s" down.Name up.Name mc.Name)
-        Windows.resendClick mc
+        Windows.resendClick w.press mc
     else
         Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): resend %s, %s" down.Name up.Name down.Name up.Name)
-        Windows.resendDownUp w.pressId down up
+        Windows.resendDownUp w.press down up
 
 // Scroll mode could not start (RawInput could not be registered, see Ctx.Scroll.Start, or W10Wheel
 // is exiting): both downs are resent in their order, as a timeout resends the first (fromTimeout),
@@ -64,9 +65,9 @@ let private fromUp (w: Wait) (up: MouseEvent) =
 // their down and up then (EventHandler.passNotStartedScroll). Suppressed, both clicks would be lost.
 let private resendNotStarted (w: Wait) (d2: MouseEvent) =
     Debug.WriteLine(sprintf "wait Trigger (%s -->> %s): scroll mode not started, resend both" w.down.Name d2.Name)
-    Windows.resendDown w.pressId w.down
+    Windows.resendDown w.press w.down
     Ctx.LastFlags.SetResent w.down
-    Windows.resendDown (Windows.pressIdOf d2) d2
+    Windows.resendDown (Windows.pressOf d2) d2
     Ctx.LastFlags.SetResent d2
 
 // The other button's down: both downs are suppressed (their ups too, EventHandler.
@@ -114,7 +115,7 @@ let private fromTimeout (w: Wait) =
         Debug.WriteLine(sprintf "wait Trigger (%s -->> Timeout): dropped (Pause)" w.down.Name)
     else
         Debug.WriteLine(sprintf "wait Trigger (%s -->> Timeout): resend %s" w.down.Name w.down.Name)
-        Windows.resendDown w.pressId w.down
+        Windows.resendDown w.press w.down
         Ctx.LastFlags.SetResent w.down
 
 // The timer of the wait id has ticked (on the input thread)
@@ -157,6 +158,16 @@ let cancel (): MouseEvent option =
         Some(w.down)
     | None -> None
 
+// Ends the wait in progress as a move does (nothing if there is none)
+let endNow (): unit =
+    wait |> Option.iter (fun w -> endByResend w.down |> ignore)
+
+// The wait in progress, 0 if none
+let waitId (): int =
+    match wait with
+    | Some w -> w.id
+    | None -> 0
+
 // Whether a wait is in progress for a down of another button than up's
 let isWaitingOtherThan (up: MouseEvent): bool =
     match wait with
@@ -183,12 +194,13 @@ let private endIfExcluded () =
     match wait with
     | Some w when Windows.isExcludedWindowAt w.down.Info.pt ->
         Debug.WriteLine(sprintf "wait Trigger (%s): excluded now, resend" w.down.Name)
-        endByResend w.down |> ignore
+        endNow ()
     | _ -> ()
 
 let setOfferEW () =
     Ctx.setOfferEW offer
     Ctx.setEndWaitIfExcluded endIfExcluded
+    Ctx.setEndWait endNow
 
 // Called by the mouse hook when the physical down is received (suppressed)
 let start (down: MouseEvent) =
@@ -198,6 +210,6 @@ let start (down: MouseEvent) =
 
     lastId <- lastId + 1
     let timeout = Ctx.getPollTimeout()
-    wait <- Some { id = lastId; down = down; pressId = Windows.pressIdOf down
+    wait <- Some { id = lastId; down = down; press = Windows.pressOf down
                    keyboardScroll = Ctx.isKeyboardScrollMode(); timeout = timeout }
     Host.startWaitTimer timeout (onTimer lastId)
