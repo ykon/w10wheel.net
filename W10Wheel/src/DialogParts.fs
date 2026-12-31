@@ -180,8 +180,9 @@ type DialogForm(hidden: bool) =
 
     override _.CreateParams =
         let cp = base.CreateParams
-        // WS_EX_TRANSPARENT: the clicks go to the windows under it
-        if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20
+        // WS_EX_TRANSPARENT: the clicks go to the windows under it. WS_EX_NOACTIVATE: Windows does not
+        // bring it to the foreground when the window there is closed.
+        if hidden then cp.ExStyle <- cp.ExStyle ||| 0x20 ||| 0x08000000
         cp
 
 // The dialog moved into the working area of its display (as far as it fits). Not if it is
