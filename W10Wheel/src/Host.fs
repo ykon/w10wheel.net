@@ -67,8 +67,9 @@ let mutable readRawInput: nativeint -> RawMouse voption =
         let headerSize = uint32 (Marshal.SizeOf<WinAPI.RAWINPUTHEADER>())
         let leastSize = uint32 (Marshal.SizeOf<WinAPI.RAWINPUT>())
         let grow (size: uint32) =
+            let larger = Marshal.AllocHGlobal(int size)
             if rawBuffer <> IntPtr.Zero then Marshal.FreeHGlobal(rawBuffer)
-            rawBuffer <- Marshal.AllocHGlobal(int size)
+            rawBuffer <- larger
             rawBufferSize <- size
         if rawBufferSize = 0u then grow 256u
         let read () =
@@ -164,14 +165,17 @@ let mutable hardwareId: string -> string option =
             let mutable kind = 0u
             let mutable node = 0u
             let mutable size = uint32 BUFFER_SIZE
-            if WinAPI.CM_Get_Device_Interface_PropertyW(path, &instanceKey, &kind, buffer, &size, 0u) <> 0u
-               // An empty ID would be that of the root of all the devices
-               || text size = "" || WinAPI.CM_Locate_DevNodeW(&node, text size, 0u) <> 0u then
+            if WinAPI.CM_Get_Device_Interface_PropertyW(path, &instanceKey, &kind, buffer, &size, 0u) <> 0u then
                 None
             else
+                let instanceId = text size
                 size <- uint32 BUFFER_SIZE
-                if WinAPI.CM_Get_DevNode_PropertyW(node, &idsKey, &kind, buffer, &size, 0u) <> 0u then None
-                else Some(text size) |> Option.filter (fun id -> id <> "")
+                // An empty ID would be that of the root of all the devices
+                if instanceId = "" || WinAPI.CM_Locate_DevNodeW(&node, instanceId, 0u) <> 0u
+                   || WinAPI.CM_Get_DevNode_PropertyW(node, &idsKey, &kind, buffer, &size, 0u) <> 0u then
+                    None
+                else
+                    Some(text size) |> Option.filter (fun id -> id <> "")
         finally
             Marshal.FreeHGlobal(buffer)
 
