@@ -269,10 +269,28 @@ let ``the settings of a device not connected are deleted by its button, once con
 
 [<Fact>]
 let ``the ID of a device not connected is whole beside its button: all that tells it from another`` () =
-    let ids = [ for pid in [ "1001"; "1002" ] -> sprintf @"HID\VID_260D&PID_%s&REV_0200&MI_01&Col01" pid ]
+    let usb = [ for pid in [ "1001"; "1002" ] -> sprintf @"HID\VID_260D&PID_%s&REV_0200&MI_01&Col01" pid ]
+    // Bluetooth: longer than a line
+    let bluetooth =
+        [ for vid in [ "046D"; "045E" ] ->
+            sprintf @"HID\{00001812-0000-1000-8000-00805F9B34FB}_DEV_VID&02%s_PID&B034_REV&0012&Col01" vid ]
+    let ids = List.sort (usb @ bluetooth)
     let prepare () = File.WriteAllLines(DeviceSettings.getFilePath (), [ for id in ids do yield! [ sprintf "[%s]" id; "scroll=false" ] ])
     withDialog prepare (fun d ->
-        Assert.Equal<string list list>([ for id in ids -> [ "Not connected"; id ] ], rows d |> List.map fst))
+        let labels = [ for c in cards d -> all c |> Seq.find (fun l -> l :? Label && l.Text.StartsWith @"HID\") ]
+        Assert.Equal<string list>(ids, labels |> List.map (fun l -> l.Text) |> List.sort)
+        for card, label in List.zip (cards d) labels do
+            let lines = if List.contains label.Text bluetooth then 2 else 1
+            Assert.Equal(lines, int (round (float label.Height / float label.Font.Height)))
+            // In its card, left of the button
+            Assert.True(card.RectangleToScreen(card.ClientRectangle).Contains(label.RectangleToScreen(label.ClientRectangle)))
+            let button = all card |> Seq.find (fun b -> b :? Windows.Forms.Button)
+            Assert.True(label.RectangleToScreen(label.ClientRectangle).Right <= button.PointToScreen(Drawing.Point.Empty).X)
+        // On one line again once connected
+        connectNamed MOUSE (Some bluetooth.[0]) "Mouse"
+        pumpList ()
+        let shown = rows d |> List.map fst |> List.find (List.contains "Mouse")
+        Assert.Contains("…", shown.[1]))
 
 [<Fact>]
 let ``a long ID is shortened in the middle, whole in its tooltip`` () =

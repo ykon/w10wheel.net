@@ -94,7 +94,12 @@ type DeviceList(set: string -> bool -> unit, remove: string -> unit, setSmall: C
             let w = width - c.Margin.Horizontal - c.Padding.Horizontal - right.GetPreferredSize(Size.Empty).Width
                     - right.Margin.Horizontal
             for l, text in [ name, row.name; detail, row.detail ] do
-                let shown = shortenMiddle l (w - l.Margin.Horizontal) text
+                let w = w - l.Margin.Horizontal
+                let short = shortenMiddle l w text
+                // On several lines on a row to be removed: maybe all that tells it from another
+                let isWrapped = short <> text && l = detail && row.removeText <> ""
+                l.MaximumSize <- (if isWrapped then Size(max w 1, 0) else Size.Empty)
+                let shown = if isWrapped then text else short
                 if l.Text <> shown then l.Text <- shown
                 let tip = if shown = text then "" else text
                 if tips.GetToolTip(l) <> tip then tips.SetToolTip(l, tip)
