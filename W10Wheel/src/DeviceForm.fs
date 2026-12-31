@@ -459,10 +459,14 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     // would show it again without end
     let later = new Timer(Interval = 100)
 
+    // From the start of Show until the dialog is closed: the devices are known only then (Devices.setShown)
+    let mutable isOpen = false
+
     // The devices connected or set, and those edited, also removed meanwhile. Not while the list is
-    // open: when it is closed.
+    // open: when it is closed. Nor while the dialog is closed: the device selected and the cards are
+    // those of the next time.
     let refreshDevices () =
-        if not form.IsDisposed && not deviceCombo.DroppedDown then
+        if isOpen && not form.IsDisposed && not deviceCombo.DroppedDown then
             let devices = Devices.list ()
             let isListed (id: string) = devices |> Array.exists (fun d -> DeviceSettings.sameId d.id id)
             let removed: Devices.Info[] =
@@ -531,13 +535,24 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             showNames ()
             showSelected ()
 
+    // Shown by refreshDevices after
     let loadFromApplied () =
         withRefreshing (fun () ->
             let cfg = Remap.getConfig ()
             enabledCheck.Checked <- cfg.enabled
             common <- cfg.targets
             drafts.Clear())
-        refreshDevices ()
+
+    // The devices are read, and their changes told, while the dialog is open
+    let setOpen (b: bool) =
+        isOpen <- b
+        if b then
+            DeviceNames.askAgain ()
+            Devices.setChanged (Some(fun () ->
+                InputThread.postUI (fun () -> if not form.IsDisposed && form.Visible && not later.Enabled then later.Start())))
+        else
+            Devices.setChanged None
+        Devices.setShown b
 
     let mutable setRestartText: unit -> unit = ignore
 
@@ -649,6 +664,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         match Remap.apply (draftConfig ()) (draftChanges ()) with
         | Ok () ->
             loadFromApplied ()
+            refreshDevices ()
             onApplied ()
             true
         | Error e ->
@@ -824,19 +840,12 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                     confirmAndClose ()
                 else
                     form.Hide())
-        form.VisibleChanged.Add(fun _ ->
-            // Shown: the devices are read again too
-            Devices.setShown form.Visible
-            if form.Visible then
-                DeviceNames.askAgain ()
-                refreshDevices ())
+        form.VisibleChanged.Add(fun _ -> if form.Visible then refreshDevices () else setOpen false)
         later.Tick.Add(fun _ ->
             later.Stop()
             if form.Visible then refreshDevices ())
-        Devices.setChanged (fun () ->
-            InputThread.postUI (fun () -> if not form.IsDisposed && form.Visible && not later.Enabled then later.Start()))
         form.Disposed.Add(fun _ ->
-            Devices.setShown false
+            if isOpen then setOpen false
             later.Dispose()
             tips.Dispose())
 
@@ -848,8 +857,10 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             laidOut <- true
 
         if not form.Visible then
-            retext ()
+            // First: with the devices as they are now
+            setOpen true
             loadFromApplied ()
+            retext ()
             if form.IsHandleCreated then
                 if not (Screen.AllScreens |> Array.exists (fun s -> s.WorkingArea.IntersectsWith(form.Bounds))) then
                     centerOn form (Screen.FromPoint(Cursor.Position))
@@ -926,8 +937,8 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
     member internal _.DialogWidth () = form.Width
     member internal _.StatusText () = statusLabel.Text
+    member internal _.StatusTip () = tips.GetToolTip(statusLabel)
 
     interface IDisposable with
         member _.Dispose () =
             form.Dispose()
-    member internal _.StatusTip () = tips.GetToolTip(statusLabel)

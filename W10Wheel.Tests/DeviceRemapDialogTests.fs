@@ -577,6 +577,30 @@ let ``an error of one file is told no more with its changes undone, those of the
         DeviceForm.showErrorPage <- show
 
 [<Fact>]
+let ``the device selected and its card are kept while the dialog is closed`` () =
+    withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+        withDialog (fun d ->
+            let cards () = d.ListPanel.Controls |> Seq.cast<Control> |> List.ofSeq
+            // Nothing set for any device: RawInput is not received while the dialog is closed
+            for isRetexted in [ false; true ] do
+                select d 2
+                let name, before = d.DeviceCombo.Text, cards ()
+                Assert.Equal(2, before.Length)
+                Assert.True(Devices.ForTests.isChangeTold ())
+                d.Form.Hide()
+                Assert.False(Devices.ForTests.isChangeTold ())
+                if isRetexted then
+                    d.RetextLater ()
+                    pump ()
+                d.Show()
+                pump ()
+                Assert.Equal(name, d.DeviceCombo.Text)
+                Assert.True(d.MappingCombo.Visible || d.SelectedTab = DeviceForm.Tab.Devices)
+                Assert.Equal<Control list>(before, cards ()))
+        // Disposed while it was shown
+        Assert.False(Devices.ForTests.isChangeTold ()))
+
+[<Fact>]
 let ``an error of a device not shown is told with its name, whole in the tooltip if it is shortened`` () =
     withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
         let longName = "Wireless" + String('-', 100) + "Receiver"

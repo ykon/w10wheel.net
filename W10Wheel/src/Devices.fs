@@ -60,12 +60,12 @@ let private MATCH_MS = 50L
 // The most inputs a hook takes from the queue
 let private MAX_TAKEN = 256
 
-// The devices, or the last one used, have changed (for the dialog that shows them), and a device has been removed
-// (DeviceFilter: what it held is released), before it is forgotten here
-let mutable private changed: unit -> unit = ignore
-let tellChanged () = changed ()
+// The devices, or the last one used, have changed (for the dialog, while it shows them), and a device has
+// been removed (DeviceFilter: what it held is released), before it is forgotten here
+let mutable private changed: (unit -> unit) option = None
+let tellChanged () = changed |> Option.iter (fun f -> f ())
 let mutable private deviceRemoved: nativeint -> unit = ignore
-let setChanged f = changed <- f
+let setChanged (f: (unit -> unit) option) = changed <- f
 let setDeviceRemoved f = deviceRemoved <- f
 
 let private idOf (device: nativeint): string option =
@@ -323,5 +323,6 @@ module internal ForTests =
         forgetAll ()
         knownIds.Clear()
     let recordCount () = records.Count
+    let isChangeTold () = changed.IsSome
     let arrive (device: nativeint) = arrived device
     let remove (device: nativeint) = removed device
