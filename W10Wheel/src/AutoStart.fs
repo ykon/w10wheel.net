@@ -153,7 +153,7 @@ let internal isSameProgram (command: string) (exePath: string) =
 // started on battery too (DisallowStartIfOnBatteries is true by default), never stopped (the
 // default ExecutionTimeLimit of 72 hours would end W10Wheel), at the normal priority (7 by default:
 // a lower I/O and memory priority; W10Wheel sets its CPU priority itself), and not started again if
-// it is running. No arguments: the Default properties, as W10Wheel started by hand. Started 10
+// it is running. No arguments: the Default profile, as W10Wheel started by hand. Started 10
 // seconds after sign-in (about when Windows starts the Startup and Run items): its hooks installed
 // after those of the programs started at sign-in, they are called first (the last installed low
 // level hook is called first), and the taskbar is ready for the tray icon. user: the SID of the user

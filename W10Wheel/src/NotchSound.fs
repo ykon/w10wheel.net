@@ -151,7 +151,7 @@ let wavImage (x: float[]) (amplitude: float): byte[] =
     w.Flush()
     ms.ToArray()
 
-// The settings (of the properties, set by Ctx), read by the player when it plays
+// The settings (of the profile, set by Ctx), read by the player when it plays
 let private enabled = ref false
 let private kind = ref Ratchet
 let private volume = ref 50

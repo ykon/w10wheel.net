@@ -6,7 +6,7 @@
  *)
 
 // The settings file (AtomicFile, and the state of Settings): when it is written, and what is left of it
-// when it cannot be. In a folder of its own (Properties.USER_DIR), not the user's.
+// when it cannot be. In a folder of its own (Settings.USER_DIR), not the user's.
 
 open System
 open System.IO
@@ -22,7 +22,7 @@ let private backup () = path () + AtomicFile.BACKUP_SUFFIX
 let private load () = Settings.load (OldSettings.migrate MACHINE)
 let private write (path: string) (text: string) = File.WriteAllText(path, text)
 let private read (path: string) = File.ReadAllText path
-let private oldPath () = Properties.getDefaultPath ()
+let private oldPath () = OldSettings.propertiesPath DEFAULT
 
 let private withTimeout (ms: int) = sprintf """{ "version": 1, "profiles": { "Default": { "settings": { "pollTimeout": %d } } } }""" ms
 
@@ -57,14 +57,14 @@ let private files (dir: string) = Directory.GetFiles(dir) |> Array.map Path.GetF
 let private inFolder (test: string -> unit) =
     reset DataID.RightDrag DataID.None
     let dir = Directory.CreateTempSubdirectory("W10Wheel.Tests-settings-").FullName
-    let before = Properties.USER_DIR
-    Properties.USER_DIR <- dir
+    let before = Settings.USER_DIR
+    Settings.USER_DIR <- dir
     Settings.ForTests.reset ()
     try test dir
     finally
         AtomicFile.replaceFile <- realReplace
         Settings.ForTests.reset ()
-        Properties.USER_DIR <- before
+        Settings.USER_DIR <- before
         for f in Directory.GetFiles dir do File.SetAttributes(f, FileAttributes.Normal)
         Directory.Delete(dir, true)
 
@@ -366,9 +366,9 @@ let ``the old files are migrated once`` () =
 let ``nothing is migrated if an old file cannot be read`` () =
     inFolder (fun _ ->
         write (oldPath ()) "pollTimeout=300"
-        for file in [ Properties.getPath "a"; Properties.getListPath Properties.PROGRAMS_EXT "a"
-                      Properties.getListPath Properties.EXCLUSIONS_EXT DEFAULT; Remap.getFilePath () ] do
-            write (Properties.getPath "a") ""
+        for file in [ OldSettings.propertiesPath "a"; OldSettings.programsPath "a"
+                      OldSettings.exclusionsPath DEFAULT; OldSettings.remapPath () ] do
+            write (OldSettings.propertiesPath "a") ""
             write file ""
             do
                 use _f = opened file FileShare.None
@@ -424,7 +424,7 @@ let ``the old files are migrated at startup, and W10Wheel runs with them`` (samp
             File.Copy(f, Path.Combine(dir, Path.GetFileName f))
         let machine: Settings.Machine =
             { language = Locale.getLanguage (); windowsDir = Environment.GetFolderPath Environment.SpecialFolder.Windows }
-        for name in Array.append [| DEFAULT |] (Properties.getPropFiles () |> Array.map Properties.getUserDefName) do
+        for name in Array.append [| DEFAULT |] (OldSettings.profileNames ()) do
             Assert.True(Ctx.readSettings (Some name))
             Ctx.applySettings ()
             Assert.Equal(name, Ctx.getSelectedProperties ())

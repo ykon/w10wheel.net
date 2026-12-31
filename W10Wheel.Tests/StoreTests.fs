@@ -6,7 +6,7 @@
  *)
 
 // The settings of the selected profile loaded from the settings file, and stored in it (Ctx, on Settings): in
-// a folder of the tests (Properties.USER_DIR, set by Harness), not the user's. The file itself:
+// a folder of the tests (Settings.USER_DIR, set by Harness), not the user's. The file itself:
 // SettingsFileTests.
 
 open System
@@ -21,8 +21,8 @@ let private start () =
 
 let private status () = Ctx.ForTests.storeStatus ()
 
-let private NOT_SAVED = Some "The changes could not be saved to the properties file"
-let private NOT_READ = Some "The properties file could not be read: changes are not saved"
+let private NOT_SAVED = Some "The changes could not be saved to the settings file"
+let private NOT_READ = Some "The settings file could not be read: changes are not saved"
 
 let private load (lines: string list) =
     writeProfile DEFAULT lines
@@ -115,7 +115,7 @@ let ``a file that is not valid is told once at startup, with its path and why`` 
     loadProfile DEFAULT
     Ctx.showStartupLoadError ()
     let shown = Assert.Single(takeErrorsShown ())
-    Assert.StartsWith(Ctx.convLang "The properties file could not be read", shown)
+    Assert.StartsWith(Ctx.convLang "The settings file could not be read", shown)
     Assert.Contains(settingsPath (), shown)
     // Longer than these two: why
     Assert.True(shown.Split('\n').Length >= 4, shown)
@@ -156,7 +156,7 @@ let ``the profile of the argument is that of the file, else Default`` () =
 [<Fact>]
 let ``the language of the errors before the lock is read without writing anything`` () =
     start ()
-    let old name = Properties.getPath name
+    let old name = OldSettings.propertiesPath name
     let ERROR = "Error"
     let shown () = Ctx.convStartupLang ERROR
     File.WriteAllText(old DEFAULT, "uiLanguage=en")
@@ -492,55 +492,30 @@ let ``Add and Delete change nothing if they cannot be stored`` () =
     Assert.Empty(storedProfiles ())
     loadEmpty ()
 
-[<Fact>]
-let ``a file of the name Default is not listed, whatever its case`` () =
-    start ()
-    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
-    for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
-    Assert.Equal<string[]>([| file "Defaults" |], Properties.getPropFiles ())
-    for name in [ "default"; "Defaults" ] do File.Delete(file name)
+// The files of an older version (OldSettings)
 
 [<Fact>]
-let ``the properties are listed by name without case``() =
+let ``an old file of the name Default is not a profile, whatever its case`` () =
     start ()
-    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
-    let names = [ "_x"; "Delta"; "apple"; "Banana"; "a"; "a b" ]
-    for name in names do File.WriteAllText(file name, "")
-    Assert.Equal<string[]>([| "a"; "a b"; "apple"; "Banana"; "Delta"; "_x" |],
-                           Properties.getPropFiles () |> Array.map Properties.getUserDefName)
-    for name in names do File.Delete(file name)
+    let names = [ "default"; "Defaults" ]
+    for name in names do File.WriteAllText(OldSettings.propertiesPath name, "")
+    Assert.Equal<string[]>([| "Defaults" |], OldSettings.profileNames ())
+    for name in names do File.Delete(OldSettings.propertiesPath name)
+
+[<Fact>]
+let ``the profiles of the old files are in the order of their names without case, not those of another file`` () =
+    start ()
+    let names = [ "_x"; "Delta"; "apple"; "Banana"; "a"; "a b"; "x.y" ]
+    let others = [ ".W10Wheel.--a.properties"; "W10Wheel.b.properties"; ".W10Wheel.c.properties.bak"; ".W10Wheel.d.programs" ]
+    let files = List.map OldSettings.propertiesPath names @ [ for name in others -> Path.Combine(Settings.USER_DIR, name) ]
+    for file in files do File.WriteAllText(file, "")
+    Assert.Equal<string[]>([| "a"; "a b"; "apple"; "Banana"; "Delta"; "x.y"; "_x" |], OldSettings.profileNames ())
+    for file in files do File.Delete file
     Assert.True(Apps.entryOrder "A" "a" < 0)
 
 [<Fact>]
-let ``Default is found whatever its case, not a file of that name`` () =
-    start ()
-    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
-    for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
-    try
-        for name in [ "Default"; "default"; "DEFAULT" ] do
-            Assert.Equal(Some "Default", Properties.findName name)
-        Assert.Equal(Some "Defaults", Properties.findName "defaults")
-        Assert.Equal(None, Properties.findName "Missing")
-    finally
-        for name in [ "default"; "Defaults" ] do File.Delete(file name)
-
-[<Fact>]
-let ``properties are found by name in any case as Windows compares the names of files`` () =
-    start ()
-    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
-    // The micro sign, the Greek capital mu, and the full-width A: the Greek small mu is the second
-    let names = [ "\u00B5"; "\u039C"; "\uFF21" ]
-    for name in names do File.WriteAllText(file name, "")
-    try
-        for name in names do Assert.Equal(Some name, Properties.findName name)
-        Assert.Equal(Some "\u039C", Properties.findName "\u03BC")
-        Assert.Equal(Some "\uFF21", Properties.findName "\uFF41")
-    finally
-        for name in names do File.Delete(file name)
-
-[<Fact>]
-let ``the keys are compared and sorted by ordinal`` () =
-    let p = Properties.Properties()
-    p.LoadLines [| "horizontalScroll=True"; "hWheelMove=60"; "poll\u00ADTimeout=300" |]
-    Assert.Equal(None, p.GetPropertyOption "pollTimeout")
-    Assert.Equal<string list>([ "hWheelMove"; "horizontalScroll"; "poll\u00ADTimeout" ], p.Keys)
+let ``the lines of old properties are read as before`` () =
+    let read (lines: string list) = OldSettings.parseProperties (Array.ofList lines) |> Map.toList
+    Assert.Equal<(string * string) list>(
+        [ "a", "2"; "b", "1, 2"; "c", "x=y"; "poll\u00ADTimeout", "300" ],
+        read [ "a=1"; " b = 1, 2 # memo"; "c=x=y"; "#d=1"; "e="; "=1"; "f g=1"; "h"; ""; "poll\u00ADTimeout=300"; "a=2" ])

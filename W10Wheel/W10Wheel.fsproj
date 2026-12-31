@@ -48,7 +48,6 @@
     <Compile Include="src\Mouse.fs" />
     <Compile Include="src\Keyboard.fs" />
     <Compile Include="src\ProcessPriority.fs" />
-    <Compile Include="src\Properties.fs" />
     <Compile Include="src\AtomicFile.fs" />
     <Compile Include="src\Settings.fs" />
     <Compile Include="src\DeviceSettings.fs" />

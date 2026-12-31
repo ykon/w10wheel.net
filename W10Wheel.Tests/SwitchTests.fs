@@ -658,7 +658,7 @@ let ``the submenu of the properties lists them, those selected checked`` () =
             opens ()
             Assert.True(sub.Available)
             Assert.True(sub.Enabled)
-            Assert.Equal<string list>([ "Settings..."; "Device Settings..."; "Properties"; "Pause"; "About"; "Exit" ],
+            Assert.Equal<string list>([ "Settings..."; "Device Settings..."; "Profile"; "Pause"; "About"; "Exit" ],
                                       itemsOf menu.Items |> List.map (fun i -> i.Text))
             Assert.Equal<(string * bool) list>(
                 [ "Default", true; "a && b", false; GAME, false; "Pause", false; "Test", false ], shownIn menu)
@@ -675,7 +675,7 @@ let ``the submenu of the properties lists them, those selected checked`` () =
 
             // The language changed: only Default is translated, once it opens again
             Ctx.ForTests.setUILanguage DataID.Japanese
-            Assert.Equal("設定ファイル", sub.Text)
+            Assert.Equal("プロファイル", sub.Text)
             Assert.Equal("Pause", (itemsOf sub.DropDownItems).[3].Text)
             opens ()
             Assert.Equal<string list>([ "デフォルト"; "a && b"; GAME; "Pause"; "Test" ], shownIn menu |> List.map fst)

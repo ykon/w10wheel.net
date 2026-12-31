@@ -636,7 +636,10 @@ let parse (path: string) (text: string): Result<JsonObject, LoadError> =
 
 // The file
 
-let getPath (): string = Path.Combine(Properties.USER_DIR, sprintf ".%s.json" AppDef.PROGRAM_NAME)
+// The folder of the settings: the user's profile (mutable: the tests use a folder of their own)
+let mutable USER_DIR = Environment.GetFolderPath Environment.SpecialFolder.UserProfile
+
+let getPath (): string = Path.Combine(USER_DIR, sprintf ".%s.json" AppDef.PROGRAM_NAME)
 
 let mutable private document = newDocument ()
 // Read, and not failed to be since: only then it is stored

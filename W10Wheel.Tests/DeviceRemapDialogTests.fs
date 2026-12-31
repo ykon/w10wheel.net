@@ -97,7 +97,7 @@ let private areRowsEnabled (d: DeviceForm.DeviceDialog) = d.Combos |> Array.fora
 let private left, private right, private middle, private x1 = 0, 1, 2, 3
 let private OWN, private COMMON, private NONE = "Own mapping", "Common mapping", "No remapping"
 let private APPLY_TEXT = "Click Apply to save and activate changes"
-let private NOT_SAVED = "The changes could not be saved to the properties file"
+let private NOT_SAVED = "The changes could not be saved to the settings file"
 
 [<Fact>]
 let ``the devices are listed after the common mapping, and the last one used is told while the dialog is shown`` () =

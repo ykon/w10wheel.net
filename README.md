@@ -4,7 +4,7 @@ English | [日本語](README.ja.md)
 
 W10Wheel.NET is a mouse wheel simulator for Windows 10 / 11. It turns the movement of a mouse or trackball into scrolling. You can choose how to scroll: hold a button and move, click a button and then move, or use the keyboard.
 
-It is the .NET (F#) version of W10Wheel. There are also [Java](https://github.com/ykon/w10wheel) and [Rust](https://github.com/ykon/w10wheel.rs) versions. They work in almost the same way and share the settings files.
+It is the .NET (F#) version of W10Wheel. There are also [Java](https://github.com/ykon/w10wheel) and [Rust](https://github.com/ykon/w10wheel.rs) versions. They work in almost the same way and share the settings file.
 
 To build from source, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
@@ -18,7 +18,7 @@ To build from source, see [DEVELOPMENT.md](DEVELOPMENT.md).
 - [Using with other software](#using-with-other-software)
 - [Troubleshooting](#troubleshooting)
 - [Commands](#commands)
-- [Settings files](#settings-files)
+- [Settings file](#settings-file)
 - [List of settings](#list-of-settings)
 
 ## Requirements
@@ -49,7 +49,7 @@ Only one of the .NET, Java and Rust versions can run at a time. To switch from a
 Run `setup.exe`. W10Wheel.NET is installed in Program Files and added to the Start menu (administrator rights are required).
 
 - **Update**: run the new `setup.exe`. The running W10Wheel is closed automatically.
-- **Uninstall**: use Settings > Apps in Windows. The auto start registered by W10Wheel is removed too. The [settings files](#settings-files) are kept.
+- **Uninstall**: use Settings > Apps in Windows. The auto start registered by W10Wheel is removed too. The [settings file](#settings-file) is kept.
 - **Switching from the zip**: exit the zip version of W10Wheel first. If you used **Auto start** there, turn it on again on the General page of the installed W10Wheel to replace the old registration. If W10Wheel is not running as administrator, choose **Restart as administrator** on the same page first.
 
 ### Zip
@@ -57,7 +57,7 @@ Run `setup.exe`. W10Wheel.NET is installed in Program Files and added to the Sta
 Extract it to any folder and run `W10Wheel.exe`.
 
 - **Update**: exit W10Wheel, then replace the files with the new ones. If you use **Auto start** and extract the new version to another folder, turn it on again in the new one.
-- **Uninstall**: turn off **Auto start** if you use it, exit W10Wheel, then delete the folder. The [settings files](#settings-files) are kept.
+- **Uninstall**: turn off **Auto start** if you use it, exit W10Wheel, then delete the folder. The [settings file](#settings-file) is kept.
 
 ### Zip without the runtime
 
@@ -85,7 +85,7 @@ Right-click the icon to open the menu:
 |---|---|
 | Settings... | Opens the [settings dialog](#settings) |
 | Device Settings... | Opens the dialog for [target devices](#choosing-the-devices) and [button remapping](#button-remapping) |
-| Properties | Switches the [settings file](#settings-files). Shown only if you have added settings |
+| Profile | Switches the [profile](#profiles). Shown only if you have added one |
 | Pause | Temporarily stops W10Wheel: the mouse and the keyboard work as if it were not running |
 | About | Shows the version and can check for updates |
 | Exit | Exits W10Wheel |
@@ -98,11 +98,11 @@ A program without administrator rights cannot act on the windows of programs run
 
 W10Wheel asks at startup when it is not running as administrator. Check **Do not ask again** and choose **Continue anyway** if you do not need it. You can also use **Restart as administrator** on the General page at any time.
 
-If you enter the password of another account to run it as administrator, the settings files of that account are used. If you turn on the auto start then, it is registered for that account too.
+If you enter the password of another account to run it as administrator, the settings file of that account is used. If you turn on the auto start then, it is registered for that account too.
 
 ### Auto start
 
-To start W10Wheel when you sign in, run it as administrator and turn on **Auto start** on the General page. It then starts as administrator, about 10 seconds after you sign in, without a User Account Control (UAC) prompt. It always starts with the Default [settings file](#settings-files).
+To start W10Wheel when you sign in, run it as administrator and turn on **Auto start** on the General page. It then starts as administrator, about 10 seconds after you sign in, without a User Account Control (UAC) prompt. It always starts with the Default [profile](#profiles).
 
 - It is registered as a Task Scheduler task. Turning it off deletes the task.
 - Only one W10Wheel can run at a time, so if other auto starts of W10Wheel are found (a shortcut in the Startup folder, for example), it offers to delete them.
@@ -115,7 +115,7 @@ Choose **Settings...** in the tray menu. Changes are applied and saved immediate
 - Each setting has a short explanation. Hover over a switch, a number or a list to see its name in the settings file.
 - To find a setting, type its name, part of its explanation or its name in the settings file into the box at the top left (Ctrl+F goes to the box, Esc ends the search).
 - Settings that do not apply to your current choices are hidden. For example, Dragged Lock appears when a Drag trigger is chosen.
-- **Reset to defaults** resets the settings of the selected settings file, and its lists of Program Settings, Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start, the target devices and button remapping are kept.
+- **Reset to defaults** resets the settings of the selected profile, and its lists of Program Settings, Excluded Programs and H-Scroll Compatibility. The language, the numbers of the custom table, the auto start, the target devices and button remapping are kept.
 - On Windows 11, the dialogs follow the dark or light mode of Windows. After the mode is changed, close all the open dialogs and open them again. On Windows 10, they are always light.
 
 All the settings are in the [list of settings](#list-of-settings).
@@ -374,64 +374,51 @@ Run `W10Wheel.exe` with one of these to control the W10Wheel already running:
 |---|---|
 | `--sendPause [true\|false\|toggle]` | Turns Pause on (`true`, or no value) or off (`false`), or switches between them (`toggle`) |
 | `--sendReloadProp` | Reads the settings file again |
-| `--sendLoadProp <name>` | Switches to the settings of that name |
+| `--sendLoadProp <name>` | Switches to the profile of that name |
 | `--sendInitState` | Resets the state, as Esc + click does |
 | `--sendExit` | Exits W10Wheel |
 
 The exit code is 1 if no running W10Wheel received the command. Administrator rights are not needed, even if W10Wheel is running as administrator.
 
-The exit code of `--sendLoadProp` is also 1 if there are no settings of that name or W10Wheel cannot switch now. 0 means that the command was accepted, even if you then cancel the confirmation or the file cannot be read.
+While a confirmation or another window is open over a dialog, `--sendLoadProp` cannot switch the profile and `--sendReloadProp` cannot read the file. The exit code is 1 then too, and also if `--sendLoadProp` finds no profile of that name. 0 means that the command was accepted, so it is also 0 when `--sendReloadProp` could not read the file.
 
 `--sendExit` waits up to 5 seconds until W10Wheel has exited, so you can usually start it again right after. If it takes longer, the exit code is still 0, but starting W10Wheel right away may show an error that it is already running.
 
-Run `W10Wheel.exe <name>` to start with the settings of that name (see below). Without a name, it always starts with Default.
+Run `W10Wheel.exe <name>` to start with the [profile](#profiles) of that name. Without a name, it always starts with Default.
 
-## Settings files
+## Settings file
 
-W10Wheel keeps its settings in files in your user folder (`%USERPROFILE%`), not in the registry. Click **Open Dir** in the settings dialog to open the folder. The files are created as needed when you change the settings.
+W10Wheel keeps its settings in `.W10Wheel.json` in your user folder (`%USERPROFILE%`), not in the registry. Click **Open Dir** in the settings dialog to open the folder. The file is created when you change a setting.
 
-The files are not removed when you uninstall W10Wheel: delete the `.W10Wheel.*` files there if you no longer need them.
+- **To back it up or move it to another PC**: copy `.W10Wheel.json`. To restore it, exit W10Wheel first, then replace the file.
+- **After uninstalling**: the file is not removed. Delete `.W10Wheel.json` if you no longer need it.
+- **If the file is damaged and cannot be read**: W10Wheel runs with the default settings, and saves nothing until it can read the file. Replace `.W10Wheel.json` with a backup or delete it, then click **Reload** in the settings dialog.
 
-You can keep several sets of settings and switch between them with **Properties** in the settings dialog. **Add** makes a new set from the current one. **Delete** deletes the selected set (Default cannot be deleted).
+### Profiles
 
-You can also switch with **Properties** in the tray menu, or with `W10Wheel.exe --sendLoadProp <name>`. Register the command in a program such as AutoHotkey to switch with a hotkey. The name of the default settings is `Default`. You cannot switch while a confirmation or another window is open over the settings dialog.
+You can keep several sets of settings as profiles and switch between them with **Profile** in the settings dialog. **Add** makes a new profile from the current settings. **Delete** deletes the selected profile (Default cannot be deleted).
 
-| | Default | A set named `Test` |
-|---|---|---|
-| Settings | `.W10Wheel.properties` | `.W10Wheel.Test.properties` |
-| Program settings | `.W10Wheel.programs` | `.W10Wheel.Test.programs` |
-| Excluded programs | `.W10Wheel.exclusions` | `.W10Wheel.Test.exclusions` |
-| H-Scroll Compatibility | `.W10Wheel.hscroll` | `.W10Wheel.Test.hscroll` |
-| Button remapping | `.W10Wheel.remap` | (shared by all the sets) |
-| Device settings | `.W10Wheel.devices` | (shared by all the sets) |
+You can also switch with **Profile** in the tray menu, or with `W10Wheel.exe --sendLoadProp <name>`. Register the command in a program such as AutoHotkey to switch with a hotkey. The name of the default profile is `Default`. You cannot switch while a confirmation or another window is open over the settings dialog.
 
-A name cannot start with `--`, have spaces at either end or characters not allowed in file names, or be `Default` (case-insensitive).
+The target devices and button remapping are shared by all the profiles.
 
-### Editing the files
+A name cannot start with `--`, have spaces at either end, contain `\` `/` `:` `*` `?` `"` `<` `>` `|`, or be `Default` (case-insensitive).
 
-The files are text files in UTF-8. After editing one while W10Wheel is running, click **Reload** in the settings dialog or run `W10Wheel.exe --sendReloadProp`. `.W10Wheel.remap` and `.W10Wheel.devices` are the exceptions: they are read again only when W10Wheel is restarted.
+### Settings files of older versions
 
-- **`.properties`**: `name=value` on each line, with the names in the [list of settings](#list-of-settings). In an existing file, W10Wheel writes only the settings you change in the dialogs, so your other lines and comments (after `#`) are kept.
-- **`.programs`**: for each program, a line with the program between `[` and `]`, and under it the settings to change as `name=value`. The program is written as in `.exclusions`. The names are `horizontalScroll`, `verticalScrollSpeed`, `horizontalScrollSpeed`, `inertialScroll` and `realWheelMode`, with the same values as in `.properties`. A setting that is not written follows the global setting. Comments cannot be used.
+Older versions kept the settings in several files. If there is no `.W10Wheel.json`, W10Wheel takes over the settings from those files.
 
-  ```
-  [C:\Program Files\LibreOffice\program\soffice.bin]
-  verticalScrollSpeed=50
-  horizontalScroll=false
-  ```
+The old files are left as they are. Unless you go back to an older version, you can delete them:
 
-- **`.exclusions`** and **`.hscroll`**: one program on each line, the full path of an `.exe` or `aumid:` followed by the ID of an app (AUMID). Comments cannot be used. Without a `.hscroll` file, only Explorer is in the list. An empty one means no program.
-- **`.remap`**: `name=value` on each line too, with `enabled` (`true` / `false`), and `left`, `right`, `middle`, `x1` and `x2` with what the button becomes: `NoChange`, `Left`, `Right`, `Middle`, `X1`, `X2` or `Disabled`. If a value is not valid, or no button is left for Left or Right, remapping is off. **Apply** on the Remapping tab writes the whole file again, so comments are not kept.
-- **`.devices`**: for each device with settings of its own, a line with its hardware ID between `[` and `]` (the ID shown on the Target Devices tab), and its settings under it. Comments cannot be used.
-  - `scroll=false`: not used for scrolling.
-  - `remap=own` or `remap=none`: its own mapping, or no remapping. If not written, the common mapping is used.
-  - `left`, `right`, `middle`, `x1` and `x2`: what the button becomes with `remap=own`, as in `.remap`. A button that is not written stays as it is. If a value is not valid, or no button is left for Left or Right, the device is not remapped.
+- `.W10Wheel.properties`, `.W10Wheel.programs`, `.W10Wheel.exclusions`, `.W10Wheel.hscroll`
+- For settings you gave a name: `.W10Wheel.<name>.properties`, `.W10Wheel.<name>.programs`, `.W10Wheel.<name>.exclusions`, `.W10Wheel.<name>.hscroll`
+- `.W10Wheel.remap`
 
 ## List of settings
 
-The settings by page of the settings dialog, with their names in the `.properties` file. A setting without other values listed is `true` or `false`.
+The settings by page of the settings dialog, with their names in `.W10Wheel.json`. A setting without other values listed is `true` or `false`.
 
-[Auto start](#auto-start), registered in Task Scheduler, is not listed here, nor are Target Devices, Program Settings, Excluded Programs, H-Scroll Compatibility and button remapping, which have files of their own.
+[Auto start](#auto-start), registered in Task Scheduler, is not listed here, nor are Target Devices, Program Settings, Excluded Programs, H-Scroll Compatibility and button remapping.
 
 ### General
 
@@ -476,8 +463,6 @@ The values of `targetVKCode`: `VK_TAB`, `VK_PAUSE`, `VK_CAPITAL` (Caps Lock), `V
 | Vertical scroll threshold | `verticalThreshold` | 0-500 | `0` | A vertical move up to this does not scroll |
 | Horizontal scroll threshold | `horizontalThreshold` | 0-500 | `75` | A horizontal move up to this does not scroll. If it is too small, the vertical scroll becomes hard to use |
 
-If `reverseHorizontalScroll` is not in the file, or its value is not valid, it is the same as `reverseScroll`.
-
 The thresholds are compared with each move that the mouse reports, not with the total. A slow move is reported in small steps, so it is less likely to exceed them. These two thresholds are not used while VH Adjuster is on.
 
 ### Accel Table
@@ -487,7 +472,7 @@ The thresholds are compared with each move that the mouse reports, not with the 
 | Enabled | `accelTable` | | `true` | Uses the [acceleration](#acceleration) |
 | M5 ... M9 | `accelMultiplier` | `M5`, `M6`, `M7`, `M8`, `M9` | `M5` | The table |
 | Custom Table | `customAccelTable` | | `false` | Uses your own table instead |
-| Edit... | `customAccelThreshold`, `customAccelMultiplier` | Numbers separated by `,` | None | The thresholds and the multipliers of your own table (the same number of each) |
+| Edit... | `customAccelThreshold`, `customAccelMultiplier` | A list of numbers | None | The thresholds and the multipliers of your own table (the same number of each) |
 
 ### Real Wheel Mode
 

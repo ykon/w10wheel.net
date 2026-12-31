@@ -54,9 +54,6 @@ type ApplyError =
     | Refused of string
     | NotStored of exn
 
-[<Literal>]
-let internal KEY_ENABLED = "enabled"
-
 let private buttonKeys = Settings.BUTTONS
 let private buttonNames = [| "Left"; "Right"; "Middle"; "X1"; "X2" |]
 let private buttonLabels = [| "Left Button"; "Right Button"; "Middle Button"; "X1 Button"; "X2 Button" |]
@@ -90,7 +87,7 @@ let targetLabel (target: Target): string =
         targetLabels.[b]
     | Target.Disabled -> "Disable"
 
-// Not valid with spaces at its ends (the files of an older version are read without them: Properties)
+// Not valid with spaces at its ends (the files of an older version are read without them: OldSettings)
 let private tryParseTarget (s: string): Target option =
     if String.Equals(s, "NoChange", StringComparison.OrdinalIgnoreCase) then
         Some Target.NoChange
@@ -162,10 +159,6 @@ let rec private validateWithConsumed (consumed: int option) (targets: Target[]):
 
 let validateForTrigger (trigger: Mouse.Trigger) (targets: Target[]): string option =
     validateWithConsumed (consumedButtonOfTrigger trigger) targets
-
-// The file of an older version (OldSettings)
-let getFilePath (): string =
-    Path.Combine(Properties.USER_DIR, sprintf "%s.remap" Properties.PROP_NAME)
 
 // The setting of a device (DeviceSettings) that is the choice of its mapping
 let private KEY_REMAP = "remap"
@@ -374,8 +367,8 @@ let getDevices (): DeviceMap[] = State.Maps.devices
 
 let isConfigInvalid (): bool = invalidConfig
 
-// The common mapping by its values in a file (enabled: an error has its text), or why one is not valid
-let private readConfig (enabled: Result<bool, string>) (valueOf: string -> string option): Result<Config, string> =
+// The common mapping of the document (Settings), or why a value of it is not valid
+let internal readCommonIn (root: JsonObject): Result<Config, string> =
     let targets =
         let arr = Array.create BUTTON_COUNT Target.NoChange
         let rec parse i =
@@ -383,7 +376,7 @@ let private readConfig (enabled: Result<bool, string>) (valueOf: string -> strin
                 Ok arr
             else
                 let k = buttonKey i
-                match valueOf k with
+                match Settings.getRemapText root k with
                 | None -> parse (i + 1)
                 | Some s ->
                     match tryParseTarget s with
@@ -392,26 +385,13 @@ let private readConfig (enabled: Result<bool, string>) (valueOf: string -> strin
                         parse (i + 1)
                     | None -> Error(sprintf "Invalid %s value: %s" k s)
         parse 0
-    match enabled, targets with
-    | Error s, _ -> Error(sprintf "Invalid %s value: %s" KEY_ENABLED s)
+    match Settings.getRemapEnabled root, targets with
+    | Error s, _ -> Error(sprintf "Invalid enabled value: %s" s)
     | _, Error msg -> Error msg
     | Ok en, Ok targets ->
         match (if en then validateWithConsumed None targets else None) with
         | Some err -> Error err
         | None -> Ok { enabled = en; targets = targets }
-
-let internal parseProperties (p: Properties.Properties): Result<Config, string> =
-    let enabled =
-        match p.GetPropertyOption KEY_ENABLED with
-        | None -> Ok false
-        | Some s ->
-            match Boolean.TryParse(s) with
-            | true, b -> Ok b
-            | false, _ -> Error s
-    readConfig enabled p.GetPropertyOption
-
-let internal readCommonIn (root: JsonObject): Result<Config, string> =
-    readConfig (Settings.getRemapEnabled root) (Settings.getRemapText root)
 
 // The mappings and the settings of the devices of the document (Settings) read, on the UI thread, then
 // applied by what is returned. Remapping is off if the common mapping is not valid.

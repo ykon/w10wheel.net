@@ -1429,7 +1429,7 @@ let ``the buttons of the dialog take the text color of the default button`` () =
         let page = d.AddPage "Page"
         page.AddButton("Action", ignore, links = ["Link", ignore])
         page.AddInfo("Info", [], links = ["Info link", ignore])
-        d.AddPropertiesButton("Properties", ignore)
+        d.AddPropertiesButton("Profile", ignore)
         d.AddBottomButton("Bottom", ignore)) (fun form ->
         let buttons = all form |> Seq.choose (function :? Button as b -> Some b | _ -> None) |> Array.ofSeq
         // These and Close

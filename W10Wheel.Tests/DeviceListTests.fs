@@ -396,7 +396,7 @@ let ``not read at startup, no device is set, and none can be changed`` () =
 
 [<Fact>]
 let ``a change that could not be stored is told by both dialogs, in use, and stored with the next one`` () =
-    let NOT_SAVED = "The changes could not be saved to the properties file"
+    let NOT_SAVED = "The changes could not be saved to the settings file"
     withDialog both (fun d ->
         let settings = Ctx.ForTests.settingsDialog ()
         settings.Show()

@@ -48,7 +48,7 @@ let private checkDoubleLaunch () =
 // files are read
 let private readSettings () =
     if not (Ctx.readSettings profileArg) then
-        Dialog.errorMessage (sprintf "%s: %s" (convLangP "Properties does not exist") profileArg.Value) (convLangP "Error")
+        Dialog.errorMessage (sprintf "%s: %s" (convLangP "The profile does not exist") profileArg.Value) (convLangP "Error")
 
 // Whether to restart as administrator (see MessageForm.askRestartAsAdmin: a dialog of its own, dark
 // as the settings dialog)
@@ -132,7 +132,7 @@ let private unknownCommand name =
 // --sendLoadProp without a name: not taken for Default (an argument forgotten would not be noticed)
 let private noPropertiesName () =
     Ctx.peekLanguage None
-    Dialog.errorMessage (convLangP "Specify the name of the properties") (convLangP "Command Error")
+    Dialog.errorMessage (convLangP "Specify the name of the profile") (convLangP "Command Error")
     Environment.Exit(1)
 
 let private procArgv (argv: string[]) =

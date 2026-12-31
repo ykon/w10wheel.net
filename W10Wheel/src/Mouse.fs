@@ -205,7 +205,7 @@ let getTrigger = function
     | _ -> raise (ArgumentException())
 
 // A trigger by its stored name (its union case: LRTrigger) or its short name (DataID: LR, the stored
-// name without "Trigger"), as the properties have it
+// name without "Trigger"), as the settings file has it
 let getTriggerOfStr (s: string): Trigger =
     FSharpType.GetUnionCases(typeof<Trigger>)
     |> Array.tryFind (fun c -> c.Name = s || c.Name = s + "Trigger")

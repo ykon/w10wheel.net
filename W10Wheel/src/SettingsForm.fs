@@ -12,7 +12,7 @@ open System.Windows.Forms
 open DialogParts
 
 // The settings dialog, built in code. A control changes its setting at once (then the dialog's
-// Changed is called, e.g. to store the properties), and shows the setting again when the dialog
+// Changed is called, e.g. to store the settings), and shows the setting again when the dialog
 // is refreshed. The texts are English (as in the menu) converted by conv to the current language.
 
 // What a control does when the dialog is refreshed (show its setting) and retexted (set its texts
@@ -186,7 +186,7 @@ let internal wrapBalanced (l: Control) (width: int) =
             wrapText l width w.text
     | _ -> wrapText l width l.Text
 
-// A text asked in a small dialog centered on owner (e.g. the name of new properties), in the
+// A text asked in a small dialog centered on owner (e.g. the name of a new profile), in the
 // language of W10Wheel (the input box of Visual Basic used the language of Windows and could not
 // be centered on the settings dialog). None if canceled or empty.
 // validate: why the text cannot be used (an English text), checked as it is typed: shown under the
@@ -243,7 +243,7 @@ let askText (owner: IWin32Window) (conv: string -> string) (title: string) (prom
 
     if f.ShowDialog(owner) = DialogResult.OK && box.Text <> "" then Some(box.Text) else None
 
-// A multiplier of an accel table as it is shown and written in the properties: invariant, with its
+// A multiplier of an accel table as it is shown and written in the settings file: invariant, with its
 // decimal point (1.0, as the tables in the Readme); "R": read back as the same number
 let multiplierText (d: double) =
     let s = d.ToString("R", Globalization.CultureInfo.InvariantCulture)
@@ -931,7 +931,7 @@ type internal PageRow(c: Control) =
 // What the search of the dialog finds, shown or hidden as one: the rows of a setting (its card, its
 // state under it) or of a list (its heading, the list and its buttons). Words: its texts as given to
 // SettingsPage (English, converted when they are searched: the labels have the line breaks of
-// wrapBalanced); Keys: its names in the properties file.
+// wrapBalanced); Keys: its names in the settings file.
 type internal SearchEntry() =
     member val Rows = ResizeArray<PageRow>()
     member val Words = ResizeArray<string>()
@@ -999,9 +999,9 @@ type ListDetails =
 // A page: a card for each setting (Card: its name, its explanation and its controls), notes and
 // buttons between them. A change by the user sets the setting and calls changed (changedLater for
 // a number); a change by refresh (isRefreshing) does not. isReloading: the settings have been
-// loaded (Reload, a switch of the properties): a number being typed is dropped. tip (of the Add
+// loaded (Reload, a switch of the profile): a number being typed is dropped. tip (of the Add
 // methods): an English text, converted as the other texts, shown as the explanation of the
-// setting in its card; key: the name of the setting in the properties file, the tooltip of the
+// setting in its card; key: the name of the setting in the settings file, the tooltip of the
 // card and of its controls (setTip: to find it in the file and the Readme). addFit: what wraps
 // the texts of the page at its width (the dialog calls it with the width when it fits the pages).
 // search: the entries of the page for the search of the dialog. setSmall: gives a text the size of the
@@ -1905,7 +1905,7 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
                 e.Handled <- true)
         register {
             // Only if they have changed: the selection is kept. The details refreshed after it (their
-            // bindings), also if the items have not changed (e.g. their settings: other properties).
+            // bindings), also if the items have not changed (e.g. their settings: another profile).
             refresh = (fun () ->
                 let items = get()
                 if items <> shown then show items
@@ -2011,13 +2011,13 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
 // The settings dialog shown hidden and never activated, for the tests (as DeviceForm)
 let mutable internal showHiddenForTests = false
 
-// The dialog: the properties at the top (AddPropertiesComboBox, AddPropertiesButton), the pages
+// The dialog: the profile at the top (AddPropertiesComboBox, AddPropertiesButton), the pages
 // (AddPage) with their list on the left, and Close. Closing hides it: it is made once, and shown
 // again (Show), until it is disposed (another is made in another color mode: Ctx.followColorMode).
 type SettingsDialog(conv: string -> string) =
     let bindings = ResizeArray<Binding>()
     let mutable refreshing = false
-    // Set by RefreshAll: the list of the properties is read again (the files may have been added
+    // Set by RefreshAll: the list of the profiles is read again (the files may have been added
     // or deleted), not at every change of a setting
     let mutable readLists = false
     let mutable changed: unit -> unit = (fun () -> ())
@@ -2025,7 +2025,7 @@ type SettingsDialog(conv: string -> string) =
     let mutable unstored = false
     // A change of the language waits for its texts to be set (RetextLater)
     let mutable retextWaiting = false
-    // Why the changes are not stored (e.g. the properties file could not be written), shown at
+    // Why the changes are not stored (e.g. the settings file could not be written), shown at
     // the bottom instead of the hint that they are (Status)
     let mutable status: unit -> (NoteKind * string) option = (fun () -> None)
     // Called when the dialog is activated (OnActivated)
@@ -2096,7 +2096,7 @@ type SettingsDialog(conv: string -> string) =
     let tips = new ToolTip(AutoPopDelay = 20000, InitialDelay = 500)
     // Also on the controls inside c: a NumericUpDown is covered by its text box and its buttons,
     // which have their own tooltips (and are found under the mouse when it is disabled). engText:
-    // the explanation (None: shown in the card); key: the name of the setting in the properties
+    // the explanation (None: shown in the card); key: the name of the setting in the settings
     // file, on a line of its own after it. tipTexts: the text of each, also while it has
     // none (showTipsOfDisabled).
     let tipTexts = Collections.Generic.Dictionary<Control, string>(HashIdentity.Reference)
@@ -2398,7 +2398,7 @@ type SettingsDialog(conv: string -> string) =
 
     // The pages fitted again after all the controls have been refreshed: a text that follows the
     // settings may have become wider or narrower (e.g. the state of the custom table after Reload).
-    // The list of the properties fits them when it is read again, but before the controls after it
+    // The list of the profiles fits them when it is read again, but before the controls after it
     // have been refreshed. Not while a change of the language waits (RetextLater): all is refreshed
     // with its texts, not twice (but if the lists are to be read again).
     let refresh () =
@@ -2481,7 +2481,7 @@ type SettingsDialog(conv: string -> string) =
 
     // A change of a number is shown and stored 300 ms after the last one (changedLater), not each
     // time while a button of its box is held. What is not stored yet is stored at once (flushChanged)
-    // before the dialog is closed and before the buttons and the switch of the properties act on it.
+    // before the dialog is closed and before the buttons and the switch of the profile act on it.
     do changedTimer.Tick.Add(fun _ ->
         changedTimer.Stop()
         applyChanged ())
@@ -2614,7 +2614,7 @@ type SettingsDialog(conv: string -> string) =
 
         form.Activated.Add(fun _ -> activated ())
 
-    // Called to store after a setting has been changed in the dialog (not after a properties switch),
+    // Called to store after a setting has been changed in the dialog (not after a switch of the profile),
     // once the dialog has been refreshed and painted
     member _.Changed with set (f: unit -> unit) = changed <- f
 
@@ -2684,7 +2684,7 @@ type SettingsDialog(conv: string -> string) =
         register { refresh = ignore; retext = (fun () -> l.Text <- conv engText) }
         top.Controls.Add(l)
 
-    // getItems: the names of the properties and their texts, read again when the list opens (the
+    // getItems: the names of the profiles and their texts, read again when the list opens (the
     // files may have been added or deleted); switchTo: switch to the name. Not Changed: no setting
     // has been changed by the user.
     member _.AddPropertiesComboBox (getItems: unit -> (string * string) list, isCurrent: string -> bool,
@@ -2695,7 +2695,7 @@ type SettingsDialog(conv: string -> string) =
         let selectCurrent () =
             cb.SelectedIndex <- Array.tryFindIndex isCurrent ids |> Option.defaultValue -1
 
-        // fit: the area of the pages fitted to the row of the properties again (not when the dialog
+        // fit: the area of the pages fitted to the row of the profile again (not when the dialog
         // is refreshed or retexted: fitted after all the controls)
         let reload (fit: bool) =
             let items = getItems()
@@ -2715,7 +2715,7 @@ type SettingsDialog(conv: string -> string) =
         cb.SelectedIndexChanged.Add(fun _ ->
             if not refreshing && cb.SelectedIndex >= 0 then
                 // Taken first: storing a number waiting (flushChanged) refreshes the dialog, which
-                // selects the current properties again
+                // selects the current profile again
                 let id = ids.[cb.SelectedIndex]
                 flushChanged ()
                 switchTo id)
@@ -2764,18 +2764,18 @@ type SettingsDialog(conv: string -> string) =
     member _.Owner = form :> IWin32Window
 
     // The same if the dialog is shown, else null: for what is not opened from it (e.g. a switch of
-    // the properties from the tray menu)
+    // the profile from the tray menu)
     member _.OwnerIfShown = if form.Visible then form :> IWin32Window else null
 
     // A number being typed set and the changes waiting stored, as when the dialog is closed: before
-    // the properties are switched
+    // the profile is switched
     member _.CommitChanges () =
         if form.IsHandleCreated then
             commitNumbers form
             flushChanged ()
 
-    // Whether something is being done in the dialog (DialogParts.isBusy): it would go on with other
-    // properties if they were switched meanwhile
+    // Whether something is being done in the dialog (DialogParts.isBusy): it would go on with another
+    // profile if it were switched meanwhile
     member _.IsBusy = isBusy form
 
     // The page of engText (as given to AddPage) chosen, e.g. About from the tray menu: before Show,
@@ -2806,8 +2806,8 @@ type SettingsDialog(conv: string -> string) =
     member _.RefreshValues () =
         refresh ()
 
-    // Shows the settings and the list of the properties again (after a load, Add, Delete...).
-    // Later, from the message loop: a switch is made by the ComboBox of the properties in its
+    // Shows the settings and the list of the profiles again (after a load, Add, Delete...).
+    // Later, from the message loop: a switch is made by the ComboBox of the profiles in its
     // handler. Not made yet (no handle): Show refreshes it. after: run once it is refreshed (at once
     // if there is nothing to refresh).
     // A number being typed is dropped now, not by the refresh: what comes before it would set the
@@ -2837,7 +2837,7 @@ type SettingsDialog(conv: string -> string) =
             changedLater ()
 
     // Shows the settings again later (as RefreshAllLater), without reading the list of the
-    // properties again, nor dropping a number being typed: e.g. after a Reload that could not read
+    // profiles again, nor dropping a number being typed: e.g. after a Reload that could not read
     // the file (nothing has been loaded)
     member _.RefreshLater () =
         if form.IsHandleCreated then form.BeginInvoke(Action(fun () -> if not form.IsDisposed then refresh ())) |> ignore
@@ -2862,7 +2862,7 @@ type SettingsDialog(conv: string -> string) =
             // The settings may have been changed (e.g. Reload) or the language since it was shown.
             // Not before the first show: Load sets the texts (measured with the handle of the dialog).
             if form.IsHandleCreated then retext ()
-            // The focus on the list of the pages, not on the properties (the first control): its
+            // The focus on the list of the pages, not on the profile (the first control): its
             // text would be shown selected, as if it were to be changed
             navButtons |> Seq.tryFind (fun b -> b.Checked) |> Option.iter (fun b -> form.ActiveControl <- b)
             // Shown again where it was closed: not if that display is gone (e.g. disconnected),

@@ -75,15 +75,15 @@ let private obj' (items: (string * JsonNode) list): JsonNode =
     for (k: string), v in items do o.[k] <- v
     o
 
-// In a folder of its own (Properties.USER_DIR)
+// In a folder of its own (Settings.USER_DIR)
 let private inFolder (test: string -> unit) =
     reset DataID.RightDrag DataID.None
     let dir = Directory.CreateTempSubdirectory("W10Wheel.Tests-settings-").FullName
-    let before = Properties.USER_DIR
-    Properties.USER_DIR <- dir
+    let before = Settings.USER_DIR
+    Settings.USER_DIR <- dir
     try test dir
     finally
-        Properties.USER_DIR <- before
+        Settings.USER_DIR <- before
         Directory.Delete(dir, true)
 
 [<Theory; MemberData(nameof migrateSamples)>]

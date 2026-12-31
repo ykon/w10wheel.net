@@ -388,7 +388,7 @@ let private userDir = lazy (
     dir)
 
 let private initialized = lazy (
-    Properties.USER_DIR <- userDir.Value
+    Settings.USER_DIR <- userDir.Value
     // Light, as the tests start (Application.SetColorMode is not called), whatever Windows is
     Ctx.ForTests.setWindowsColorMode Windows.Forms.SystemColorMode.Classic
     installHost ()
@@ -757,7 +757,7 @@ let DEFAULT = Settings.DEFAULT_PROFILE
 let settingsPath () = Settings.getPath ()
 
 let deleteFiles () =
-    for f in Directory.GetFiles(Properties.USER_DIR) do
+    for f in Directory.GetFiles(Settings.USER_DIR) do
         File.SetAttributes(f, FileAttributes.Normal)
         File.Delete f
 

@@ -58,23 +58,23 @@ let private JapaneseMessage =
 
         "Failed mouse hook install", "マウスフックのインストールに失敗しました";
         "Failed keyboard hook install", "キーボードフックのインストールに失敗しました";
-        "Properties does not exist", "設定ファイルが存在しません";
+        "The profile does not exist", "プロファイルが存在しません";
         "Unknown Command", "不明なコマンド";
         "Command Error", "コマンドのエラー";
-        "Specify the name of the properties", "設定ファイル名を指定してください";
+        "Specify the name of the profile", "プロファイル名を指定してください";
 
         "Error", "エラー";
         "Stopped", "停止中";
         "Runnable", "実行中";
 
-        "Properties Name", "設定ファイル名";
-        "Add Properties", "設定ファイル追加";
-        "Contains characters not allowed in file names", "ファイル名に使えない文字が含まれています";
+        "Profile Name", "プロファイル名";
+        "Add Profile", "プロファイル追加";
+        "Contains characters that cannot be used", "使えない文字が含まれています";
         "Spaces at either end cannot be used", "前後に空白は使えません";
         "Cannot start with --", "先頭に -- は使えません";
         "Default cannot be used", "Default は使えません";
         "The name is too long", "名前が長すぎます";
-        "Properties of this name already exist", "この名前の設定ファイルは既に存在します";
+        "A profile of this name already exists", "この名前のプロファイルは既に存在します";
         "OK", "OK";
         "Cancel", "キャンセル";
         "Name Error", "名前のエラー";
@@ -131,11 +131,11 @@ let private JapaneseMessage =
         "Mouse trigger", "マウスのトリガー";
         "Enabled", "有効";
         "Changes are applied and saved at once", "変更はすぐに反映・保存されます";
-        "The properties file could not be read: changes are not saved", "設定ファイルを読み込めませんでした (変更は保存されません)";
-        "The changes could not be saved to the properties file", "設定ファイルに保存できませんでした";
+        "The settings file could not be read: changes are not saved", "設定ファイルを読み込めませんでした (変更は保存されません)";
+        "The changes could not be saved to the settings file", "設定ファイルに保存できませんでした";
         "The changes could not be saved", "変更を保存できませんでした";
         "Restarting loses the changes that could not be saved.", "再起動すると、保存できなかった変更は失われます。";
-        "The properties file could not be read", "設定ファイルを読み込めませんでした";
+        "The settings file could not be read", "設定ファイルを読み込めませんでした";
         "The settings file is of a newer version", "新しいバージョンの設定ファイルです";
         "The settings file is of a newer version: changes are not saved", "新しいバージョンの設定ファイルです (変更は保存されません)";
         "Close", "閉じる";
@@ -209,7 +209,7 @@ let private JapaneseMessage =
         "A move above this switches the direction (Switching)", "この値を超える移動で方向を切り替えます (切り替え)";
 
         "Trigger", "トリガー";
-        // The names of the mouse triggers stay English, as in the Readme and the properties
+        // The names of the mouse triggers stay English, as in the Readme and the settings file
         // (LRTrigger...): only what is in parentheses is translated
         "LR (Left <<-->> Right)", "LR (左 <<-->> 右)";
         "Left (Left -->> Right)", "Left (左 -->> 右)";
@@ -345,7 +345,7 @@ let private JapaneseMessage =
         "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)",
             "横ホイールで横スクロールしないプログラムです (エクスプローラーなど)\n横スクロールをスクロールバーの操作 (WM_HSCROLL) として送ります";
 
-        "Properties", "設定ファイル";
+        "Profile", "プロファイル";
         "Reload", "再読み込み";
         "Open Dir", "フォルダを開く";
         "Add", "追加";
@@ -376,7 +376,7 @@ let private JapaneseMessage =
         "Could not check for updates", "更新を確認できませんでした";
         "Release page", "リリースのページ";
 
-        "Delete these properties?", "この設定ファイルを削除しますか？";
+        "Delete this profile?", "このプロファイルを削除しますか？";
         "Reset all the settings to their defaults?", "すべての設定を既定値に戻しますか？";
         "The language and the custom table are kept.", "言語とカスタムテーブルの内容は変わりません。";
 

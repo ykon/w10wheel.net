@@ -5,8 +5,8 @@
  * Licensed under the MIT License.
  *)
 
-// The settings of the scroll by program (ProgramSettings, Ctx.programSettings): their file, and the
-// scroll of a program with settings of its own (Windows.initScroll)
+// The settings of the scroll by program (ProgramSettings, Ctx.programSettings): those in the
+// file of an older version (OldSettings), and the scroll of a program with settings of its own (Windows.initScroll)
 
 open System
 open System.IO
@@ -22,22 +22,24 @@ let private ALL =
     { horizontalScroll = Some false; verticalScrollSpeed = Some 50; horizontalScrollSpeed = Some 200
       inertialScroll = Some true; realWheelMode = Some false }
 
-// The file
+// The file of an older version
+
+let private parse (lines: string[]) = OldSettings.parsePrograms lines
 
 [<Fact>]
-let ``the lines written are read back as the same programs, in their order`` () =
+let ``the programs of an old file are read in their order`` () =
     let programs =
         [| APP, ALL
            @"C:\Apps\a#b [x]\c=d].exe", { noOverrides with realWheelMode = Some true }
            "aumid:" + UWP_APP, noOverrides
            // Not an .exe (LibreOffice)
            @"C:\Program Files\LibreOffice\program\soffice.bin", { noOverrides with verticalScrollSpeed = Some 55 } |]
-    let lines = toLines programs
-    Assert.Equal<(string * Overrides)[]>(programs, parse lines)
-    Assert.Equal<string[]>(
+    Assert.Equal<(string * Overrides)[]>(programs, parse
         [| "[" + APP + "]"; "horizontalScroll=false"; "verticalScrollSpeed=50"; "horizontalScrollSpeed=200"
-           "inertialScroll=true"; "realWheelMode=false" |], lines.[..5])
-    Assert.Empty(toLines [||])
+           "inertialScroll=true"; "realWheelMode=false"; ""
+           @"[C:\Apps\a#b [x]\c=d].exe]"; "realWheelMode=true"; ""
+           "[aumid:" + UWP_APP + "]"; ""
+           @"[C:\Program Files\LibreOffice\program\soffice.bin]"; "verticalScrollSpeed=55" |])
     Assert.Empty(parse [||])
 
 [<Fact>]
@@ -370,7 +372,7 @@ let ``a program that is not an .exe is found by its path`` () =
     let fullPathOfProcess = Host.fullPathOfProcess
     Host.fullPathOfProcess <- (fun _ -> Some path)
     try
-        Ctx.programSettings.SetPrograms (parse [| "[" + path.ToLowerInvariant() + "]"; "verticalScrollSpeed=50" |])
+        Ctx.programSettings.SetPrograms [| path.ToLowerInvariant(), { noOverrides with verticalScrollSpeed = Some 50 } |]
         Assert.Equal<int list>([ -5 ], fst (inProgram [ 0, 10 ]))
     finally
         Host.fullPathOfProcess <- fullPathOfProcess

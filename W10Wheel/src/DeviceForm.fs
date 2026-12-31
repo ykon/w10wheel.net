@@ -16,7 +16,7 @@ open DialogParts
 let mutable internal showErrorPage: Form -> TaskDialogPage -> unit =
     fun form page -> TaskDialog.ShowDialog(form, page, TaskDialogStartupLocation.CenterOwner) |> ignore
 
-// The dialog of what belongs to the devices, common to all the properties, apart from SettingsDialog:
+// The dialog of what belongs to the devices, common to all the profiles, apart from SettingsDialog:
 // a tab for which of them scroll (set and stored at once), and one for the remapping of their buttons
 // (at Apply). Built at 96 DPI and scaled by WinForms PerMonitorV2, following SettingsForm / MessageForm.
 
@@ -203,7 +203,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
     let tips = new ToolTip(AutoPopDelay = 20000, InitialDelay = 500)
 
-    let NOT_SAVED = "The changes could not be saved to the properties file"
+    let NOT_SAVED = "The changes could not be saved to the settings file"
     let INVALID_REMAPPING = "Invalid remapping in the settings file: remapping is disabled"
     // The last Apply could not be written, and there are changes left
     let mutable notSaved = false
