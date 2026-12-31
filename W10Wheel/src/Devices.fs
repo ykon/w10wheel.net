@@ -217,11 +217,12 @@ let received (time: uint32) (m: Host.RawMouse): unit =
             tellChanged ()
     // The downs and the ups, in pairs from the first bit
     if m.buttons &&& 0x3FFus <> 0us then
+        // RawInput tells the physical button, the hook the one after the exchange of Windows (read each
+        // time: it can be changed), of the left and the right
+        let swapped = m.buttons &&& 0xFus <> 0us && Host.areButtonsSwapped ()
         for i in 0 .. Remap.BUTTON_COUNT - 1 do
             let down = WinAPI.RawInput.RI_MOUSE_BUTTON_1_DOWN <<< (2 * i)
-            // RawInput tells the physical button, the hook the one after the exchange of Windows (read
-            // each time: it can be changed)
-            let button = if i < 2 && Host.areButtonsSwapped () then 1 - i else i
+            let button = if i < 2 && swapped then 1 - i else i
             if m.buttons &&& down <> 0us then
                 addRecord { button = button; isDown = true; device = m.device; time = time }
             if m.buttons &&& (down <<< 1) <> 0us then
