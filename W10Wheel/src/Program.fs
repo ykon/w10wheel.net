@@ -223,8 +223,6 @@ let main argv =
     InputThread.start (fun () -> RawInput.createWindow ())
 
     Ctx.applySettings ()
-    Remap.load ()
-    Ctx.loadDevices ()
     Ctx.setSystemTray ()
     match InputThread.invoke WinHook.setMouseHook with
     | Some(err) ->

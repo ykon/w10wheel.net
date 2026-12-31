@@ -476,6 +476,79 @@ let ``Default is not written by leaving it unchanged, then only with what has ch
         Assert.Equal<string list>([ "pollTimeout=321" ], storedSettings DEFAULT))
 
 [<Fact>]
+let ``no reload while something is being done in a dialog, the change waiting kept, nor from its button`` () =
+    withFiles [ GAME, [ "uiLanguage=en"; "pollTimeout=400" ] ] (fun () ->
+        DeviceForm.showHiddenForTests <- true
+        try
+            withDialog (fun d ->
+                Ctx.showDeviceDialog ()
+                pump ()
+                let devices = Ctx.ForTests.deviceDialog ()
+                let reloadButton = all d.Form |> Seq.find (fun c -> (c :? Windows.Forms.Button) && c.Text = "Reload") :?> Windows.Forms.Button
+                let send () = W10Message.ForTests.receive W10Message.W10_MESSAGE_RELOAD_PROP
+                // Refused, and not run if it was taken before
+                let refused (busy: Form) =
+                    EnableWindow(busy.Handle, false) |> ignore
+                    try
+                        Assert.True(Ctx.isReloadBlocked ())
+                        Assert.Equal(0n, send ())
+                        Ctx.reloadProperties ()
+                        Assert.Equal(400, Ctx.getPollTimeout ())
+                    finally
+                        EnableWindow(busy.Handle, true) |> ignore
+                try
+                    writeProfile GAME [ "uiLanguage=en"; "pollTimeout=350" ]
+                    refused d.Form
+                    refused devices.Form
+                    // Only that of the settings dialog keeps the profile from being switched
+                    EnableWindow(devices.Form.Handle, false) |> ignore
+                    Assert.False(Ctx.isSwitchBlocked ())
+
+                    // The button, with a number just changed: stored as if it had not been pressed
+                    let before = popupsShown
+                    (timeoutBox d).Value <- 321M
+                    reloadButton.PerformClick()
+                    Assert.Equal(before + 1, popupsShown)
+                    Assert.Equal(321, Ctx.getPollTimeout ())
+                    pumpFor 500
+                    Assert.Contains("pollTimeout=321", storedSettings GAME)
+
+                    // Refused after one that failed: still not stored
+                    EnableWindow(devices.Form.Handle, true) |> ignore
+                    do
+                        use _f = lockSettings ()
+                        Ctx.reloadProperties ()
+                    EnableWindow(devices.Form.Handle, false) |> ignore
+                    reloadButton.PerformClick()
+                    Ctx.ForTests.setNumber DataID.pollTimeout 322
+                    Ctx.storeProperties ()
+                    Assert.Contains("pollTimeout=321", storedSettings GAME)
+                    EnableWindow(devices.Form.Handle, true) |> ignore
+
+                    // UAC answered: nothing to be shown either
+                    Ctx.ForTests.setRestarting true
+                    Assert.False(Ctx.ForTests.canReloadFromDialog ())
+                    Ctx.ForTests.setRestarting false
+                    Assert.False(Ctx.isReloadBlocked ())
+                    // Its own button holds the mouse while it is clicked
+                    reloadButton.Capture <- true
+                    Assert.True(Ctx.isReloadBlocked ())
+                    Assert.True(Ctx.ForTests.canReloadFromDialog ())
+                    reloadButton.Capture <- false
+                    writeProfile GAME [ "uiLanguage=en"; "pollTimeout=360" ]
+                    Assert.Equal(1n, send ())
+                    pump ()
+                    Assert.Equal(360, Ctx.getPollTimeout ())
+                    writeProfile GAME [ "uiLanguage=en"; "pollTimeout=370" ]
+                    reloadButton.PerformClick()
+                    Assert.Equal(370, Ctx.getPollTimeout ())
+                finally
+                    (devices :> IDisposable).Dispose()
+                    Ctx.ForTests.forgetDialogs ())
+        finally
+            DeviceForm.showHiddenForTests <- false)
+
+[<Fact>]
 let ``no switch until the error of the settings not read at startup is closed, nor after`` () =
     withFiles [ GAME, [ "uiLanguage=en" ]; "Test", [ "uiLanguage=en" ] ] (fun () ->
         Settings.ForTests.reset ()

@@ -1076,6 +1076,7 @@ let private retextSettingsDialog () = settingsDialog |> Option.iter (fun d -> d.
 let private retextDeviceDialog () = deviceDialog |> Option.iter (fun d -> d.RetextLater())
 let private refreshDeviceAdmin () = deviceDialog |> Option.iter (fun d -> d.RefreshAdminState())
 let private refreshDeviceDialog () = deviceDialog |> Option.iter (fun d -> d.RefreshState())
+let private isDeviceDialogBusy () = deviceDialog |> Option.exists (fun d -> d.IsBusy)
 
 // Called with whether the trigger has changed (not on every properties load)
 let mutable private changeTrigger: (bool -> unit) = (fun _ -> ())
@@ -1529,28 +1530,35 @@ let setEndWaitIfExcluded f = endWaitIfExcluded <- f
 let mutable private endWait: unit -> unit = ignore
 let setEndWait f = endWait <- f
 
-// The settings of the devices (DeviceSettings), common to all the properties: at startup only, not by a
-// load of the properties
-let loadDevices (): unit =
-    DeviceSettings.load ()
-    InputThread.invoke Remap.devicesChanged
-
 // The devices connected read again, after a resume or an unlock (SessionEvents)
 let refreshDevices (): unit = InputThread.invoke Devices.refresh
 
-// A change of the settings of the devices by their dialog. Scroll mode and the double trigger's wait
-// end: they were started with the devices as they were.
-let private changeDevices (change: unit -> unit): unit =
+// Scroll mode and the double trigger's wait ended, then a change of the settings of the devices made, on
+// the input thread: they were started with the devices as they were
+let private changeDevicesWith (change: unit -> unit): unit =
     InputThread.invoke (fun () ->
         endWait ()
         exitScrollMode ()
-        change ()
+        change ())
+
+// The mappings of the buttons and the settings of the devices, common to all the profiles, as they are in
+// the document (at startup, a Reload): always applied as changed
+let private applyDevices (): unit =
+    changeDevicesWith (Remap.load (Settings.getDocument ()))
+
+// A change of the settings of the devices by their dialog
+let private changeDevices (devices: DeviceSettings.Device[]): unit =
+    changeDevicesWith (fun () ->
+        DeviceSettings.apply devices
         // The trigger takes the button of a device or not any more: its mapping may stop or work again
         // (the dialog is told: Devices.setChanged)
         Remap.devicesChanged ())
 
 // Whether the device of an ID is used for scrolling
-let private setDeviceScroll (id: string) (b: bool): unit = changeDevices (fun () -> DeviceSettings.setScroll id b)
+let private setDeviceScroll (id: string) (b: bool): unit =
+    let root = Settings.getDocument ()
+    Settings.setScroll root id b
+    changeDevices (DeviceSettings.read root)
 
 // The lists of programs of the selected profile set as one step on the input thread, with the double
 // trigger's wait ended where excluded now, and scroll mode left: a trigger pressed since applyProfile has
@@ -1642,6 +1650,7 @@ let mutable private startupHookError: string option = None
 
 // At startup, after readSettings: the default values if the settings file could not be read
 let applySettings (): unit =
+    applyDevices ()
     startupHookError <- applyProfile ()
 
 // A profile of the document selected and applied. The error of the keyboard hook is shown at the end,
@@ -1658,31 +1667,33 @@ let private loadProfile (name: string): unit =
     | None -> refreshSettingsDialog()
 
 // The changes stored in the settings file: if they cannot be, they stay in the document, and are with the
-// next change (Settings.store). The settings of the devices too.
+// next change (Settings.store). The dialog of the devices tells it too.
 let storeProperties () =
-    let wasUnstored = (DeviceSettings.getStoreError ()).IsSome
-    DeviceSettings.store ()
-    if wasUnstored then refreshDeviceDialog ()
+    let isFailed () = (Settings.getStoreError ()).IsSome
+    let wasFailed = isFailed ()
     writeChanges ()
     Settings.store ()
+    if isFailed () <> wasFailed then refreshDeviceDialog ()
 
 // Reload, --sendReloadProp: the settings file read again, the selected profile looked up in it (Default if
-// it is not there any more). If it cannot be read, the settings stay as they are, with a number being
-// typed and a change waiting to be stored, and nothing is stored until it can (Settings.load): why is
-// returned. The settings dialog tells it at its bottom; only Reload shows it (--sendReloadProp: nothing
-// has changed).
+// it is not there any more), and the dialog of the devices showing what was read. If it cannot be read, the
+// settings stay as they are, with a number being typed, a change waiting to be stored, and what was not
+// applied in the dialog of the devices, and nothing is stored until it can (Settings.load): why is
+// returned. The dialogs tell it at their bottom; only Reload shows it (--sendReloadProp: nothing has
+// changed).
 let private tryReloadProperties (): Settings.LoadError option =
     match Settings.load migrate with
     | Ok () ->
+        applyDevices ()
+        // Before the profile: a change of its language sets the texts of what is shown
+        deviceDialog |> Option.iter (fun d -> d.ShowLoaded())
         Settings.findProfile (Settings.getDocument ()) (getSelectedProperties())
         |> Option.defaultValue Settings.DEFAULT_PROFILE |> loadProfile
         None
     | Error e ->
         refreshSettingsLater ()
+        refreshDeviceDialog ()
         Some e
-
-let reloadProperties () =
-    tryReloadProperties () |> ignore
 
 let private openPropertiesDir () =
     Dialog.shellOpen Properties.USER_DIR
@@ -1810,13 +1821,12 @@ let private unstoredReason (): string option =
         | Some e -> Some(snd (loadErrorTexts e))
         | None -> Settings.getStoreError () |> Option.map (fun e -> e.Message)
     else
-        DeviceSettings.getStoreError () |> Option.map (fun e -> e.Message)
+        None
 
-// After storeProperties, before restarting: true if no change is left not stored (of the devices too), else
-// whether to go on and lose them (e.g. a read-only file, or one that could not be read), asked with why
-// they could not be stored. Modal to owner (a dialog of W10Wheel).
+// After storeProperties, before restarting: true if no change is left not stored, else whether to go on and
+// lose them (e.g. a read-only file, or one that could not be read), asked with why they could not be stored. Modal to owner (a dialog of W10Wheel).
 let private confirmUnstoredLoss (owner: IWin32Window) =
-    if not (Settings.isUnstored ()) && not (DeviceSettings.isUnstored ()) then
+    if not (Settings.isUnstored ()) then
         true
     else
         let why = unstoredReason () |> Option.map (fun text -> text + "\n")
@@ -2115,6 +2125,21 @@ let switchPropertiesTo (name: string) =
     if not (isExitRequested ()) && not (isSwitchBlocked ()) && name <> getSelectedProperties() then
         switchProperties name
 
+// Whether the settings file cannot be read again now (--sendReloadProp): as a switch, nor while something is
+// being done in the dialog of the devices, whose settings are read again too
+let isReloadBlocked () =
+    isSwitchBlocked () || isDeviceDialogBusy ()
+
+// The same for the button Reload of the settings dialog, which holds the mouse itself while it is clicked:
+// what is open over the dialog of the devices is brought to the front then
+let private canReloadFromDialog (): bool =
+    let isBlocked = switchHolds > 0 || restarting || isDeviceDialogBusy ()
+    if isBlocked then deviceDialog |> Option.iter (fun d -> d.ShowPopup())
+    not isBlocked
+
+let reloadProperties () =
+    if not (isExitRequested ()) && not (isReloadBlocked ()) then tryReloadProperties () |> ignore
+
 // Not None: it is Mouse unchecked in the settings dialog
 let private triggerItems =
     [DataID.LR, DataID.LR + " (Left <<-->> Right)";
@@ -2275,7 +2300,7 @@ let private createSettingsDialog () =
                                        dialog.RestorePending ()
                                        let heading, why = loadErrorTexts e
                                        showMessage TaskDialogIcon.Error dialog.Owner heading why)),
-                               dropPending = true)
+                               dropPendingIf = canReloadFromDialog)
     dialog.AddBottomButton("Reset to defaults", (fun () -> resetSettings dialog.Owner))
     // Instead of the hint that the changes are stored (storeStatus)
     dialog.Status <- (fun () ->
@@ -2646,10 +2671,12 @@ let private removeDevice (owner: IWin32Window) (id: string): bool =
     let remove () =
         InputThread.invoke (fun () ->
             let canRemove = not (Devices.mayBeConnected id)
-            if canRemove then changeDevices (fun () -> DeviceSettings.remove id)
+            if canRemove then
+                changeDevices (DeviceSettings.getDevices () |> Array.filter (fun d -> not (DeviceSettings.sameId d.id id)))
             canRemove)
     if confirm owner (convLang "Delete the settings of this device?") shown (convLang "Delete") && remove () then
-        DeviceSettings.store ()
+        Settings.removeDevice (Settings.getDocument ()) id
+        Settings.store ()
         refreshSettingsLater ()
         true
     else false
@@ -2661,7 +2688,7 @@ let private createDeviceDialog () =
         // Stored at once, and the settings dialog tells if the trigger stops a mapping now
         setScroll = (fun id b ->
             setDeviceScroll id b
-            DeviceSettings.store ()
+            Settings.store ()
             refreshSettingsLater ()),
         onApplied = refreshSettingsLater,
         removeDevice = removeDevice)
@@ -2986,6 +3013,11 @@ module internal ForTests =
     let setPaused (b: bool) = Pause.SetModeCore b
     // The settings file (in Properties.USER_DIR)
     let reloadProperties () = (tryReloadProperties ()).IsNone
+    let canReloadFromDialog () = canReloadFromDialog ()
+    // Only the mappings and the settings of the devices of the settings file, read as at a start
+    let loadDevices () =
+        Settings.load migrate |> ignore
+        applyDevices ()
     let setDeviceScroll (id: string) (b: bool) = setDeviceScroll id b
     // Add with a name, and Delete of the selected properties (its confirmation: Host.showTaskDialog)
     let addProperties (name: string) = addPropertiesWith (fun () -> Some name)

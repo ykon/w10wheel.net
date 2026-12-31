@@ -448,9 +448,6 @@ let ``the old files are migrated at startup, and W10Wheel runs with them`` (samp
         Assert.Equal(text, (match Settings.load (OldSettings.migrate machine) with
                             | Ok () -> Settings.toText (Settings.getDocument ())
                             | Error e -> failwithf "%A" e))
-        // The button remapping is still read from its file
-        Remap.load ()
-        Assert.Equal(Remap.getConfig (), Remap.readCommonIn (Settings.getDocument ()) |> Result.defaultWith (fun _ -> Remap.defaultConfig ())))
+        Assert.Equal(Remap.readCommonIn (Settings.getDocument ()) |> Result.defaultWith (fun _ -> Remap.defaultConfig ()), Remap.getConfig ()))
     // The default values again, for the tests after
     loadEmpty ()
-    Remap.load ()

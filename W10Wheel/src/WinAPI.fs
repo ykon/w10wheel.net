@@ -356,6 +356,13 @@ extern nativeint GetAncestor(nativeint hWnd, uint32 gaFlags)
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool IsWindowEnabled(nativeint hWnd)
 
+// The last active of a window and those it owns (e.g. a question over it)
+[<DllImport("user32.dll")>]
+extern nativeint GetLastActivePopup(nativeint hWnd)
+
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool SetForegroundWindow(nativeint hWnd)
+
 // The window of this thread that has captured the mouse, 0 if none
 [<DllImport("user32.dll")>]
 extern nativeint GetCapture()

@@ -645,6 +645,8 @@ let mutable private loaded = false
 let mutable private everLoaded = false
 let mutable private loadError: LoadError option = None
 let mutable private storeError: exn option = None
+// How many times the file was written, for the dialogs: whether it could be since an error
+let mutable private writes = 0
 // The text of the document as it was read or stored, not that of the file (another version writes the same
 // values in another way). None: not stored yet (made of the files of an older version).
 let mutable private stored: string option = Some(toText document)
@@ -652,6 +654,7 @@ let mutable private stored: string option = Some(toText document)
 let getDocument (): JsonObject = document
 let getLoadError (): LoadError option = loadError
 let getStoreError (): exn option = storeError
+let getWrites (): int = writes
 let isEverLoaded (): bool = everLoaded
 // Also the changes made while the file cannot be read
 let isUnstored (): bool = stored <> Some(toText document)
@@ -683,6 +686,7 @@ let store (): unit =
         if stored <> Some text then
             try
                 AtomicFile.write (getPath ()) (Encoding.UTF8.GetBytes text)
+                writes <- writes + 1
                 stored <- Some text
                 storeError <- None
             with e ->
@@ -700,7 +704,9 @@ let tryStore (change: JsonObject -> unit): Result<unit, exn> =
         let changed = document.DeepClone().AsObject()
         change changed
         let text = toText changed
-        if stored <> Some text then AtomicFile.write (getPath ()) (Encoding.UTF8.GetBytes text)
+        if stored <> Some text then
+            AtomicFile.write (getPath ()) (Encoding.UTF8.GetBytes text)
+            writes <- writes + 1
         document <- changed
         stored <- Some text
         storeError <- None

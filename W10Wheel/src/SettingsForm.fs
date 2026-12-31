@@ -2037,7 +2037,7 @@ type SettingsDialog(conv: string -> string) =
     // A number has been changed, to be stored a little later (changedLater)
     let changedTimer = new System.Windows.Forms.Timer(Interval = 300)
 
-    // A change waiting to be stored, dropped by the button being clicked (dropPending): it waits
+    // A change waiting to be stored, dropped by the button being clicked (dropPendingIf): it waits
     // again if RestorePending is called (e.g. Reload could not read the file)
     let mutable dropped = false
 
@@ -2728,18 +2728,23 @@ type SettingsDialog(conv: string -> string) =
             retext = (fun () -> reload false) }
         top.Controls.Add(cb)
 
-    // dropPending: the change waiting to be stored is not stored (Reload: storing would write the
+    // dropPendingIf: the change waiting to be stored is not stored (Reload: storing would write the
     // settings over the file edited outside W10Wheel, which is about to be read); onClick makes it
-    // wait again if nothing could be read (RestorePending)
-    member _.AddPropertiesButton (engText: string, onClick: unit -> unit, ?enabled: unit -> bool, ?dropPending: bool) =
+    // wait again if nothing could be read (RestorePending). If it is false when the button is pressed,
+    // nothing is done, and the change waits as it did.
+    member _.AddPropertiesButton (engText: string, onClick: unit -> unit, ?enabled: unit -> bool, ?dropPendingIf: unit -> bool) =
         let b = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left)
+        let click () = try onClick () finally dropped <- false
         b.Click.Add(fun _ ->
-            if defaultArg dropPending false then
-                dropped <- changedTimer.Enabled
-                changedTimer.Stop()
-            else
+            match dropPendingIf with
+            | None ->
                 flushChanged ()
-            try onClick () finally dropped <- false)
+                click ()
+            | Some canDrop ->
+                if canDrop () then
+                    dropped <- changedTimer.Enabled
+                    changedTimer.Stop()
+                    click ())
         register {
             refresh = (fun () -> enabled |> Option.iter (fun f -> b.Enabled <- f()))
             retext = (fun () -> b.Text <- conv engText) }
@@ -2769,15 +2774,9 @@ type SettingsDialog(conv: string -> string) =
             commitNumbers form
             flushChanged ()
 
-    // Whether another window is open over the dialog (a question, an error, the choice of a file...:
-    // Windows disables the dialog then, which Enabled does not tell), or a mouse button is held in it
-    // (e.g. the drag of a slider, a button of a number): what is being done would go on with other
+    // Whether something is being done in the dialog (DialogParts.isBusy): it would go on with other
     // properties if they were switched meanwhile
-    member _.IsBusy =
-        form.IsHandleCreated
-        && (not (WinAPI.IsWindowEnabled(form.Handle))
-            || (let captured = WinAPI.GetCapture()
-                captured <> IntPtr.Zero && WinAPI.GetAncestor(captured, 2u) = form.Handle)) // GA_ROOT
+    member _.IsBusy = isBusy form
 
     // The page of engText (as given to AddPage) chosen, e.g. About from the tray menu: before Show,
     // also the first time (Show puts the focus on the item chosen). If the dialog is shown, its
@@ -2830,7 +2829,7 @@ type SettingsDialog(conv: string -> string) =
         else
             after ()
 
-    // From the onClick of a button that drops the change waiting to be stored (dropPending): it
+    // From the onClick of a button that drops the change waiting to be stored (dropPendingIf): it
     // waits again, stored as it would have been (nothing if there was none)
     member _.RestorePending () =
         if dropped then

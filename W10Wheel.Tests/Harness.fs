@@ -75,6 +75,9 @@ let private OTHER_PROGRAM = @"C:\Apps\app.exe"
 let private EXCLUDED_WINDOW = nativeint 2
 let private OTHER_WINDOW = nativeint 1
 
+// The times a window open over another one was brought to the front (Host.showPopupOf)
+let mutable popupsShown = 0
+
 // The apps (Apps): a UWP app, its frame (of ApplicationFrameHost.exe, the top-level window) with
 // its CoreWindow in it (of the app's process), and a packaged program (its path in WindowsApps,
 // changed at its updates). A window's process is its handle.
@@ -276,6 +279,7 @@ let private installHost () =
         dialogsShown.Add page.Heading
         let first = answerDialog page
         page.Buttons.[if first then 0 else page.Buttons.Count - 1])
+    Host.showPopupOf <- (fun _ -> popupsShown <- popupsShown + 1)
     Host.getAsyncKeyState <- (fun vk -> lock keysDown (fun () -> if keysDown.Contains vk then 0x8000s else 0s))
     Host.setSystemCursor <- (fun _ _ -> Interlocked.Increment(&cursorChanges) |> ignore)
     Host.restoreSystemCursors <- (fun () -> true)
@@ -506,6 +510,7 @@ let clockTime () = int (tickTime ())
 let setTickStep (ms: float) = tickStep <- ms
 let setTickRate (rate: float) = tickRate <- rate
 let glideTimerRunning () = glideTimer.IsSome
+let waitTimerRunning () = waitTimer.IsSome
 // A tick of the timer of the inertial scroll, if it is running
 let glideTicks () = glideTimer |> Option.iter (fun tick -> tick ())
 
@@ -522,7 +527,7 @@ let reset (trigger: string) (targetVK: string) =
     failSendInput <- (fun _ -> false)
     Ctx.ForTests.setPaused false
     Host.isAdmin <- (fun () -> true)
-    DeviceSettings.ForTests.setExcluded []
+    Settings.ForTests.reset ()
     Remap.ForTests.reset ()
     Ctx.inputLost ()
     Devices.ForTests.reset ()
@@ -822,3 +827,52 @@ let lockSettings () = new FileStream(settingsPath (), FileMode.Open, FileAccess.
 
 let setSettingsReadOnly (b: bool) =
     File.SetAttributes(settingsPath (), if b then FileAttributes.ReadOnly else FileAttributes.Normal)
+
+// The mappings and the devices, as lines: "key=value", those of a device after its ID in brackets
+
+let private setLine (o: JsonObject) (line: string) =
+    let key, text = line.Substring(0, line.IndexOf '='), line.Substring(line.IndexOf '=' + 1)
+    o.[key] <- (try JsonNode.Parse text with _ -> JsonValue.Create text)
+
+let private lineOf (key: string) (node: JsonNode) = sprintf "%s=%s" key (node.ToJsonString().Trim('"'))
+
+let private setDevicesIn (root: JsonObject) (lines: string list) =
+    let devices = JsonArray()
+    for line in lines do
+        if line.StartsWith '[' then
+            let o = JsonObject()
+            o.["id"] <- JsonValue.Create(line.Trim('[', ']'))
+            devices.Add(o :> JsonNode)
+        elif line <> "" then
+            setLine (devices.[devices.Count - 1].AsObject()) line
+    root.["devices"] <- devices
+
+// In the file
+let writeRemap (lines: string list) =
+    editSettings (fun root ->
+        let remap = JsonObject()
+        for line in lines do setLine remap line
+        root.["remap"] <- remap)
+let writeDevices (lines: string list) = editSettings (fun root -> setDevicesIn root lines)
+
+let private partIn (name: string) =
+    readDocument () |> Option.bind (fun root -> Option.ofObj root.[name])
+let storedRemap (): string list =
+    match partIn "remap" with
+    | Some node -> [ for p in node.AsObject() -> lineOf p.Key p.Value ]
+    | None -> []
+let storedDevices (): string list =
+    match partIn "devices" with
+    | Some node ->
+        [ for device in node.AsArray() do
+            for p in device.AsObject() -> if p.Key = "id" then sprintf "[%s]" (p.Value.GetValue<string>()) else lineOf p.Key p.Value ]
+    | None -> []
+
+// In use and in the document, not in the file
+let setDevices (lines: string list) =
+    setDevicesIn (Settings.getDocument ()) lines
+    InputThread.invoke (fun () ->
+        DeviceSettings.apply (DeviceSettings.read (Settings.getDocument ()))
+        Remap.devicesChanged ())
+// The devices not used for scrolling
+let setExcluded (ids: string list) = setDevices (ids |> List.collect (fun id -> [ sprintf "[%s]" id; "scroll=false" ]))

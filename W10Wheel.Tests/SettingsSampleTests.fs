@@ -184,15 +184,14 @@ let ``the values used are those of the samples`` (sample: string) =
         assertSame (get expected "remap" |> Option.defaultWith (fun () -> jsonOf (fileOf "read" "defaults" "expected.json") |> fun e -> e.["remap"])) remap
         let isOn = match common with Ok c -> c.enabled | _ -> false
         let devices =
-            [| for id, device in Settings.getDevices root do
-                let struct (choice, targets, isInvalid) = Remap.readDeviceIn isOn device
+            [| for device in DeviceSettings.read root do
                 let remap, targets =
-                    match choice with
-                    | _ when isInvalid -> "invalid", []
-                    | Remap.Choice.Common -> "common", []
-                    | Remap.Choice.Off -> "none", []
-                    | Remap.Choice.Own -> "own", targetsNode targets
-                yield obj' ([ "id", str id; "scroll", (JsonValue.Create(Settings.isScroll device) :> JsonNode); "remap", str remap ] @ targets) |]
+                    match Remap.deviceMapOf isOn device with
+                    | None -> "common", []
+                    | Some { stopped = Some Remap.Stopped.InvalidFile } -> "invalid", []
+                    | Some { choice = Remap.Choice.Off } -> "none", []
+                    | Some d -> "own", targetsNode d.targets
+                yield obj' ([ "id", str device.id; "scroll", (JsonValue.Create device.isScroll :> JsonNode); "remap", str remap ] @ targets) |]
         assertSame (get expected "devices" |> Option.defaultValue (JsonArray())) (JsonArray devices)
         // Nothing is written in it by reading
         Assert.Equal(before, Settings.toText root)

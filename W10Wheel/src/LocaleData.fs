@@ -118,15 +118,10 @@ let private JapaneseMessage =
         "Own mapping", "専用のリマップ";
         "No remapping", "リマップしない";
         "Last used device: {0}", "最後に使ったデバイス: {0}";
-        "The devices file contains invalid settings: this device is not remapped", "デバイスの設定のファイルに不正な値があります (このデバイスはリマップされません)";
-        "The devices file could not be read: only the common mapping can be changed", "デバイスの設定のファイルを読み込めませんでした (変更できるのは共通のリマップだけです)";
+        "The settings file contains invalid settings: this device is not remapped", "設定ファイルに不正な値があります (このデバイスはリマップされません)";
         "Nothing was applied.", "変更は何も反映されていません。";
-        "The mappings of the devices were saved and applied, but not the common mapping nor whether remapping is enabled.",
-            "デバイス別のリマップは保存して反映しました。共通のリマップと「リマップを有効にする」の変更は反映されていません。";
         "Click Apply to save and activate changes", "「適用」を押すと設定を保存して反映します";
-        "The changes could not be saved to the remap file", "リマップ設定ファイルに保存できませんでした";
-        "The remap file could not be read: remapping is disabled", "リマップ設定ファイルを読み込めませんでした (リマップは無効です)";
-        "The remap file contains invalid settings: remapping is disabled", "リマップ設定ファイルに不正な値があります (リマップは無効です)";
+        "Invalid remapping in the settings file: remapping is disabled", "設定ファイルのリマップに不正な値があります (リマップは無効です)";
         "Do you want to save your changes?", "設定した内容を保存しますか？";
         "Discard changes and close?", "変更を破棄して閉じますか？";
         "This configuration cannot be saved. Your changes will be lost.", "この設定は保存できないため、変更内容は失われます。";
@@ -303,8 +298,8 @@ let private JapaneseMessage =
         "Not connected", "未接続";
         "Delete the settings of this device?", "このデバイスの設定を削除しますか？";
         "Devices of the same model are shown as one", "同じ機種のデバイスは1つにまとめて表示されます";
-        "The devices file could not be read: the devices cannot be changed", "デバイスの設定のファイルを読み込めませんでした (変更できません)";
-        "The changes could not be saved to the devices file", "デバイスの設定のファイルに保存できませんでした";
+        "The settings file could not be read: the devices cannot be changed", "設定ファイルを読み込めませんでした (変更できません)";
+        "The settings file is of a newer version: the devices cannot be changed", "新しいバージョンの設定ファイルです (変更できません)";
 
         "Program Settings", "プログラムごとの設定";
         "Settings by Program", "プログラムごとのスクロール設定";

@@ -67,7 +67,7 @@ let private withDialog (prepare: unit -> unit) (test: DeviceForm.DeviceDialog ->
         reset DataID.Middle DataID.None
         deleteFiles ()
         prepare ()
-        Ctx.loadDevices ()
+        Ctx.ForTests.loadDevices ()
         runOnSta (fun () ->
             DeviceForm.showHiddenForTests <- true
             SettingsForm.showHiddenForTests <- true
@@ -113,7 +113,6 @@ let private moveOf (device: nativeint) =
     deliverRaw ()
     pumpList ()
 let private always = WinAPI.RawInput.RIDEV_INPUTSINK ||| WinAPI.RawInput.RIDEV_DEVNOTIFY
-let private readFile () = File.ReadAllLines(DeviceSettings.getFilePath ()) |> List.ofArray
 
 [<Fact>]
 let ``the devices are listed on the first tab while the dialog is shown, the last one used told`` () =
@@ -151,7 +150,7 @@ let ``the devices are listed on the first tab while the dialog is shown, the las
 let ``a device turned off is stored and not a trigger, turned on not set any more`` () =
     withDialog both (fun d ->
         flip d 1
-        Assert.Equal<string list>([ sprintf "[%s]" MOUSE_ID; "scroll=false" ], readFile ())
+        Assert.Equal<string list>([ sprintf "[%s]" MOUSE_ID; "scroll=false" ], storedDevices ())
         Assert.Equal<bool list>([ true; false ], rows d |> List.map snd)
         Assert.Equal(Pass, downBy MOUSE Middle 10 10 1000)
         Assert.Equal(Pass, upBy MOUSE Middle 10 10 1100)
@@ -160,18 +159,18 @@ let ``a device turned off is stored and not a trigger, turned on not set any mor
         flip d 1
         Assert.False(isScrolling ())
         Assert.Equal(Suppress, upBy BALL Middle 10 10 1300)
-        Assert.False(File.Exists(DeviceSettings.getFilePath ()))
+        Assert.Empty(storedDevices ())
         // All of them off
         flip d 0
         flip d 1
         Assert.Equal<bool list>([ false; false ], rows d |> List.map snd)
-        Assert.Equal(4, (readFile () |> List.filter (fun l -> l <> "")).Length))
+        Assert.Equal(4, (storedDevices ()).Length))
 
 [<Fact>]
 let ``the list follows the devices connected and removed, its other rows kept`` () =
     withDialog (fun () ->
                     both ()
-                    File.WriteAllLines(DeviceSettings.getFilePath (), [ sprintf "[%s]" MOUSE_ID; "scroll=false" ])) (fun d ->
+                    writeDevices [ sprintf "[%s]" MOUSE_ID; "scroll=false" ]) (fun d ->
         let ball, mouse = (cards d).[0], (cards d).[1]
         disconnect MOUSE
         pumpList ()
@@ -200,14 +199,13 @@ let ``the list follows the devices connected and removed, its other rows kept`` 
 
 [<Fact>]
 let ``a device not connected at the start is shown by its ID`` () =
-    withDialog (fun () -> File.WriteAllLines(DeviceSettings.getFilePath (), [ sprintf "[%s]" MOUSE_ID; "scroll=false" ])) (fun d ->
+    withDialog (fun () -> writeDevices [ sprintf "[%s]" MOUSE_ID; "scroll=false" ]) (fun d ->
         Assert.Equal<(string list * bool) list>([ [ "Not connected"; MOUSE_ID ], false ], rows d))
 
 [<Fact>]
 let ``a device with nothing set in the file is not listed`` () =
     withDialog (fun () ->
-                    File.WriteAllLines(DeviceSettings.getFilePath (),
-                                       [ sprintf "[%s]" BALL_ID; ""; sprintf "[%s]" MOUSE_ID; "scroll=false" ])) (fun d ->
+                    writeDevices [ sprintf "[%s]" BALL_ID; sprintf "[%s]" MOUSE_ID; "scroll=false" ]) (fun d ->
         Assert.Equal<(string list * bool) list>([ [ "Not connected"; MOUSE_ID ], false ], rows d))
 
 // The buttons that delete, one at most for each row
@@ -220,7 +218,7 @@ let ``the settings of a device not connected are deleted by its button, once con
     let ball = [ sprintf "[%s]" BALL_ID; "remap=none" ]
     let prepare () =
         connectNamed BALL (Some BALL_ID) "Track & Ball"
-        File.WriteAllLines(DeviceSettings.getFilePath (), ball @ [ "" ] @ old)
+        writeDevices (ball @ old)
     withDialog prepare (fun d ->
         // That of the tests: set by the first reset
         let showTaskDialog = Host.showTaskDialog
@@ -241,7 +239,7 @@ let ``the settings of a device not connected are deleted by its button, once con
             answer false ignore
             press ()
             Assert.Equal<(string * string * string) list>([ "Delete the settings of this device?", MOUSE_ID, "Delete" ], asked)
-            Assert.Equal<string list>(ball @ [ "" ] @ old, readFile ())
+            Assert.Equal<string list>(ball @ old, storedDevices ())
             // Selected on the second tab, with a change not applied
             d.DeviceCombo.SelectedIndex <- 2
             d.MappingCombo.SelectedIndex <- 2
@@ -250,7 +248,7 @@ let ``the settings of a device not connected are deleted by its button, once con
             // Connected while it is asked: kept
             answer true (fun () -> connectNamed MOUSE (Some MOUSE_ID) "USB Mouse")
             press ()
-            Assert.Equal<string list>(ball @ [ "" ] @ old, readFile ())
+            Assert.Equal<string list>(ball @ old, storedDevices ())
             Assert.Equal<bool list>([ false; false ], deleteButtons d |> List.map Option.isSome)
             Assert.True(d.IsDirty ())
             // Also if its ID is still being read then, on another path (not known)
@@ -260,7 +258,7 @@ let ``the settings of a device not connected are deleted by its button, once con
             keepApart <- true
             answer true (fun () -> connectNamed other (Some MOUSE_ID) "USB Mouse")
             press ()
-            Assert.Equal<string list>(ball @ [ "" ] @ old, readFile ())
+            Assert.Equal<string list>(ball @ old, storedDevices ())
             Assert.Equal<bool list>([ false; true ], deleteButtons d |> List.map Option.isSome)
             Assert.True(d.IsDirty ())
             runKept ()
@@ -275,7 +273,7 @@ let ``the settings of a device not connected are deleted by its button, once con
             answer true ignore
             press ()
             Assert.Equal<string * string * string>(("Delete the settings of this device?", "USB Mouse\n" + MOUSE_ID, "Delete"), asked.Head)
-            Assert.Equal<string list>(ball, readFile ())
+            Assert.Equal<string list>(ball, storedDevices ())
             Assert.Equal<(string list * bool) list>([ [ "Track & Ball"; BALL_ID ], true ], rows d)
             Assert.Equal(2, d.DeviceCombo.Items.Count)
             Assert.Equal(0, d.DeviceCombo.SelectedIndex)
@@ -295,7 +293,7 @@ let ``the ID of a device not connected is whole beside its button: all that tell
         [ for vid in [ "046D"; "045E" ] ->
             sprintf @"HID\{00001812-0000-1000-8000-00805F9B34FB}_DEV_VID&02%s_PID&B034_REV&0012&Col01" vid ]
     let ids = List.sort (usb @ bluetooth)
-    let prepare () = File.WriteAllLines(DeviceSettings.getFilePath (), [ for id in ids do yield! [ sprintf "[%s]" id; "scroll=false" ] ])
+    let prepare () = writeDevices [ for id in ids do yield! [ sprintf "[%s]" id; "scroll=false" ] ]
     withDialog prepare (fun d ->
         let labels = [ for c in cards d -> all c |> Seq.find (fun l -> l :? Label && l.Text.StartsWith @"HID\") ]
         Assert.Equal<string list>(ids, labels |> List.map (fun l -> l.Text) |> List.sort)
@@ -344,38 +342,76 @@ let ``many devices are scrolled, the dialog as large`` () =
         Assert.False(panel.HorizontalScroll.Visible))
 
 [<Fact>]
-let ``the devices cannot be changed if their file could not be read`` () =
-    let NOT_READ = "The devices file could not be read: the devices cannot be changed"
-    let path = DeviceSettings.getFilePath ()
-    let mutable locked: FileStream = null
+let ``the devices cannot be changed while the settings file cannot be read`` () =
+    let NOT_READ = "The settings file could not be read: the devices cannot be changed"
+    let NEWER = "The settings file is of a newer version: the devices cannot be changed"
+    let areEnabled (d: DeviceForm.DeviceDialog) = cards d |> List.map (fun c -> (switchOf c).Enabled)
+    withDialog (fun () ->
+                    both ()
+                    writeProfile DEFAULT [ "uiLanguage=en" ]
+                    writeDevices [ sprintf "[%s]" MOUSE_ID; "scroll=false" ]) (fun d ->
+        let reload () =
+            Ctx.reloadProperties ()
+            pumpList ()
+        do
+            use _f = lockSettings ()
+            reload ()
+        // As they were
+        Assert.Equal<bool list>([ true; false ], rows d |> List.map snd)
+        Assert.Equal<bool list>([ false; false ], areEnabled d)
+        Assert.Equal(NOT_READ, d.ListStatusText ())
+        Assert.Equal(NOT_READ, d.StatusText ())
+        // The deletion of what is not connected too
+        disconnect MOUSE
+        pumpList ()
+        Assert.Equal<bool option list>([ None; Some false ], deleteButtons d |> List.map (Option.map (fun b -> b.Enabled)))
+        let text = File.ReadAllText(settingsPath ())
+        editSettings (fun root -> root.["version"] <- 2)
+        reload ()
+        Assert.Equal(NEWER, d.ListStatusText ())
+        Assert.Equal(NEWER, d.StatusText ())
+        File.WriteAllText(settingsPath (), text)
+        reload ()
+        Assert.Equal("Changes are applied and saved at once", d.ListStatusText ())
+        Assert.Equal<bool list>([ true; true ], areEnabled d))
+
+[<Fact>]
+let ``not read at startup, no device is set, and none can be changed`` () =
+    let mutable file: FileStream = null
     try
         withDialog (fun () ->
                         both ()
-                        File.WriteAllLines(path, [ sprintf "[%s]" MOUSE_ID; "scroll=false" ])
-                        locked <- new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) (fun d ->
+                        writeDevices [ sprintf "[%s]" MOUSE_ID; "scroll=false" ]
+                        file <- lockSettings ()) (fun d ->
             Assert.Equal<bool list>([ true; true ], rows d |> List.map snd)
             for c in cards d do Assert.False((switchOf c).Enabled)
-            Assert.Equal(NOT_READ, d.ListStatusText ())
-            locked.Dispose()
-            Ctx.storeProperties ()
-            Assert.Equal(2, File.ReadAllLines(path).Length)
-            // Read (at the next start)
-            Ctx.loadDevices ()
+            file.Dispose()
+            Ctx.ForTests.loadDevices ()
+            d.ShowLoaded ()
             pumpList ()
-            Assert.NotEqual(NOT_READ, d.ListStatusText ())
+            Assert.Equal<bool list>([ true; false ], rows d |> List.map snd)
             for c in cards d do Assert.True((switchOf c).Enabled))
     finally
-        if not (isNull locked) then locked.Dispose()
+        if not (isNull file) then file.Dispose()
 
 [<Fact>]
-let ``a change that could not be stored is told, in use, and stored with the next one`` () =
+let ``a change that could not be stored is told by both dialogs, in use, and stored with the next one`` () =
+    let NOT_SAVED = "The changes could not be saved to the properties file"
     withDialog both (fun d ->
+        let settings = Ctx.ForTests.settingsDialog ()
+        settings.Show()
+        pump ()
+        let isTold () =
+            pumpList ()
+            all settings.Form |> Seq.exists (fun c -> c :? Label && c.Visible && c.Text.Replace("\n", " ") = NOT_SAVED)
         // A folder in the place of the file
-        let path = DeviceSettings.getFilePath ()
+        let path = settingsPath ()
         Directory.CreateDirectory(path) |> ignore
         try
             flip d 1
-            Assert.Equal("The changes could not be saved to the devices file", d.ListStatusText ())
+            Assert.Equal(NOT_SAVED, d.ListStatusText ())
+            Assert.Equal(NOT_SAVED, d.StatusText ())
+            Assert.True(isTold ())
             Assert.False((snd (rows d).[1]))
             Assert.Equal(Pass, downBy MOUSE Middle 10 10 1000)
             Assert.Equal(Pass, upBy MOUSE Middle 10 10 1100)
@@ -385,20 +421,28 @@ let ``a change that could not be stored is told, in use, and stored with the nex
         Ctx.storeProperties ()
         pumpList ()
         Assert.Equal("Changes are applied and saved at once", d.ListStatusText ())
-        Assert.Equal(2, (readFile ()).Length)
+        Assert.Equal(2, (storedDevices ()).Length)
+        // A change of the settings that is not stored: told here too
+        setSettingsReadOnly true
+        Ctx.ForTests.setNumber DataID.pollTimeout 321
+        Ctx.storeProperties ()
+        pumpList ()
+        Assert.Equal(NOT_SAVED, d.ListStatusText ())
+        setSettingsReadOnly false
         flip d 0
         Assert.Equal("Changes are applied and saved at once", d.ListStatusText ())
-        Assert.Equal(5, (readFile ()).Length))
+        Assert.False(isTold ())
+        Assert.Contains("pollTimeout=321", storedSettings DEFAULT)
+        Assert.Equal(4, (storedDevices ()).Length))
 
 [<Fact>]
 let ``the mapping of a device stopped by the trigger is told where it was stopped`` () =
     let PAUSED = "The mapping of a device is paused: Middle Button conflicts with the trigger"
-    let own = [ sprintf "[%s]" MOUSE_ID; "scroll=false"; "remap=own"; "left=Middle"; "middle=Left" ]
+    let own = [ sprintf "[%s]" MOUSE_ID; "remap=own"; "left=Middle"; "middle=Left"; "scroll=false" ]
     withDialog (fun () ->
                     both ()
-                    File.WriteAllLines(Remap.getFilePath (), [ "enabled=true" ])
-                    File.WriteAllLines(DeviceSettings.getFilePath (), own)
-                    Remap.load ()) (fun d ->
+                    writeRemap [ "enabled=true" ]
+                    writeDevices own) (fun d ->
         let settings = Ctx.ForTests.settingsDialog ()
         settings.Show()
         showPage settings "Trigger"
@@ -421,7 +465,7 @@ let ``the mapping of a device stopped by the trigger is told where it was stoppe
         flip d 1
         Assert.NotEqual(PAUSED, d.ListStatusText ())
         Assert.False(isTold ())
-        Assert.Equal<string list>(own, readFile ()))
+        Assert.Equal<string list>(own, storedDevices ()))
 
 [<Fact>]
 let ``the devices are not among the settings of the properties`` () =

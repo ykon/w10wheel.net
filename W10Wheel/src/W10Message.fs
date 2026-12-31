@@ -44,6 +44,8 @@ open System.Threading
 //   The receiver looks the name up in the profiles it has read only (no path is made of it, see
 //   Ctx.findProperties): refused if there are none of that name, or if W10Wheel cannot switch now
 //   (Ctx.isSwitchBlocked). Checked again when it is run: nothing is done then.
+// - RELOAD_PROP is refused, and checked again, as LOAD_PROP: if W10Wheel cannot read its settings again
+//   now (Ctx.isReloadBlocked).
 // - Sent with SendMessageTimeout (SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 5000 ms). The receiver
 //   returns 1 if it has taken the command, else 0. It does not run it while answering: it runs it
 //   later on its own thread, the commands in the order they are received. The sender exits with 0
@@ -281,6 +283,9 @@ let private wndProc (hwnd: nativeint) (msg: uint32) (wParam: nativeint) (lParam:
                 else
                     Debug.WriteLine(sprintf "W10Message: refused (exiting): %d" wParam)
                     IntPtr.Zero
+            | Some ReloadProp when Ctx.isReloadBlocked () ->
+                Debug.WriteLine("W10Message: refused (cannot reload now)")
+                IntPtr.Zero
             | Some command ->
                 later (fun () -> run command)
                 nativeint 1
@@ -346,6 +351,8 @@ module internal ForTests =
     let decode (wParam: nativeint) (lParam: nativeint): Command option = decode wParam lParam
     let withLoadPropData (name: string) (f: nativeint -> 'T): 'T = withLoadPropData name f
     let decodeLoadProp (lParam: nativeint): string option = decodeLoadProp lParam
+    // As Windows calls it with a command
+    let receive (command: int): nativeint = wndProc IntPtr.Zero (messageId ()) (nativeint command) IntPtr.Zero
     // As Windows calls it with a WM_COPYDATA
     let receiveCopyData (lParam: nativeint): nativeint =
         wndProc IntPtr.Zero (uint32 WinAPI.WM_COPYDATA) IntPtr.Zero lParam

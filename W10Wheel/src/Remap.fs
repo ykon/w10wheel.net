@@ -24,10 +24,6 @@ type Config =
     { enabled: bool
       targets: Target[] }
 
-type LoadError =
-    | ReadError of exn
-    | InvalidFile of string
-
 // The mapping that a device uses: that common to all, its own, or none (its buttons as they are)
 [<RequireQualifiedAccess>]
 type Choice = Common | Own | Off
@@ -52,13 +48,11 @@ type DeviceMap =
 // A change of the mapping of a device, to be applied (targets: only for its own)
 type DeviceChange = { id: string; choice: Choice; targets: Target[] }
 
-// What could not be applied: refused (validateChanges), nothing done as the file of the devices could
-// not be written, or only the changes of the devices done, if any (hasAppliedDevices)
+// Why nothing was applied: refused (validateChanges), or the settings file could not be written
 [<RequireQualifiedAccess>]
 type ApplyError =
     | Refused of string
-    | DevicesNotStored of exn
-    | CommonNotStored of error: exn * hasAppliedDevices: bool
+    | NotStored of exn
 
 [<Literal>]
 let internal KEY_ENABLED = "enabled"
@@ -96,7 +90,7 @@ let targetLabel (target: Target): string =
         targetLabels.[b]
     | Target.Disabled -> "Disable"
 
-// Without the spaces at its ends in the files (Properties, DeviceSettings): not valid with some
+// Not valid with spaces at its ends (the files of an older version are read without them: Properties)
 let private tryParseTarget (s: string): Target option =
     if String.Equals(s, "NoChange", StringComparison.OrdinalIgnoreCase) then
         Some Target.NoChange
@@ -169,16 +163,17 @@ let rec private validateWithConsumed (consumed: int option) (targets: Target[]):
 let validateForTrigger (trigger: Mouse.Trigger) (targets: Target[]): string option =
     validateWithConsumed (consumedButtonOfTrigger trigger) targets
 
+// The file of an older version (OldSettings)
 let getFilePath (): string =
     Path.Combine(Properties.USER_DIR, sprintf "%s.remap" Properties.PROP_NAME)
 
-// The settings of a device (DeviceSettings) that are its mapping
+// The setting of a device (DeviceSettings) that is the choice of its mapping
 let private KEY_REMAP = "remap"
-let private deviceKeys = KEY_REMAP :: List.ofArray buttonKeys
 
-// The mapping of a device by its values in a file: its choice, its targets, and whether a value is not
-// valid. The common one if it is not set, or not valid.
-let private readDevice (valueOf: string -> string option): struct (Choice * Target[] * bool) =
+// The mapping of a device: its choice, its targets, and whether a value is not valid. The common one if it
+// is not set, or not valid.
+let private readDevice (d: DeviceSettings.Device): struct (Choice * Target[] * bool) =
+    let valueOf (key: string) = d.remap |> List.tryFind (fst >> (=) key) |> Option.map snd
     let isValue (name: string) (v: string) = String.Equals(v, name, StringComparison.OrdinalIgnoreCase)
     let choice =
         match valueOf KEY_REMAP with
@@ -201,9 +196,6 @@ let private valuesOfDevice (c: DeviceChange): (string * string) list =
           for i, t in Array.indexed (normalizeTargets c.targets) do
               if t <> Target.NoChange then yield buttonKey i, targetValue t ]
 
-let private linesOfDevice (c: DeviceChange): string list =
-    valuesOfDevice c |> List.map (fun (k, v) -> sprintf "%s=%s" k v)
-
 // The mappings in use, and whether each works: replaced whole
 type private Maps =
     { common: Config
@@ -219,9 +211,8 @@ let private noMaps (): Maps =
     { common = defaultConfig (); isCommonActive = false; suspendedBy = None
       devices = [||]; byId = Dictionary<string, DeviceMap>(); isAnyActive = false }
 
-// The mappings are changed on the input thread (applyInternal, setScrollTrigger, devicesChanged; the
-// load at startup, before the mouse hook), and read there by the hooks and on the UI thread by the
-// dialogs: with no lock (InputThread).
+// The mappings are changed on the input thread (applyInternal, setScrollTrigger, devicesChanged), and
+// read there by the hooks and on the UI thread by the dialogs: with no lock (InputThread).
 type private State() =
     [<VolatileField>] static let mutable consumedButton = -1
     [<VolatileField>] static let mutable maps = noMaps ()
@@ -248,7 +239,8 @@ let validate (targets: Target[]): string option =
 let validateConfig (config: Config): string option =
     if not config.enabled then None else validate config.targets
 
-let mutable private loadError: LoadError option = None
+// Whether the common mapping of the settings file is not valid: it is off then
+let mutable private invalidConfig = false
 
 // Releases the targets held by remapping and ends their presses (Windows.resetRemapState, set at
 // startup): called when a mapping is applied, or is turned on or off by a trigger change. The
@@ -266,30 +258,30 @@ let private hasMapping (targets: Target[]) = Array.exists ((<>) Target.NoChange)
 let private isInvalidMapping (enabled: bool) (targets: Target[]) (hasInvalidValue: bool): bool =
     hasInvalidValue || (enabled && (validateWithConsumed None targets).IsSome)
 
-let private deviceMapOf (enabled: bool) (e: DeviceSettings.Entry): DeviceMap option =
-    let struct (choice, targets, hasInvalidValue) = readDevice (fun k -> DeviceSettings.valueOf k e)
+let internal deviceMapOf (enabled: bool) (d: DeviceSettings.Device): DeviceMap option =
+    let struct (choice, targets, hasInvalidValue) = readDevice d
     if choice = Choice.Common then
         None
     else
         let isInvalid = isInvalidMapping enabled targets hasInvalidValue
-        let consumed = consumedOf e.id
+        let consumed = consumedOf d.id
         let stopped =
             if isInvalid then Some Stopped.InvalidFile
             elif enabled && (validateWithConsumed consumed targets).IsSome then Some(Stopped.ByTrigger consumed.Value)
             else None
-        Some { id = e.id; choice = choice; targets = targets; hasInvalidValue = hasInvalidValue; stopped = stopped
+        Some { id = d.id; choice = choice; targets = targets; hasInvalidValue = hasInvalidValue; stopped = stopped
                isActive = enabled && stopped.IsNone && hasMapping targets }
 
 // Which mappings work: the common one, and those of the devices
 let private activeOf (maps: Maps) =
     maps.isCommonActive, maps.devices |> Array.filter (fun d -> d.isActive) |> Array.map (fun d -> d.id.ToUpperInvariant()) |> Set.ofArray
 
-// The mappings made again from the common one and the entries of the devices: whether another set of
+// The mappings made again from the common one and the settings of the devices: whether another set of
 // them works
 let private setCommon (common: Config): bool =
     let hasCommon = common.enabled && hasMapping common.targets
     let conflict = hasCommon && (validateWithConsumed (currentConsumed ()) common.targets).IsSome
-    let devices = DeviceSettings.getEntries () |> Array.choose (deviceMapOf common.enabled)
+    let devices = DeviceSettings.getDevices () |> Array.choose (deviceMapOf common.enabled)
     let byId = Dictionary<string, DeviceMap>(StringComparer.OrdinalIgnoreCase)
     for d in devices do byId.[d.id] <- d
     let maps =
@@ -306,16 +298,13 @@ let private setCommon (common: Config): bool =
 let private normalizeConfig (cfg: Config): Config =
     { enabled = cfg.enabled; targets = normalizeTargets cfg.targets }
 
-let private setConfigInternal (cfg: Config) =
-    setCommon (normalizeConfig cfg) |> ignore
-
-// The mappings applied (Apply in the dialog; entries: those of the devices, if changed): the state of
+// The mappings applied, with the settings of the devices (a load, Apply in the dialog): the state of
 // remapping is reset, whatever changed. On the input thread, as the hook: no button event is handled in
 // between (InputThread).
-let private applyInternal (cfg: Config) (entries: DeviceSettings.Entry[] option) =
+let private applyInternal (cfg: Config) (devices: DeviceSettings.Device[]) =
     InputThread.invoke (fun () ->
-        entries |> Option.iter DeviceSettings.apply
-        setConfigInternal cfg
+        DeviceSettings.apply devices
+        setCommon (normalizeConfig cfg) |> ignore
         resetHeld ()
         mapsChanged ())
 
@@ -331,7 +320,7 @@ let setScrollTrigger (trigger: Mouse.Trigger): unit =
         State.ConsumedButton <- consumedButtonOfTrigger trigger |> Option.defaultValue -1
         recompute ())
 
-// The settings of the devices loaded, or a device used for scrolling or not any more (on the input thread)
+// A device used for scrolling or not any more, or its settings removed (on the input thread)
 let devicesChanged (): unit =
     InputThread.assertInputThread "Remap.devicesChanged"
     recompute ()
@@ -383,8 +372,7 @@ let getConfig (): Config =
 // The devices that do not use the common mapping, connected or not
 let getDevices (): DeviceMap[] = State.Maps.devices
 
-let getLoadError (): LoadError option =
-    loadError
+let isConfigInvalid (): bool = invalidConfig
 
 // The common mapping by its values in a file (enabled: an error has its text), or why one is not valid
 let private readConfig (enabled: Result<bool, string>) (valueOf: string -> string option): Result<Config, string> =
@@ -422,38 +410,23 @@ let internal parseProperties (p: Properties.Properties): Result<Config, string> 
             | false, _ -> Error s
     readConfig enabled p.GetPropertyOption
 
-let load (): unit =
-    let path = getFilePath ()
-    try
-        let p = Properties.Properties()
-        p.Load(path, true)
-        match parseProperties p with
-        | Error msg ->
-            Debug.WriteLine("Remap.load invalid: " + msg)
-            setConfigInternal (defaultConfig ())
-            loadError <- Some(InvalidFile msg)
-        | Ok config ->
-            setConfigInternal config
-            loadError <- None
-    with
-        | :? FileNotFoundException | :? DirectoryNotFoundException ->
-            setConfigInternal (defaultConfig ())
-            loadError <- None
-        | e ->
-            Debug.WriteLine("Remap.load error: " + e.ToString())
-            setConfigInternal (defaultConfig ())
-            loadError <- Some(ReadError e)
-
-// The mappings in the settings document (Settings): not used yet but by the tests, in place of the files
-
 let internal readCommonIn (root: JsonObject): Result<Config, string> =
     readConfig (Settings.getRemapEnabled root) (Settings.getRemapText root)
 
-// Of a device of the document (Settings.getDevices), and whether it is not remapped as it is not valid.
-// enabled: whether the common mapping is on.
-let internal readDeviceIn (enabled: bool) (device: JsonObject): struct (Choice * Target[] * bool) =
-    let struct (choice, targets, hasInvalidValue) = readDevice (Settings.getDeviceText device)
-    struct (choice, targets, isInvalidMapping enabled targets hasInvalidValue)
+// The mappings and the settings of the devices of the document (Settings) read, on the UI thread, then
+// applied by what is returned. Remapping is off if the common mapping is not valid.
+let load (root: JsonObject): unit -> unit =
+    let config =
+        match readCommonIn root with
+        | Ok config ->
+            invalidConfig <- false
+            config
+        | Error msg ->
+            Debug.WriteLine("Remap.load invalid: " + msg)
+            invalidConfig <- true
+            defaultConfig ()
+    let devices = DeviceSettings.read root
+    fun () -> applyInternal config devices
 
 // All the values of the common mapping, and those of a device: what was not valid is replaced
 let internal writeCommonIn (root: JsonObject) (config: Config): unit =
@@ -488,69 +461,45 @@ let validateChanges (config: Config) (changes: DeviceChange list): (string optio
             | Some msg -> yield Some id, msg
             | None -> () ]
 
-let private storeCommon (config: Config): Result<unit, exn> =
-    let p = Properties.Properties()
-    p.SetBool(KEY_ENABLED, config.enabled)
-    for i in 0 .. BUTTON_COUNT - 1 do
-        p.[buttonKey i] <- targetValue config.targets.[i]
-    try
-        p.Store(getFilePath ())
-        Ok ()
-    with e ->
-        Debug.WriteLine("Remap.storeCommon error: " + e.ToString())
-        Error e
-
-// The changes stored, and in use once they are: what is in use is always what is in the files. The file
-// of the devices first: the common one first could turn remapping on with the mappings of the devices as
-// they were before. If only it could be written, the changes of the devices are used with the common
-// mapping as it was.
+// The changes stored in the settings file, all at once, and in use once they are: nothing is done if it
+// cannot be written. The common mapping is not written if only the devices have changed: what is not
+// valid in it stays.
 let apply (config: Config) (changes: DeviceChange list): Result<unit, ApplyError> =
     let normalized = normalizeConfig config
     match validateChanges normalized changes with
     | (_, msg) :: _ -> Error(ApplyError.Refused msg)
     | [] ->
-        let entries =
-            if changes.IsEmpty then None
-            else
-                Some(changes |> List.fold (fun entries c -> DeviceSettings.withSettings deviceKeys c.id (linesOfDevice c) entries)
-                                          (DeviceSettings.getEntries ()))
-        match entries |> Option.map DeviceSettings.tryStore with
-        | Some(Error e) -> Error(ApplyError.DevicesNotStored e)
-        | _ ->
-            let current = State.Maps.common
-            // Not written if only the devices have changed
-            if entries.IsSome && normalized = current then
-                applyInternal current entries
-                Ok ()
-            else
-                match storeCommon normalized with
-                | Ok () ->
-                    applyInternal normalized entries
-                    loadError <- None
-                    Ok ()
-                | Error e ->
-                    if entries.IsSome then applyInternal current entries
-                    Error(ApplyError.CommonNotStored(e, entries.IsSome))
+        let isCommonChanged = changes.IsEmpty || normalized <> State.Maps.common
+        let change (root: JsonObject) =
+            if isCommonChanged then writeCommonIn root normalized
+            for c in changes do writeDeviceIn root c
+        match Settings.tryStore change with
+        | Ok () ->
+            applyInternal normalized (DeviceSettings.read (Settings.getDocument ()))
+            if isCommonChanged then invalidConfig <- false
+            Ok ()
+        | Error e -> Error(ApplyError.NotStored e)
 
 module internal ForTests =
+    // As at a start (Harness.reset then releases what an earlier test held: Ctx.inputLost)
     let reset () =
         State.ConsumedButton <- -1
-        // As at a start (Harness.reset then releases what an earlier test held: Ctx.inputLost)
-        setConfigInternal (defaultConfig ())
-        loadError <- None
+        InputThread.invoke (fun () -> DeviceSettings.apply [||])
+        setCommon (defaultConfig ()) |> ignore
+        invalidConfig <- false
 
+    // As Apply in the dialog, but in use only
     let setConfig (config: Config) =
         let normalized = normalizeConfig config
         match validateConfig normalized with
         | Some err -> raise (ArgumentException(err))
         | None ->
-            // As Apply in the dialog
-            applyInternal normalized None
-            loadError <- None
+            applyInternal normalized (DeviceSettings.getDevices ())
+            invalidConfig <- false
 
     // Only the common mapping
     let applyAndSave (config: Config): Result<unit, exn> =
         match apply config [] with
         | Ok () -> Ok ()
         | Error(ApplyError.Refused msg) -> Error(ArgumentException(msg))
-        | Error(ApplyError.DevicesNotStored e | ApplyError.CommonNotStored(e, _)) -> Error e
+        | Error(ApplyError.NotStored e) -> Error e

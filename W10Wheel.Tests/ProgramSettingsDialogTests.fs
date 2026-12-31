@@ -65,6 +65,8 @@ let private withDialog (name: string) (prepare: unit -> unit) (test: SettingsFor
         loadLanguage "en"
         reset DataID.RightDrag DataID.None
         deleteFiles ()
+        // Read with no file: the changes are stored
+        Ctx.ForTests.loadDevices ()
         prepare ()
         runOnSta (fun () ->
             SettingsForm.showHiddenForTests <- true

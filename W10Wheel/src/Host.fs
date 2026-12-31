@@ -225,6 +225,12 @@ let mutable showTaskDialog: System.Windows.Forms.IWin32Window -> System.Windows.
         else
             System.Windows.Forms.TaskDialog.ShowDialog(owner, page, System.Windows.Forms.TaskDialogStartupLocation.CenterOwner)
 
+// The window open over another one (e.g. a question) brought to the front, if there is one
+let mutable showPopupOf: nativeint -> unit =
+    fun hWnd ->
+        let popup = WinAPI.GetLastActivePopup hWnd
+        if popup <> hWnd then WinAPI.SetForegroundWindow popup |> ignore
+
 // The cursor position (GetCursorPos): None if it cannot be read
 let mutable getCursorPos: unit -> WinAPI.POINT option =
     fun () ->
