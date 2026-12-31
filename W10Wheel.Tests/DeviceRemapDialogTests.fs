@@ -625,3 +625,24 @@ let ``an error of a device not shown is told with its name, whole in the tooltip
             Assert.Contains("…", shown)
             Assert.EndsWith(": No Left button", shown)
             Assert.Equal(longName + ": No Left button", whole)))
+
+[<Fact>]
+let ``a mapping of the mouse of Remote Desktop in conflict with the trigger can be changed`` () =
+    let RDP = @"ROOT\RDP_MOU"
+    withFiles DataID.Middle [ "enabled=false"; "x1=Right" ] [ section RDP; "remap=own"; "left=Middle"; "middle=Left" ] (fun () ->
+        for isConnected in [ false; true ] do
+            if isConnected then connect (nativeint 303) RDP
+            withDialog (fun d ->
+                d.EnabledCheck.Checked <- true
+                Assert.False(d.ApplyEnabled ())
+                Assert.EndsWith(": Middle Button conflicts with the trigger", d.StatusText ())
+                let shown = if isConnected then RDP else RDP + " (Not connected)"
+                Assert.Contains(shown, devices d)
+                if isConnected then
+                    select d (List.findIndex ((=) shown) (devices d))
+                    choose d COMMON
+                    Assert.True(d.TryApply ())
+                    pump ()
+                    Assert.True(Remap.isActive ())
+                    // Nothing is set for it any more
+                    Assert.DoesNotContain(shown, devices d)))

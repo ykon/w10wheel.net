@@ -669,13 +669,18 @@ let ``the devices are listed once for each ID, those set and not connected too``
     connect (nativeint 203) (MOUSE_ID.ToLowerInvariant())
     connect (nativeint 204) @"ROOT\RDP_MOU"
     connectNamed (nativeint 205) None ""
-    // Not that of Remote Desktop, also set by hand in the file
-    DeviceSettings.ForTests.setExcluded [ MOUSE_ID; "HID\\GONE"; @"ROOT\RDP_MOU" ]
+    DeviceSettings.ForTests.setExcluded [ MOUSE_ID; "HID\\GONE" ]
     Devices.settingsChanged ()
     queueRaw (rawOf (nativeint 203) 0us 1 1) 1000
     deliverRaw ()
     let list = Devices.list () |> Array.map (fun d -> d.id, d.path.IsSome, d.isLastUsed)
     Assert.Equal<(string * bool * bool)[]>([| BALL_ID, true, false; MOUSE_ID, true, true; "HID\\GONE", false, false |], list)
+    // That of Remote Desktop, set by hand in the file: as the others, connected or not
+    DeviceSettings.ForTests.setExcluded [ @"ROOT\rdp_mou" ]
+    for isConnected in [ true; false ] do
+        if not isConnected then disconnect (nativeint 204)
+        let rdp = Devices.list () |> Array.filter (fun d -> DeviceSettings.sameId d.id @"ROOT\RDP_MOU")
+        Assert.Equal<bool[]>([| isConnected |], rdp |> Array.map (fun d -> d.path.IsSome))
     Devices.setShown false
 
 // A device removed
