@@ -37,7 +37,8 @@ let private isLineOf (name: string) (line: string) =
     settingOf line |> Option.exists (fun (k, _) -> k = name)
 
 // The sections as those of the programs (ProgramSettings.parse): the lines after a device already in,
-// a line in brackets that is not valid, or before the first device, are dropped
+// a line in brackets that is not valid, or before the first device, are dropped. A device with nothing
+// set is not kept.
 let parse (lines: string[]): Entry[] =
     let entries = List<string * List<string>>()
     let known = HashSet<string>(idComparer)
@@ -55,7 +56,7 @@ let parse (lines: string[]): Entry[] =
                     None
         elif l <> "" then
             current |> Option.iter (fun ls -> ls.Add l)
-    [| for (id, ls) in entries -> { id = id; lines = List.ofSeq ls } |]
+    [| for (id, ls) in entries do if ls.Count > 0 then yield { id = id; lines = List.ofSeq ls } |]
 
 // An empty line between the devices. A device with nothing set is not written.
 let toLines (entries: Entry[]): string[] =

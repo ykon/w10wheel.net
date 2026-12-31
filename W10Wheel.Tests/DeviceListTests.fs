@@ -207,6 +207,13 @@ let ``a device not connected at the start is shown by its ID`` () =
     withDialog (fun () -> File.WriteAllLines(DeviceSettings.getFilePath (), [ sprintf "[%s]" MOUSE_ID; "scroll=false" ])) (fun d ->
         Assert.Equal<(string list * bool) list>([ [ "Not connected"; MOUSE_ID ], false ], rows d))
 
+[<Fact>]
+let ``a device with nothing set in the file is not listed`` () =
+    withDialog (fun () ->
+                    File.WriteAllLines(DeviceSettings.getFilePath (),
+                                       [ sprintf "[%s]" BALL_ID; ""; sprintf "[%s]" MOUSE_ID; "scroll=false" ])) (fun d ->
+        Assert.Equal<(string list * bool) list>([ [ "Not connected"; MOUSE_ID ], false ], rows d))
+
 // The buttons that delete, one at most for each row
 let private deleteButtons (d: DeviceForm.DeviceDialog) =
     [ for c in cards d -> all c |> Seq.tryFind (fun b -> b :? Windows.Forms.Button && b.Visible) |> Option.map (fun b -> b :?> Windows.Forms.Button) ]

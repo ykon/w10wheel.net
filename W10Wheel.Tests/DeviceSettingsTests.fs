@@ -38,7 +38,7 @@ let private read () = File.ReadAllLines(getFilePath ())
 
 [<Fact>]
 let ``a device is used for scrolling unless its scroll is false`` () =
-    let scrolls (text: string) = isScroll (Array.exactlyOne (parse (lines (sprintf "[%s]\n%s" A text))))
+    let scrolls (text: string) = parse (lines (sprintf "[%s]\n%s" A text)) |> Array.forall isScroll
     Assert.False(scrolls "scroll=false")
     Assert.False(scrolls " scroll = FALSE ")
     Assert.False(scrolls "scroll=true\nscroll=false")
@@ -78,7 +78,10 @@ let ``a device is removed with all its lines, the others as they were read`` () 
 let ``a device with nothing set is not kept`` () =
     Assert.Empty(withScroll A true [||])
     Assert.Empty(withScroll A false [||] |> withScroll A true)
-    Assert.Empty(toLines (parse (lines (sprintf "[%s]\n[%s]" A B))))
+    // Nor read: it would be listed, and its deletion would change nothing to store
+    Assert.Empty(parse (lines (sprintf "[%s]\n[%s]" A B)))
+    // The lines of the same device after it are dropped still
+    Assert.Empty(parse (lines (sprintf "[%s]\n[%s]\n[%s]\nscroll=false" A B A)))
 
 [<Fact>]
 let ``the file is written when a device is changed, and deleted when none is set`` () =
