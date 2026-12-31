@@ -76,6 +76,21 @@ type DialogButton() =
         this.SetTextColor()
         base.OnSystemVisualSettingsChanged(e)
 
+// A box of the dialogs to choose from a list. The one of Windows draws itself at once when its choice is
+// set by the program, without WM_PAINT, which WinForms draws it in: a disabled one was left white in the
+// dark mode. Not drawn then, but by WinForms after it. Not while hidden: WM_SETREDRAW would show it.
+type DialogComboBox() =
+    inherit ComboBox(DropDownStyle = ComboBoxStyle.DropDownList)
+
+    override this.WndProc(m: Message byref) =
+        if m.Msg = 0x014E && this.Visible then // CB_SETCURSEL
+            let setRedraw (on: nativeint) = WinAPI.SendMessage(this.Handle, 0x000Bu, on, 0n) |> ignore
+            setRedraw 0n
+            base.WndProc(&m)
+            setRedraw 1n
+            this.Invalidate()
+        else base.WndProc(&m)
+
 // The fonts of a dialog, its texts as large as in the settings of Windows: those of the dialog (the names,
 // the controls) larger than the font of the dialogs of Windows (at 96 DPI 14 pixels, not 12: 10.5
 // points, not 9), the explanations and the notes (SetSmall) as large as it. The font of the dialogs

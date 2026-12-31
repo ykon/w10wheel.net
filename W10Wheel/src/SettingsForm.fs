@@ -317,7 +317,7 @@ let internal customTableDialog (conv: string -> string) (title: string) (initial
     rowButtons.Controls.Add(delete)
     // Copy from: a table chosen, copied by Copy
     let copyLabel = new Label(AutoSize = true, Anchor = AnchorStyles.Left)
-    let tablesBox = new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left)
+    let tablesBox = new DialogComboBox(Anchor = AnchorStyles.Left)
     let copy = new DialogButton(AutoSize = true, Anchor = AnchorStyles.Left)
     let copyRow = new FlowLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                       WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding(0, 6, 0, 0))
@@ -1203,7 +1203,7 @@ and SettingsPage internal (conv: string -> string, table: TableLayoutPanel, regi
     let comboBoxOf (items: (string * (unit -> string)) list) (widest: unit -> string list)
                    (isCurrent: string -> bool) (set: string -> unit) =
         let ids = items |> List.map fst |> Array.ofList
-        let cb = new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left)
+        let cb = new DialogComboBox(Anchor = AnchorStyles.Left)
         cb.SelectedIndexChanged.Add(fun _ ->
             if cb.SelectedIndex >= 0 then onChange (fun () -> set ids.[cb.SelectedIndex]))
         register {
@@ -2689,7 +2689,7 @@ type SettingsDialog(conv: string -> string) =
     // has been changed by the user.
     member _.AddPropertiesComboBox (getItems: unit -> (string * string) list, isCurrent: string -> bool,
                                     switchTo: string -> unit) =
-        let cb = new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left)
+        let cb = new DialogComboBox(Anchor = AnchorStyles.Left)
         let mutable ids: string[] = [||]
 
         let selectCurrent () =

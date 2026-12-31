@@ -172,7 +172,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     let deviceLabel, mappingLabel = fieldLabel (), fieldLabel ()
     // As wide as the card leaves, whatever the names: the dialog does not widen for them
     let fieldCombo () =
-        new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Width = 100, Margin = Padding(3, 3, 3, 3),
+        new DialogComboBox(Width = 100, Margin = Padding(3, 3, 3, 3),
                      Anchor = (AnchorStyles.Left ||| AnchorStyles.Right))
     let deviceCombo, mappingCombo = fieldCombo (), fieldCombo ()
     // As wide as the card leaves too
@@ -186,7 +186,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             new Label(AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding(3, 6, 16, 6)))
     let combos =
         Array.init Remap.BUTTON_COUNT (fun _ ->
-            new ComboBox(DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Right,
+            new DialogComboBox(Anchor = AnchorStyles.Right,
                          Margin = Padding(3, 3, 3, 3)))
 
     let statusPanel, statusIcon, statusLabel, setStatusIcon = makeNoteRow ()

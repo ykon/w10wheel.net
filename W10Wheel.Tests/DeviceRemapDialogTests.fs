@@ -10,6 +10,7 @@
 
 open System
 open System.IO
+open System.Runtime.InteropServices
 open System.Runtime.ExceptionServices
 open System.Threading
 open System.Windows.Forms
@@ -186,6 +187,46 @@ let ``the mapping of each device is shown and edited, all applied together`` () 
             choose d COMMON
             Assert.True(d.TryApply ())
             Assert.False(File.Exists(devicesPath ()))))
+
+[<DllImport("user32.dll")>]
+extern nativeint private GetDC(nativeint hWnd)
+[<DllImport("user32.dll")>]
+extern int private ReleaseDC(nativeint hWnd, nativeint hdc)
+[<DllImport("gdi32.dll")>]
+extern uint32 private GetPixel(nativeint hdc, int x, int y)
+
+// The color in the middle of a box as it is in its window: DrawToBitmap would draw it again
+let private shownColor (cb: ComboBox) =
+    let dc = GetDC(cb.Handle)
+    try Drawing.ColorTranslator.FromWin32(int (GetPixel(dc, cb.Width / 2, cb.Height / 2)))
+    finally ReleaseDC(cb.Handle, dc) |> ignore
+
+[<Fact>]
+let ``the boxes that cannot be changed stay dark when another device is shown`` () =
+    withFiles DataID.LR [ "enabled=true"; "x1=Right" ] ballOwn (fun () ->
+        Application.SetColorMode SystemColorMode.Dark
+        try
+            withDialog (fun d ->
+                // As in W10Wheel (Program)
+                d.Form.VisualStylesMode <- VisualStylesMode.Net11
+                pump ()
+                let assertDark () =
+                    for cb in d.Combos do
+                        let color = shownColor cb
+                        Assert.True(color.GetBrightness() < 0.4f, sprintf "%A" color)
+                select d 1
+                assertDark ()
+                choose d COMMON
+                Assert.False(areRowsEnabled d)
+                assertDark ()
+                select d 2
+                choose d NONE
+                assertDark ()
+                select d 1
+                Assert.False(areRowsEnabled d)
+                Assert.Equal<string list>([ ""; ""; ""; "Right"; "" ], rows d)
+                assertDark ())
+        finally Application.SetColorMode SystemColorMode.Classic)
 
 [<Fact>]
 let ``changes back to what is applied are none`` () =
