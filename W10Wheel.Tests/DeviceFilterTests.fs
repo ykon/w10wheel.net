@@ -779,6 +779,23 @@ let ``the scroll mode of the double trigger pressed on two devices ends when eit
         noButtonSent ()
 
 [<Fact>]
+let ``the scroll mode ends by its own button also after another device was removed with one pressed`` () =
+    let OTHER = nativeint 303
+    for trigger, buttons in [ MIDDLE, [ Middle ]; "RightDragTrigger", [ Right ]; LR, [ Left; Right ] ] do
+        setup trigger
+        connect OTHER @"HID\VID_0003&PID_0003&REV_0100"
+        buttons |> List.iteri (fun i b -> eq Suppress (downBy BALL b 10 10 (1000 + 50 * i)))
+        scrolling ()
+        eq Suppress (moveBy BALL (40, 40) (30, 30) 1100)
+        eq Pass (downBy OTHER X1 10 10 1200)
+        disconnect OTHER
+        scrolling ()
+        buttons |> List.iteri (fun i b -> eq Suppress (upBy BALL b 10 10 (3000 + 50 * i)))
+        notScrolling ()
+        eq Pass (moveBy BALL (20, 20) (10, 10) 3200)
+        noButtonSent ()
+
+[<Fact>]
 let ``the button pressed now is not released for a press that ended while the devices were not told apart`` () =
     for reopened in [ false; true ] do
         setup MIDDLE

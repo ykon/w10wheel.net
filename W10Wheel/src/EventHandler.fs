@@ -805,11 +805,12 @@ let judgeHeldMoves (scrolls: bool) =
             if Ctx.isScrollMode() then addDragMove distance else EventWaiter.endNow ()
 
 // The device that pressed a button has been removed: its up does not come. What the button did is
-// forgotten (its scroll mode has been left, see DeviceFilter).
+// forgotten (its scroll mode has been left, see DeviceFilter). Not the last event: a button of another
+// device can still be pressed, whose up would be taken for the first one (skipFirstUp), its scroll mode
+// going on. Left a down, it changes nothing for the next down of the button (checkSameLastEvent).
 let forgetButton (button: int) =
     let isOf (me: MouseEvent) = not me.IsNone && buttonOf me = button
     if isOf triggerStarted then triggerStarted <- NonEvent
-    if isOf lastEvent then lastEvent <- NonEvent
     canceledDowns.[button] <- false
     resentDowns.[button] <- false
     Ctx.LastFlags.ResetButton button
