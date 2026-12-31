@@ -19,8 +19,10 @@ open DialogParts
 // state: before its switch ("": none)
 type Row = { id: string; name: string; detail: string; state: string; isOn: bool }
 
-// The controls of a row: what shows it, sets its colors and fonts, and fits its texts in a width
-type private RowCard = { card: SettingsForm.Card; show: Row -> unit; retext: unit -> unit; fit: int -> unit }
+// The controls of a row: what shows it, sets its colors and fonts, fits its texts in a width, and clears
+// its tooltips before it is disposed (its labels would be kept by the ToolTip)
+type private RowCard =
+    { card: SettingsForm.Card; show: Row -> unit; retext: unit -> unit; fit: int -> unit; clearTips: unit -> unit }
 
 // set: the id of a row and its switch, as the user sets it; setSmall: the font of the small texts;
 // cardColor: that of the cards now
@@ -105,7 +107,8 @@ type DeviceList(set: string -> bool -> unit, setSmall: Control -> unit, cardColo
               setSmall detail
               setSmall state
               setSwitchFont ())
-          fit = fit }
+          fit = fit
+          clearTips = (fun () -> for l in [ name; detail ] do tips.SetToolTip(l, "")) }
 
     let layingOut (f: unit -> unit) =
         panel.SuspendLayout()
@@ -128,6 +131,7 @@ type DeviceList(set: string -> bool -> unit, setSmall: Control -> unit, cardColo
                 for id in Array.ofSeq cards.Keys do
                     if not (ids.Contains id) then
                         let c = cards.[id].card
+                        cards.[id].clearTips ()
                         cards.Remove(id) |> ignore
                         panel.Controls.Remove(c)
                         // Later: it may be its switch that is being handled
