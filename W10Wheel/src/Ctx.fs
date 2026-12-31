@@ -3171,15 +3171,19 @@ let private createSettingsDialog () =
     dialog
 
 // The settings of a device not connected, deleted if the user says so: whether they were. Not if it was
-// connected meanwhile.
+// connected meanwhile, nor if one was whose ID is not known yet: its button is still there then.
 let private removeDevice (owner: IWin32Window) (id: string): bool =
-    let isConnected () = Devices.list () |> Array.exists (fun d -> d.path.IsSome && DeviceSettings.sameId d.id id)
     let shown =
         match DeviceNames.find { id = id; path = None; isLastUsed = false } with
         | Some name -> name + "\n" + id
         | None -> id
-    if confirm owner (convLang "Delete the settings of this device?") shown (convLang "Delete") && not (isConnected ()) then
-        changeDevices (fun () -> DeviceSettings.remove id)
+    // In one step: no device arrives in between
+    let remove () =
+        InputThread.invoke (fun () ->
+            let canRemove = not (Devices.mayBeConnected id)
+            if canRemove then changeDevices (fun () -> DeviceSettings.remove id)
+            canRemove)
+    if confirm owner (convLang "Delete the settings of this device?") shown (convLang "Delete") && remove () then
         DeviceSettings.store ()
         refreshSettingsLater ()
         true

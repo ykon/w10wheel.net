@@ -311,6 +311,14 @@ let list (): Info[] =
         let byId = Array.sortWith (fun a b -> StringComparer.OrdinalIgnoreCase.Compare(a.id, b.id))
         Array.append (byId connected) (byId others))
 
+// Whether a device of an ID is connected, or may be: one whose ID is being read (it has just arrived)
+let mayBeConnected (id: string): bool =
+    InputThread.assertInputThread "Devices.mayBeConnected"
+    devices.Values |> Seq.exists (fun d ->
+        match d.id with
+        | Some known -> DeviceSettings.sameId known id
+        | None -> d.isLookedUp)
+
 let init () =
     RawInput.setDeviceChanged arrived removed
     Remap.setMapsChanged settingsChanged

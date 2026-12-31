@@ -218,8 +218,9 @@ let ``the settings of a device not connected are deleted by its button, once con
     let prepare () =
         connectNamed BALL (Some BALL_ID) "Track & Ball"
         File.WriteAllLines(DeviceSettings.getFilePath (), ball @ [ "" ] @ old)
-    let showTaskDialog = Host.showTaskDialog
     withDialog prepare (fun d ->
+        // That of the tests: set by the first reset
+        let showTaskDialog = Host.showTaskDialog
         // Only on the row of the one not connected
         Assert.Equal<bool list>([ false; true ], deleteButtons d |> List.map Option.isSome)
         let press () =
@@ -249,8 +250,24 @@ let ``the settings of a device not connected are deleted by its button, once con
             Assert.Equal<string list>(ball @ [ "" ] @ old, readFile ())
             Assert.Equal<bool list>([ false; false ], deleteButtons d |> List.map Option.isSome)
             Assert.True(d.IsDirty ())
-            // Deleted, whatever is set for it: the common mapping is shown, nothing left to apply
+            // Also if its ID is still being read then, on another path (not known)
             disconnect MOUSE
+            pumpList ()
+            let other = nativeint 303
+            keepApart <- true
+            answer true (fun () -> connectNamed other (Some MOUSE_ID) "USB Mouse")
+            press ()
+            Assert.Equal<string list>(ball @ [ "" ] @ old, readFile ())
+            Assert.Equal<bool list>([ false; true ], deleteButtons d |> List.map Option.isSome)
+            Assert.True(d.IsDirty ())
+            runKept ()
+            keepApart <- false
+            pumpList ()
+            Assert.Equal<bool list>([ false; false ], deleteButtons d |> List.map Option.isSome)
+            disconnect other
+            // Deleted, whatever is set for it: the common mapping is shown, nothing left to apply. Not
+            // kept by a device whose ID could not be read.
+            connectNamed (nativeint 404) None ""
             pumpList ()
             answer true ignore
             press ()
