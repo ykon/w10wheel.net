@@ -341,3 +341,21 @@ let ``only the tab selected has a line under it`` () =
         d.SelectTab DeviceForm.Tab.Remapping
         pump ()
         Assert.Equal<bool list>([ false; true ], lines ()))
+
+[<Fact>]
+let ``the devices are read once when the dialog is shown, whether they were told apart before or not`` () =
+    withDialog both (fun d ->
+        let rawMice = Host.rawMice
+        try
+            for isAlways in [ false; true ] do
+                if isAlways then flip d 1
+                d.Form.Hide()
+                Assert.Equal(isAlways, (rawRegistered = always))
+                let mutable reads = 0
+                Host.rawMice <- (fun () -> reads <- reads + 1; rawMice ())
+                d.Show()
+                pumpList ()
+                Assert.Equal(1, reads)
+                Host.rawMice <- rawMice
+        finally
+            Host.rawMice <- rawMice)

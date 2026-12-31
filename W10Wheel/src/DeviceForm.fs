@@ -820,10 +820,10 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                 else
                     form.Hide())
         form.VisibleChanged.Add(fun _ ->
+            // Shown: the devices are read again too
             Devices.setShown form.Visible
             if form.Visible then
                 DeviceNames.askAgain ()
-                InputThread.invoke Devices.refresh
                 refreshDevices ())
         later.Tick.Add(fun _ ->
             later.Stop()
