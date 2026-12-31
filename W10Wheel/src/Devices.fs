@@ -38,8 +38,9 @@ let isMatching (): bool =
 let isFiltering (): bool =
     RawInput.isAlways () && not paused && DeviceSettings.hasExcluded ()
 
-// The devices connected: their path (of their interface) and their hardware ID, None until it is known
-type private Device = { path: string; mutable id: string option }
+// The devices connected: their path (of their interface) and their hardware ID, None until it is known,
+// or if it could not be read (not looked up any more)
+type private Device = { path: string; mutable id: string option; mutable isLookedUp: bool }
 let private devices = Dictionary<nativeint, Device>()
 // The IDs found, by path: a device connected again is known at once
 let private knownIds = Dictionary<string, string>()
@@ -91,29 +92,40 @@ let private removed (device: nativeint) =
     records.RemoveAll(fun r -> r.device = device) |> ignore
     tellChanged ()
 
-// Its path is read here (fast), its ID on another thread (a slow one would hold the hooks): used for
-// scrolling until it is known
+// Its ID, read on another thread (a slow one would hold the hooks)
+let private lookUp (device: nativeint) (d: Device) =
+    d.isLookedUp <- true
+    Host.runApart (fun () ->
+        let id =
+            try Host.hardwareId d.path
+            with e ->
+                Debug.WriteLine("Devices.lookUp: " + e.Message)
+                None
+        InputThread.post (fun () ->
+            d.isLookedUp <- false
+            id |> Option.iter (fun id ->
+                knownIds.[d.path] <- id
+                // Not if it has been removed meanwhile
+                match devices.TryGetValue device with
+                | true, now when Object.ReferenceEquals(now, d) ->
+                    d.id <- Some id
+                    tellChanged ()
+                | _ -> ())))
+
+// Its path is read here (fast). Used for scrolling until its ID is known, looked up again when the
+// devices are read again if it could not be read (refresh).
 let private arrived (device: nativeint) =
     InputThread.assertInputThread "Devices.arrived"
     Host.devicePath device |> Option.iter (fun path ->
         let known, d = devices.TryGetValue device
         if not known || d.path <> path then
             if known then removed device
-            let d = { path = path; id = match knownIds.TryGetValue path with | true, id -> Some id | _ -> None }
+            let d = { path = path; isLookedUp = false
+                      id = match knownIds.TryGetValue path with | true, id -> Some id | _ -> None }
             devices.[device] <- d
-            if d.id.IsSome then
-                tellChanged ()
-            else
-                Host.runApart (fun () ->
-                    Host.hardwareId path |> Option.iter (fun id ->
-                        InputThread.post (fun () ->
-                            knownIds.[path] <- id
-                            // Not if it has been removed meanwhile
-                            match devices.TryGetValue device with
-                            | true, now when Object.ReferenceEquals(now, d) ->
-                                d.id <- Some id
-                                tellChanged ()
-                            | _ -> ()))))
+            if d.id.IsSome then tellChanged () else lookUp device d
+        elif d.id.IsNone && not d.isLookedUp then
+            lookUp device d)
 
 // The devices connected read again, in case an arrival or a removal was missed (e.g. asleep)
 let refresh (): unit =
@@ -163,12 +175,15 @@ let setPaused (b: bool): unit =
     paused <- b
     update () |> ignore
 
-// The devices are shown (DeviceForm), or not any more: the last one used is told, also while paused
+// The devices are shown (DeviceForm), or not any more: the last one used is told, also while paused.
+// They are read again then, also if RawInput was received always before.
 let setShown (b: bool): unit =
     InputThread.invoke (fun () ->
         if b <> shown then
             shown <- b
-            update () |> ignore)
+            let wasAlways = RawInput.isAlways ()
+            update () |> ignore
+            if b && wasAlways then refresh ())
 
 // The settings of the devices, or the mappings, have been loaded or changed (for the dialog too)
 let settingsChanged (): unit =

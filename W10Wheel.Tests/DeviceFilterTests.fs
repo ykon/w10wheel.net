@@ -625,6 +625,40 @@ let ``the devices removed or connected with no notice are found again`` () =
     Assert.Equal<string list>([ MOUSE_ID ], Devices.list () |> Array.map (fun d -> d.id) |> List.ofArray)
 
 [<Fact>]
+let ``an ID that could not be read is looked up again when the devices are read again, or shown`` () =
+    let connected () = Devices.list () |> Array.filter (fun d -> d.path.IsSome) |> Array.map (fun d -> d.id) |> List.ofArray
+    let hardwareId = Host.hardwareId
+    try
+        for readAgain in [ Ctx.refreshDevices; (fun () -> Devices.setShown true) ] do
+            reset MIDDLE DataID.None
+            setExcluded [ MOUSE_ID ]
+            let mutable lookups = 0
+            Host.hardwareId <- (fun _ ->
+                lookups <- lookups + 1
+                if lookups = 2 then failwith "lost" else None)
+            keepApart <- true
+            connect MOUSE MOUSE_ID
+            // Not twice while it is looked up
+            Ctx.refreshDevices ()
+            runKept ()
+            Assert.Equal(1, lookups)
+            Ctx.refreshDevices ()
+            runKept ()
+            Assert.Equal(2, lookups)
+            Assert.False(Devices.isExcluded MOUSE)
+            Assert.Empty(connected ())
+            Host.hardwareId <- hardwareId
+            readAgain ()
+            runKept ()
+            Assert.True(Devices.isExcluded MOUSE)
+            Assert.Equal<string list>([ MOUSE_ID ], connected ())
+            eq Pass (downBy MOUSE Middle 10 10 1000)
+            eq Pass (upBy MOUSE Middle 10 10 1100)
+            Devices.setShown false
+    finally
+        Host.hardwareId <- hardwareId
+
+[<Fact>]
 let ``the devices are listed once for each ID, those set and not connected too`` () =
     reset MIDDLE DataID.None
     Devices.setShown true
