@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "devices": [
+    {
+      "id": "B",
+      "future": 1
+    },
+    {
+      "id": "A",
+      "scroll": false
+    }
+  ]
+}

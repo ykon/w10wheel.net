@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "programs": [
+        {
+          "verticalScrollSpeed": 50
+        },
+        {
+          "program": "C:\\Apps\\app.exe"
+        }
+      ]
+    }
+  }
+}

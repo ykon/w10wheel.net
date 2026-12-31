@@ -1,0 +1,8 @@
+[
+  {
+    "change": "addProgram",
+    "profile": "Default",
+    "list": "programs",
+    "program": "C:\\Apps\\app.exe"
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {}
+    },
+    "a": {
+      "settings": {
+        "firstTrigger": "LRTrigger"
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {}
+    },
+    "Test": {
+      "settings": {}
+    },
+    "--x": 1
+  }
+}

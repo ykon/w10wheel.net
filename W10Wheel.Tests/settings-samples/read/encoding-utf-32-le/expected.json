@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {
+        "pollTimeout": 300
+      },
+      "exclusions": [
+        "C:\\ゲーム\\game.exe"
+      ]
+    }
+  }
+}

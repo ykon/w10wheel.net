@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "programs": [
+        {
+          "verticalScrollSpeed": 50
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "remap": {
+    "enabled": true,
+    "left": "NoChange",
+    "right": "NoChange",
+    "middle": "X1",
+    "x1": "NoChange",
+    "x2": "NoChange"
+  }
+}

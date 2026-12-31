@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "vWheelMove": 70,
+        "quickFirst": true,
+        "firstTrigger": "NoSuchTrigger",
+        "processPriority": "Above Normal",
+        "targetVKCode": "VK_TAB"
+      }
+    }
+  }
+}

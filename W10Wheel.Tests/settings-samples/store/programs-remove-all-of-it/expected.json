@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "programs": [
+        {
+          "program": "C:\\Games\\game.exe"
+        },
+        null
+      ]
+    }
+  }
+}

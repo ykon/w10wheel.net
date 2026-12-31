@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "remap": {
+    "enabled": true
+  },
+  "profiles": {
+    "Default": {
+      "future": 1,
+      "settings": {
+        "uiLanguage": "ja",
+        "customAccelThreshold": [
+          1
+        ],
+        "customAccelMultiplier": [
+          2
+        ],
+        "future": 1
+      }
+    },
+    "a": {
+      "settings": {
+        "pollTimeout": 300
+      }
+    }
+  }
+}

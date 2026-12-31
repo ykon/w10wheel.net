@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "pollTimeout": 501,
+        "scrollLocktime": 501,
+        "verticalThreshold": 501,
+        "horizontalThreshold": 501,
+        "verticalScrollSpeed": 201,
+        "horizontalScrollSpeed": 201,
+        "wheelDelta": 501,
+        "vWheelMove": 501,
+        "hWheelMove": 501,
+        "firstMinThreshold": 11,
+        "switchingThreshold": 501,
+        "notchSoundVolume": 101,
+        "inertialScrollStrength": 11,
+        "dragThreshold": 501
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+[
+  {
+    "change": "addProgram",
+    "profile": "Default",
+    "list": "exclusions",
+    "program": "\"C:/Apps/app.exe\""
+  }
+]

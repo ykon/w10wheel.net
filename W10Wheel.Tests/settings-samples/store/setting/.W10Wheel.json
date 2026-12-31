@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "future": null,
+  "remap": {
+    "enabled": "yes",
+    "middle": null,
+    "future": 1
+  },
+  "devices": [
+    {
+      "id": "A",
+      "future": null
+    },
+    5
+  ],
+  "profiles": {
+    "default": 3,
+    "Default": {
+      "future": null,
+      "settings": {
+        "scrollLocktime": 9999,
+        "pollTimeout": "bad",
+        "cursorChange": null,
+        "future": [
+          null
+        ]
+      },
+      "programs": [
+        null,
+        {
+          "program": "C:\\Apps\\app.exe",
+          "verticalScrollSpeed": null
+        }
+      ],
+      "exclusions": [
+        "C:\\Games\\game.exe",
+        null
+      ],
+      "hscroll": [
+        5
+      ]
+    },
+    "a": {
+      "settings": {
+        "pollTimeout": "x"
+      }
+    }
+  }
+}

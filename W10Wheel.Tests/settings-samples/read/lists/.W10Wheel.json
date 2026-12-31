@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {},
+      "exclusions": [
+        "C:\\Games\\game.exe",
+        5,
+        null,
+        " ",
+        "c:\\games\\GAME.exe",
+        "C:/Games/other.exe",
+        {
+          "program": "C:\\Apps\\app.exe"
+        }
+      ],
+      "hscroll": [
+        "C:\\Apps\\app.exe",
+        []
+      ]
+    },
+    "a": {
+      "settings": {},
+      "hscroll": []
+    },
+    "b": {
+      "hscroll": [
+        null
+      ]
+    }
+  }
+}

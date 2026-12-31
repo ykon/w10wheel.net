@@ -49,11 +49,14 @@
     <Compile Include="src\Keyboard.fs" />
     <Compile Include="src\ProcessPriority.fs" />
     <Compile Include="src\Properties.fs" />
+    <Compile Include="src\AtomicFile.fs" />
+    <Compile Include="src\Settings.fs" />
     <Compile Include="src\DeviceSettings.fs" />
     <Compile Include="src\WinHook.fs" />
     <Compile Include="src\LocaleData.fs" />
     <Compile Include="src\Locale.fs" />
     <Compile Include="src\Remap.fs" />
+    <Compile Include="src\OldSettings.fs" />
     <Compile Include="src\Devices.fs" />
     <Compile Include="src\DeviceNames.fs" />
     <Compile Include="src\DialogParts.fs" />

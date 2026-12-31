@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "devices": [
+    {
+      "id": "A",
+      "remap": "own",
+      "x1": null
+    },
+    {
+      "id": "B",
+      "remap": "own",
+      "x1": "Middle",
+      "scroll": false
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {
+        "firstTrigger": "RightDragTrigger",
+        "accelMultiplier": "M5",
+        "processPriority": "AboveNormal",
+        "targetVKCode": "VK_NONCONVERT",
+        "vhAdjusterMethod": "Switching",
+        "uiLanguage": "en",
+        "notchSoundType": "Ratchet",
+        "realWheelMode": false,
+        "cursorChange": true,
+        "horizontalScroll": true,
+        "reverseScroll": false,
+        "reverseHorizontalScroll": false,
+        "quickFirst": false,
+        "quickTurn": false,
+        "accelTable": true,
+        "customAccelTable": false,
+        "draggedLock": false,
+        "swapScroll": false,
+        "sendMiddleClick": false,
+        "keyboardHook": false,
+        "vhAdjusterMode": false,
+        "firstPreferVertical": true,
+        "adminCheck": true,
+        "notchSound": false,
+        "inertialScroll": false,
+        "ignoreDragWithShift": false,
+        "ignoreDragWithCtrl": false,
+        "ignoreDragWithAlt": false,
+        "ignoreDragWithWin": false,
+        "reinstallHooks": true,
+        "pollTimeout": 200,
+        "scrollLocktime": 200,
+        "verticalThreshold": 0,
+        "horizontalThreshold": 75,
+        "verticalScrollSpeed": 100,
+        "horizontalScrollSpeed": 100,
+        "wheelDelta": 120,
+        "vWheelMove": 60,
+        "hWheelMove": 60,
+        "firstMinThreshold": 5,
+        "switchingThreshold": 50,
+        "notchSoundVolume": 50,
+        "inertialScrollStrength": 5,
+        "dragThreshold": 3
+      },
+      "programs": [],
+      "exclusions": [],
+      "hscroll": [
+        "C:\\Windows\\explorer.exe"
+      ],
+      "customTable": null
+    }
+  },
+  "remap": {
+    "enabled": false
+  },
+  "devices": []
+}

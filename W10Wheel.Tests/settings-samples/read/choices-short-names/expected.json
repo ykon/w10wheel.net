@@ -1,0 +1,20 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {
+        "firstTrigger": "LRTrigger",
+        "processPriority": "Normal"
+      }
+    },
+    "a": {
+      "settings": {
+        "firstTrigger": "LeftDragTrigger"
+      }
+    },
+    "b": {
+      "settings": {
+        "firstTrigger": "NoneTrigger"
+      }
+    }
+  }
+}

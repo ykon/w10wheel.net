@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "devices": [
+    {
+      "id": "A",
+      "scroll": null,
+      "remap": "own",
+      "right": "Midle",
+      "middle": "Right",
+      "future": null
+    },
+    {
+      "id": "B",
+      "remap": "own",
+      "x1": null
+    },
+    {
+      "id": "C",
+      "remap": "none"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {},
+      "hscroll": [
+        "C:\\Windows\\explorer.exe",
+        "C:\\Apps\\app.exe",
+        5
+      ]
+    }
+  }
+}

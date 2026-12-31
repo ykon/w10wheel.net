@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "remap": {
+    "future": null,
+    "enabled": null,
+    "left": 5,
+    "middle": " X1 "
+  },
+  "devices": [
+    {
+      "id": "A",
+      "remap": "own",
+      "x1": "Midle"
+    }
+  ]
+}

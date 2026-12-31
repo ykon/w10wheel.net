@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {},
+      "programs": [
+        {
+          "program": "C:\\C#\\app.exe",
+          "realWheelMode": true
+        }
+      ],
+      "exclusions": [
+        "C:\\C#\\app.exe"
+      ]
+    }
+  }
+}

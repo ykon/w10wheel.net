@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "PollTimeout": 300
+      },
+      "Exclusions": [
+        "C:\\Games\\game.exe"
+      ]
+    }
+  },
+  "Remap": {
+    "enabled": true,
+    "middle": "X1"
+  }
+}

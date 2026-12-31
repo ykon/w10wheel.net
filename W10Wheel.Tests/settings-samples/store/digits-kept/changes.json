@@ -1,0 +1,8 @@
+[
+  {
+    "change": "setting",
+    "profile": "Default",
+    "name": "pollTimeout",
+    "value": 300
+  }
+]

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "remap": {
+    "enabled": true,
+    "left": "NoChange",
+    "middle": "X1",
+    "right": "NoChange",
+    "x1": "Middle",
+    "x2": "NoChange"
+  },
+  "profiles": {
+    "Default": {
+      "settings": {
+        "firstTrigger": "LRTrigger",
+        "pollTimeout": 300,
+        "cursorChange": false,
+        "accelTable": true,
+        "uiLanguage": "ja",
+        "processPriority": "AboveNormal",
+        "reverseScroll": false,
+        "reverseHorizontalScroll": true,
+        "customAccelThreshold": [
+          1,
+          2,
+          3
+        ],
+        "customAccelMultiplier": [
+          1,
+          1.3,
+          1.75
+        ]
+      },
+      "programs": [
+        {
+          "program": "C:\\Program Files\\LibreOffice\\program\\soffice.bin",
+          "verticalScrollSpeed": 50,
+          "horizontalScroll": false
+        },
+        {
+          "program": "aumid:Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+          "inertialScroll": true
+        },
+        {
+          "program": "C:\\Apps\\app.exe"
+        }
+      ],
+      "exclusions": [
+        "C:\\Games\\game.exe"
+      ],
+      "hscroll": [
+        "C:\\Windows\\explorer.exe",
+        "C:\\Apps\\app.exe"
+      ]
+    }
+  }
+}

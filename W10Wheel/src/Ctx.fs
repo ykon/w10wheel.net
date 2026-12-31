@@ -3561,6 +3561,9 @@ module internal ForTests =
     // the settings as they are then)
     let saveDefaults () = saveDefaults ()
     let defaultSetting (key: string) = defaultProp.GetPropertyOption key
+    let settingNames () = defaultProp.Keys |> Array.ofList
+    // The settings running, as they would be stored
+    let currentSetting (key: string) = (currentSettings ()).GetPropertyOption key
     // The custom table set as by the settings dialog
     let setCustomTable (thresholds: int[]) (multipliers: double[]) = setCustomTable thresholds multipliers
     // The mouse triggers of the settings dialog (value, text shown), in their order

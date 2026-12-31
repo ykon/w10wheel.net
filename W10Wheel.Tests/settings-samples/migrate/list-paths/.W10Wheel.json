@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {},
+      "exclusions": [
+        "C:\\Games\\game.exe",
+        "C:\\Games\\other.exe",
+        "aumid:App_1!App"
+      ]
+    }
+  }
+}

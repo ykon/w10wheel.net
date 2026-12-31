@@ -1,0 +1,25 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {
+        "pollTimeout": 300
+      },
+      "programs": [
+        {
+          "program": "C:\\Apps\\app.exe"
+        }
+      ]
+    }
+  },
+  "remap": {
+    "enabled": true,
+    "middle": "X1"
+  },
+  "devices": [
+    {
+      "id": "HID\\A",
+      "scroll": false,
+      "remap": "common"
+    }
+  ]
+}

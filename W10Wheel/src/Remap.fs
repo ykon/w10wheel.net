@@ -9,6 +9,7 @@ open System
 open System.Collections.Generic
 open System.Diagnostics
 open System.IO
+open System.Text.Json.Nodes
 
 [<Literal>]
 let BUTTON_COUNT = 5
@@ -60,9 +61,9 @@ type ApplyError =
     | CommonNotStored of error: exn * hasAppliedDevices: bool
 
 [<Literal>]
-let private KEY_ENABLED = "enabled"
+let internal KEY_ENABLED = "enabled"
 
-let private buttonKeys = [| "left"; "right"; "middle"; "x1"; "x2" |]
+let private buttonKeys = Settings.BUTTONS
 let private buttonNames = [| "Left"; "Right"; "Middle"; "X1"; "X2" |]
 let private buttonLabels = [| "Left Button"; "Right Button"; "Middle Button"; "X1 Button"; "X2 Button" |]
 let private targetLabels = [| "Left"; "Right"; "Middle"; "X1 (Back)"; "X2 (Forward)" |]
@@ -95,8 +96,8 @@ let targetLabel (target: Target): string =
         targetLabels.[b]
     | Target.Disabled -> "Disable"
 
-let private tryParseTarget (raw: string): Target option =
-    let s = raw.Trim()
+// Without the spaces at its ends in the files (Properties, DeviceSettings): not valid with some
+let private tryParseTarget (s: string): Target option =
     if String.Equals(s, "NoChange", StringComparison.OrdinalIgnoreCase) then
         Some Target.NoChange
     elif String.Equals(s, "Disabled", StringComparison.OrdinalIgnoreCase) then
@@ -175,30 +176,33 @@ let getFilePath (): string =
 let private KEY_REMAP = "remap"
 let private deviceKeys = KEY_REMAP :: List.ofArray buttonKeys
 
-// The mapping of a device as it is in its entry: its choice, its targets, and whether a value is not
+// The mapping of a device by its values in a file: its choice, its targets, and whether a value is not
 // valid. The common one if it is not set, or not valid.
-let private readDevice (e: DeviceSettings.Entry): struct (Choice * Target[] * bool) =
+let private readDevice (valueOf: string -> string option): struct (Choice * Target[] * bool) =
     let isValue (name: string) (v: string) = String.Equals(v, name, StringComparison.OrdinalIgnoreCase)
     let choice =
-        match DeviceSettings.valueOf KEY_REMAP e with
+        match valueOf KEY_REMAP with
         | Some v when isValue "own" v -> Choice.Own
         | Some v when isValue "none" v -> Choice.Off
         | _ -> Choice.Common
     if choice <> Choice.Own then
         struct (choice, Array.create BUTTON_COUNT Target.NoChange, false)
     else
-        let read = buttonKeys |> Array.map (fun k -> DeviceSettings.valueOf k e |> Option.map tryParseTarget)
+        let read = buttonKeys |> Array.map (fun k -> valueOf k |> Option.map tryParseTarget)
         struct (choice, normalizeTargets (read |> Array.map (Option.flatten >> Option.defaultValue Target.NoChange)),
                 Array.contains (Some None) read)
 
-let private linesOfDevice (c: DeviceChange): string list =
+let private valuesOfDevice (c: DeviceChange): (string * string) list =
     match c.choice with
     | Choice.Common -> []
-    | Choice.Off -> [ KEY_REMAP + "=none" ]
+    | Choice.Off -> [ KEY_REMAP, "none" ]
     | Choice.Own ->
-        [ yield KEY_REMAP + "=own"
+        [ yield KEY_REMAP, "own"
           for i, t in Array.indexed (normalizeTargets c.targets) do
-              if t <> Target.NoChange then yield sprintf "%s=%s" (buttonKey i) (targetValue t) ]
+              if t <> Target.NoChange then yield buttonKey i, targetValue t ]
+
+let private linesOfDevice (c: DeviceChange): string list =
+    valuesOfDevice c |> List.map (fun (k, v) -> sprintf "%s=%s" k v)
 
 // The mappings in use, and whether each works: replaced whole
 type private Maps =
@@ -258,13 +262,16 @@ let setMapsChanged (f: unit -> unit) = mapsChanged <- f
 
 let private hasMapping (targets: Target[]) = Array.exists ((<>) Target.NoChange) targets
 
+// Left and Right are looked for only while remapping is on, as in the file of the common mapping
+let private isInvalidMapping (enabled: bool) (targets: Target[]) (hasInvalidValue: bool): bool =
+    hasInvalidValue || (enabled && (validateWithConsumed None targets).IsSome)
+
 let private deviceMapOf (enabled: bool) (e: DeviceSettings.Entry): DeviceMap option =
-    let struct (choice, targets, hasInvalidValue) = readDevice e
+    let struct (choice, targets, hasInvalidValue) = readDevice (fun k -> DeviceSettings.valueOf k e)
     if choice = Choice.Common then
         None
     else
-        // Left and Right are looked for only while remapping is on, as in the file of the common mapping
-        let isInvalid = hasInvalidValue || (enabled && (validateWithConsumed None targets).IsSome)
+        let isInvalid = isInvalidMapping enabled targets hasInvalidValue
         let consumed = consumedOf e.id
         let stopped =
             if isInvalid then Some Stopped.InvalidFile
@@ -379,51 +386,55 @@ let getDevices (): DeviceMap[] = State.Maps.devices
 let getLoadError (): LoadError option =
     loadError
 
+// The common mapping by its values in a file (enabled: an error has its text), or why one is not valid
+let private readConfig (enabled: Result<bool, string>) (valueOf: string -> string option): Result<Config, string> =
+    let targets =
+        let arr = Array.create BUTTON_COUNT Target.NoChange
+        let rec parse i =
+            if i >= BUTTON_COUNT then
+                Ok arr
+            else
+                let k = buttonKey i
+                match valueOf k with
+                | None -> parse (i + 1)
+                | Some s ->
+                    match tryParseTarget s with
+                    | Some t ->
+                        arr.[i] <- normalizeTarget i t
+                        parse (i + 1)
+                    | None -> Error(sprintf "Invalid %s value: %s" k s)
+        parse 0
+    match enabled, targets with
+    | Error s, _ -> Error(sprintf "Invalid %s value: %s" KEY_ENABLED s)
+    | _, Error msg -> Error msg
+    | Ok en, Ok targets ->
+        match (if en then validateWithConsumed None targets else None) with
+        | Some err -> Error err
+        | None -> Ok { enabled = en; targets = targets }
+
+let internal parseProperties (p: Properties.Properties): Result<Config, string> =
+    let enabled =
+        match p.GetPropertyOption KEY_ENABLED with
+        | None -> Ok false
+        | Some s ->
+            match Boolean.TryParse(s) with
+            | true, b -> Ok b
+            | false, _ -> Error s
+    readConfig enabled p.GetPropertyOption
+
 let load (): unit =
     let path = getFilePath ()
     try
         let p = Properties.Properties()
         p.Load(path, true)
-
-        let enabled =
-            match p.GetPropertyOption KEY_ENABLED with
-            | None -> Ok false
-            | Some s ->
-                match Boolean.TryParse(s) with
-                | true, b -> Ok b
-                | false, _ -> Error(sprintf "Invalid %s value: %s" KEY_ENABLED s)
-
-        let targetsRes =
-            let arr = Array.create BUTTON_COUNT Target.NoChange
-            let rec parse i =
-                if i >= BUTTON_COUNT then
-                    Ok arr
-                else
-                    let k = buttonKey i
-                    match p.GetPropertyOption k with
-                    | None -> parse (i + 1)
-                    | Some s ->
-                        match tryParseTarget s with
-                        | Some t ->
-                            arr.[i] <- normalizeTarget i t
-                            parse (i + 1)
-                        | None -> Error(sprintf "Invalid %s value: %s" k s)
-            parse 0
-
-        match enabled, targetsRes with
-        | Error msg, _ | _, Error msg ->
+        match parseProperties p with
+        | Error msg ->
             Debug.WriteLine("Remap.load invalid: " + msg)
             setConfigInternal (defaultConfig ())
             loadError <- Some(InvalidFile msg)
-        | Ok en, Ok targets ->
-            match (if en then validateWithConsumed None targets else None) with
-            | Some err ->
-                Debug.WriteLine("Remap.load invalid mapping: " + err)
-                setConfigInternal (defaultConfig ())
-                loadError <- Some(InvalidFile err)
-            | None ->
-                setConfigInternal { enabled = en; targets = targets }
-                loadError <- None
+        | Ok config ->
+            setConfigInternal config
+            loadError <- None
     with
         | :? FileNotFoundException | :? DirectoryNotFoundException ->
             setConfigInternal (defaultConfig ())
@@ -432,6 +443,25 @@ let load (): unit =
             Debug.WriteLine("Remap.load error: " + e.ToString())
             setConfigInternal (defaultConfig ())
             loadError <- Some(ReadError e)
+
+// The mappings in the settings document (Settings): not used yet but by the tests, in place of the files
+
+let internal readCommonIn (root: JsonObject): Result<Config, string> =
+    readConfig (Settings.getRemapEnabled root) (Settings.getRemapText root)
+
+// Of a device of the document (Settings.getDevices), and whether it is not remapped as it is not valid.
+// enabled: whether the common mapping is on.
+let internal readDeviceIn (enabled: bool) (device: JsonObject): struct (Choice * Target[] * bool) =
+    let struct (choice, targets, hasInvalidValue) = readDevice (Settings.getDeviceText device)
+    struct (choice, targets, isInvalidMapping enabled targets hasInvalidValue)
+
+// All the values of the common mapping, and those of a device: what was not valid is replaced
+let internal writeCommonIn (root: JsonObject) (config: Config): unit =
+    Settings.setRemapEnabled root config.enabled
+    normalizeTargets config.targets |> Array.iteri (fun i t -> Settings.setRemapText root (buttonKey i) (targetValue t))
+
+let internal writeDeviceIn (root: JsonObject) (change: DeviceChange): unit =
+    Settings.setDeviceRemap root change.id (valuesOfDevice change)
 
 // Why changes cannot be applied, each with the ID of its device (None: the common mapping). Those not
 // changed are not looked at (one may be stopped by the trigger: it stays so), but when remapping is

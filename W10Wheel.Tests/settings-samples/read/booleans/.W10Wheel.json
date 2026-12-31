@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "cursorChange": "false",
+        "quickFirst": "true",
+        "quickTurn": 1,
+        "swapScroll": null,
+        "horizontalScroll": 0,
+        "notchSound": true
+      }
+    }
+  }
+}

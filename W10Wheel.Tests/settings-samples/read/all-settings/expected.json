@@ -1,0 +1,52 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {
+        "firstTrigger": "LX2Trigger",
+        "accelMultiplier": "M9",
+        "processPriority": "High",
+        "targetVKCode": "None",
+        "vhAdjusterMethod": "Fixed",
+        "uiLanguage": "ja",
+        "notchSoundType": "Plastic",
+        "realWheelMode": true,
+        "cursorChange": false,
+        "horizontalScroll": false,
+        "reverseScroll": true,
+        "reverseHorizontalScroll": true,
+        "quickFirst": true,
+        "quickTurn": true,
+        "accelTable": false,
+        "customAccelTable": true,
+        "draggedLock": true,
+        "swapScroll": true,
+        "sendMiddleClick": true,
+        "keyboardHook": true,
+        "vhAdjusterMode": true,
+        "firstPreferVertical": false,
+        "adminCheck": false,
+        "notchSound": true,
+        "inertialScroll": true,
+        "ignoreDragWithShift": true,
+        "ignoreDragWithCtrl": true,
+        "ignoreDragWithAlt": true,
+        "ignoreDragWithWin": true,
+        "reinstallHooks": false,
+        "pollTimeout": 50,
+        "scrollLocktime": 500,
+        "verticalThreshold": 500,
+        "horizontalThreshold": 0,
+        "verticalScrollSpeed": 10,
+        "horizontalScrollSpeed": 200,
+        "wheelDelta": 10,
+        "vWheelMove": 500,
+        "hWheelMove": 10,
+        "firstMinThreshold": 10,
+        "switchingThreshold": 10,
+        "notchSoundVolume": 1,
+        "inertialScrollStrength": 10,
+        "dragThreshold": 0
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "profiles": {
+    "a.b": {
+      "settings": {
+        "pollTimeout": 310
+      },
+      "exclusions": [
+        "C:\\Games\\game.exe"
+      ]
+    },
+    "empty": {
+      "settings": {}
+    },
+    "テスト": {
+      "settings": {
+        "pollTimeout": 300
+      }
+    }
+  }
+}
