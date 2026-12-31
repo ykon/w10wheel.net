@@ -68,6 +68,13 @@ let ``only the scroll of the device changed is written, the other lines as they 
                            (toLines (withScroll B false entries)).[5..])
 
 [<Fact>]
+let ``a device is removed with all its lines, the others as they were read`` () =
+    let entries = parse (lines (sprintf "[%s]\nscroll=false\nremap=own\nnew=1\n\n[%s]\nscroll=maybe" A B))
+    Assert.Equal<string[]>(lines (sprintf "[%s]\nscroll=maybe" B), toLines (without (A.ToLowerInvariant()) entries))
+    Assert.Empty(without A entries |> without B)
+    Assert.Empty(without A [||])
+
+[<Fact>]
 let ``a device with nothing set is not kept`` () =
     Assert.Empty(withScroll A true [||])
     Assert.Empty(withScroll A false [||] |> withScroll A true)

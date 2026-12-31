@@ -1768,16 +1768,19 @@ let loadDevices (): unit =
 // The devices connected read again, after a resume or an unlock (SessionEvents)
 let refreshDevices (): unit = InputThread.invoke Devices.refresh
 
-// Whether the device of an ID is used for scrolling, set by the dialog of the devices. Scroll mode and
-// the double trigger's wait end: they were started with the devices as they were.
-let private setDeviceScroll (id: string) (b: bool): unit =
+// A change of the settings of the devices by their dialog. Scroll mode and the double trigger's wait
+// end: they were started with the devices as they were.
+let private changeDevices (change: unit -> unit): unit =
     InputThread.invoke (fun () ->
         endWait ()
         exitScrollMode ()
-        DeviceSettings.setScroll id b
-        // The trigger takes its button or not any more: its mapping may stop or work again (the dialog
-        // is told: Devices.setChanged)
+        change ()
+        // The trigger takes the button of a device or not any more: its mapping may stop or work again
+        // (the dialog is told: Devices.setChanged)
         Remap.devicesChanged ())
+
+// Whether the device of an ID is used for scrolling
+let private setDeviceScroll (id: string) (b: bool): unit = changeDevices (fun () -> DeviceSettings.setScroll id b)
 
 // A list of programs of the properties (ProgramList, or ProgramSettingsList), in a file of its own
 // (Properties.getListPath with ext), as it was read from it, or last stored: written when they
@@ -3167,6 +3170,21 @@ let private createSettingsDialog () =
     about.AddInfo("Libraries", [ "F# (FSharp.Core)", (fun () -> "MIT"); ".NET (Windows Forms)", (fun () -> "MIT") ])
     dialog
 
+// The settings of a device not connected, deleted if the user says so: whether they were. Not if it was
+// connected meanwhile.
+let private removeDevice (owner: IWin32Window) (id: string): bool =
+    let isConnected () = Devices.list () |> Array.exists (fun d -> d.path.IsSome && DeviceSettings.sameId d.id id)
+    let shown =
+        match DeviceNames.find { id = id; path = None; isLastUsed = false } with
+        | Some name -> name + "\n" + id
+        | None -> id
+    if confirm owner (convLang "Delete the settings of this device?") shown (convLang "Delete") && not (isConnected ()) then
+        changeDevices (fun () -> DeviceSettings.remove id)
+        DeviceSettings.store ()
+        refreshSettingsLater ()
+        true
+    else false
+
 let private createDeviceDialog () =
     new DeviceForm.DeviceDialog(convLang, (fun msg -> Locale.convRemapTarget (getUILanguage()) msg), isAdmin,
         (fun owner -> restartAsAdminWith owner (Some OPEN_REMAPPING_ARG)),
@@ -3176,7 +3194,8 @@ let private createDeviceDialog () =
             setDeviceScroll id b
             DeviceSettings.store ()
             refreshSettingsLater ()),
-        onApplied = refreshSettingsLater)
+        onApplied = refreshSettingsLater,
+        removeDevice = removeDevice)
 
 // Where the dialogs disposed by followColorMode were left: those made in their place are shown there
 let mutable private settingsLeft: (DialogParts.Place option * string) option = None

@@ -181,7 +181,7 @@ let ``the list follows the devices connected and removed, its other rows kept`` 
         pumpList ()
         // Its name is kept
         Assert.Equal<(string list * bool) list>(
-            [ [ "Track & Ball"; BALL_ID ], true; [ "USB Mouse"; MOUSE_ID; "Not connected" ], false ], rows d)
+            [ [ "Track & Ball"; BALL_ID ], true; [ "USB Mouse (Not connected)"; MOUSE_ID ], false ], rows d)
         Assert.Same(mouse, (cards d).[1])
         disconnect BALL
         pumpList ()
@@ -192,7 +192,7 @@ let ``the list follows the devices connected and removed, its other rows kept`` 
         connectNamed BALL (Some BALL_ID) "Track & Ball"
         pumpList ()
         Assert.Equal<string list list>(
-            [ [ "Track & Ball"; BALL_ID ]; [ @"HID\VID_0003" ]; [ "USB Mouse"; MOUSE_ID; "Not connected" ] ],
+            [ [ "Track & Ball"; BALL_ID ]; [ @"HID\VID_0003" ]; [ "USB Mouse (Not connected)"; MOUSE_ID ] ],
             rows d |> List.map fst)
         // From top to bottom, and with Tab
         Assert.Equal<int list>(cards d |> List.map (fun c -> c.Top) |> List.sort, cards d |> List.map (fun c -> c.Top))
@@ -205,7 +205,74 @@ let ``the list follows the devices connected and removed, its other rows kept`` 
 [<Fact>]
 let ``a device not connected at the start is shown by its ID`` () =
     withDialog (fun () -> File.WriteAllLines(DeviceSettings.getFilePath (), [ sprintf "[%s]" MOUSE_ID; "scroll=false" ])) (fun d ->
-        Assert.Equal<(string list * bool) list>([ [ MOUSE_ID; "Not connected" ], false ], rows d))
+        Assert.Equal<(string list * bool) list>([ [ "Not connected"; MOUSE_ID ], false ], rows d))
+
+// The buttons that delete, one at most for each row
+let private deleteButtons (d: DeviceForm.DeviceDialog) =
+    [ for c in cards d -> all c |> Seq.tryFind (fun b -> b :? Windows.Forms.Button && b.Visible) |> Option.map (fun b -> b :?> Windows.Forms.Button) ]
+
+[<Fact>]
+let ``the settings of a device not connected are deleted by its button, once confirmed`` () =
+    let old = [ sprintf "[%s]" MOUSE_ID; "scroll=false"; "remap=own"; "right=Middle"; "middle=Right" ]
+    let ball = [ sprintf "[%s]" BALL_ID; "remap=none" ]
+    let prepare () =
+        connectNamed BALL (Some BALL_ID) "Track & Ball"
+        File.WriteAllLines(DeviceSettings.getFilePath (), ball @ [ "" ] @ old)
+    let showTaskDialog = Host.showTaskDialog
+    withDialog prepare (fun d ->
+        // Only on the row of the one not connected
+        Assert.Equal<bool list>([ false; true ], deleteButtons d |> List.map Option.isSome)
+        let press () =
+            (deleteButtons d |> List.pick id).PerformClick()
+            pumpList ()
+        let mutable asked = []
+        let answer (action: bool) (meanwhile: unit -> unit) =
+            Host.showTaskDialog <- (fun owner page ->
+                Assert.Same(d.Form, owner)
+                asked <- (page.Heading, page.Text, page.Buttons.[0].Text) :: asked
+                Assert.Same(page.Buttons.[1], page.DefaultButton)
+                meanwhile ()
+                page.Buttons.[if action then 0 else 1])
+        try
+            answer false ignore
+            press ()
+            Assert.Equal<(string * string * string) list>([ "Delete the settings of this device?", MOUSE_ID, "Delete" ], asked)
+            Assert.Equal<string list>(ball @ [ "" ] @ old, readFile ())
+            // Selected on the second tab, with a change not applied
+            d.DeviceCombo.SelectedIndex <- 2
+            d.MappingCombo.SelectedIndex <- 2
+            pump ()
+            Assert.True(d.IsDirty ())
+            // Connected while it is asked: kept
+            answer true (fun () -> connectNamed MOUSE (Some MOUSE_ID) "USB Mouse")
+            press ()
+            Assert.Equal<string list>(ball @ [ "" ] @ old, readFile ())
+            Assert.Equal<bool list>([ false; false ], deleteButtons d |> List.map Option.isSome)
+            Assert.True(d.IsDirty ())
+            // Deleted, whatever is set for it: the common mapping is shown, nothing left to apply
+            disconnect MOUSE
+            pumpList ()
+            answer true ignore
+            press ()
+            Assert.Equal<string * string * string>(("Delete the settings of this device?", "USB Mouse\n" + MOUSE_ID, "Delete"), asked.Head)
+            Assert.Equal<string list>(ball, readFile ())
+            Assert.Equal<(string list * bool) list>([ [ "Track & Ball"; BALL_ID ], true ], rows d)
+            Assert.Equal(2, d.DeviceCombo.Items.Count)
+            Assert.Equal(0, d.DeviceCombo.SelectedIndex)
+            Assert.False(d.IsDirty ())
+            Assert.False(DeviceSettings.hasExcluded ())
+            // Connected again: as a new one
+            connectNamed MOUSE (Some MOUSE_ID) "USB Mouse"
+            pumpList ()
+            Assert.Equal<string list * bool>(([ "USB Mouse"; MOUSE_ID ], true), (rows d).[1])
+        finally Host.showTaskDialog <- showTaskDialog)
+
+[<Fact>]
+let ``the ID of a device not connected is whole beside its button: all that tells it from another`` () =
+    let ids = [ for pid in [ "1001"; "1002" ] -> sprintf @"HID\VID_260D&PID_%s&REV_0200&MI_01&Col01" pid ]
+    let prepare () = File.WriteAllLines(DeviceSettings.getFilePath (), [ for id in ids do yield! [ sprintf "[%s]" id; "scroll=false" ] ])
+    withDialog prepare (fun d ->
+        Assert.Equal<string list list>([ for id in ids -> [ "Not connected"; id ] ], rows d |> List.map fst))
 
 [<Fact>]
 let ``a long ID is shortened in the middle, whole in its tooltip`` () =

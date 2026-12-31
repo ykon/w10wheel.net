@@ -115,11 +115,15 @@ type private Tabs() as this =
 type Tab = Devices = 0 | Remapping = 1
 
 // convTarget: the texts of the remap targets (Locale.convRemapTarget), apart from conv; setScroll:
-// whether the device of an ID is used for scrolling, set by the user; onApplied: a remapping applied
+// whether the device of an ID is used for scrolling, set by the user; onApplied: a remapping applied;
+// removeDevice: the settings of a device not connected removed by the user, whether they were (asked
+// first, over the dialog)
 type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin: unit -> bool,
                   restartAsAdmin: IWin32Window -> unit, isRestarting: unit -> bool,
-                  ?setScroll: string -> bool -> unit, ?onApplied: unit -> unit) =
+                  ?setScroll: string -> bool -> unit, ?onApplied: unit -> unit,
+                  ?removeDevice: IWin32Window -> string -> bool) =
     let setScroll = defaultArg setScroll (fun _ _ -> ())
+    let removeDevice = defaultArg removeDevice (fun _ _ -> false)
     let onApplied = defaultArg onApplied ignore
     let form = new DialogForm(showHiddenForTests)
     let fonts = DialogFonts(form)
@@ -206,7 +210,9 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     // The writes of the file of the devices then (DeviceSettings.getWrites)
     let mutable writesThen = 0
 
-    let deviceList = DeviceList.DeviceList(setScroll, fonts.SetSmall, cardColor)
+    // A row of the list whose button was pressed (set below)
+    let mutable removeRow: string -> unit = ignore
+    let deviceList = DeviceList.DeviceList(setScroll, (fun id -> removeRow id), fonts.SetSmall, cardColor)
 
     let withRefreshing f =
         refreshing <- true
@@ -494,16 +500,32 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             let rows: DeviceList.Row[] =
                 [| for d in devices do
                     let name = DeviceNames.find d
+                    // One not connected is told on the line of its name: its ID, maybe all that tells it
+                    // from another, has the width beside its button
+                    let name, detail =
+                        match name with
+                        | Some name when d.path.IsNone -> sprintf "%s (%s)" name (conv "Not connected"), d.id
+                        | Some name -> name, d.id
+                        | None when d.path.IsNone -> conv "Not connected", d.id
+                        | None -> d.id, ""
                     { id = d.id
-                      name = Option.defaultValue d.id name
-                      detail = (if name.IsSome then d.id else "")
-                      state = (if d.path.IsNone then conv "Not connected" elif d.isLastUsed then conv "In use" else "")
-                      isOn = not (DeviceSettings.isExcluded d.id) } |]
+                      name = name
+                      detail = detail
+                      state = (if d.isLastUsed then conv "In use" else "")
+                      isOn = not (DeviceSettings.isExcluded d.id)
+                      removeText = (if d.path.IsNone then conv "Delete" else "") } |]
             deviceList.Show(rows, DeviceSettings.isLoaded ())
             updateListState ()
             showNames ()
             showLastUsed lastUsed
             showSelected ()
+
+    do removeRow <- (fun id ->
+        if removeDevice (form :> IWin32Window) id then
+            // With what was not applied: it would be listed still on the second tab
+            drafts.Remove id |> ignore
+        // Also if it was connected meanwhile
+        refreshDevices ())
 
     // The rows changed by the user: the mapping shown is edited
     let targetsEdited () =

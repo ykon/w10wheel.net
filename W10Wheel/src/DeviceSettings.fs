@@ -99,6 +99,10 @@ let withSettings (names: string list) (id: string) (lines: string list) (entries
             Array.append entries [| { id = id; lines = lines } |]
     changed |> Array.filter (fun e -> not e.lines.IsEmpty)
 
+// The entries without a device, whatever is set for it
+let without (id: string) (entries: Entry[]): Entry[] =
+    entries |> Array.filter (fun e -> not (sameId e.id id))
+
 let getFilePath (): string =
     Path.Combine(Properties.USER_DIR, sprintf "%s.devices" Properties.PROP_NAME)
 
@@ -124,6 +128,9 @@ let apply (entries: Entry[]): unit = setEntries entries
 
 let setScroll (id: string) (b: bool): unit =
     setEntries (withScroll id b (getEntries ()))
+
+let remove (id: string): unit =
+    setEntries (without id (getEntries ()))
 
 // The file, on the UI thread. Read at startup only, whatever the properties. If it could not be read
 // (e.g. locked), nothing is set, and nothing is stored (it would replace the file).

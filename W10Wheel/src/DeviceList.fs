@@ -16,17 +16,17 @@ open System.Windows.Forms
 open DialogParts
 
 // A row, known by its id: its texts shown as they are (already converted). detail: under its name;
-// state: before its switch ("": none)
-type Row = { id: string; name: string; detail: string; state: string; isOn: bool }
+// state: before its switch ("": none); removeText: that of the button that removes it ("": none)
+type Row = { id: string; name: string; detail: string; state: string; isOn: bool; removeText: string }
 
 // The controls of a row: what shows it, sets its colors and fonts, fits its texts in a width, and clears
 // its tooltips before it is disposed (its labels would be kept by the ToolTip)
 type private RowCard =
     { card: SettingsForm.Card; show: Row -> unit; retext: unit -> unit; fit: int -> unit; clearTips: unit -> unit }
 
-// set: the id of a row and its switch, as the user sets it; setSmall: the font of the small texts;
-// cardColor: that of the cards now
-type DeviceList(set: string -> bool -> unit, setSmall: Control -> unit, cardColor: unit -> Color) =
+// set: the id of a row and its switch, as the user sets it; remove: the id of a row whose button is pressed;
+// setSmall: the font of the small texts; cardColor: that of the cards now
+type DeviceList(set: string -> bool -> unit, remove: string -> unit, setSmall: Control -> unit, cardColor: unit -> Color) =
     let panel = new TableLayoutPanel(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1,
                                      Anchor = (AnchorStyles.Left ||| AnchorStyles.Right), Margin = Padding.Empty)
     do panel.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
@@ -63,6 +63,9 @@ type DeviceList(set: string -> bool -> unit, setSmall: Control -> unit, cardColo
         let name = textLabel (3, 0, 3, 0)
         let detail = textLabel (3, 2, 3, 0)
         let state = textLabel (3, 0, 9, 0)
+        let removeButton = new DialogButton(AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left,
+                                            Margin = scaled (0, 0, 9, 0), Padding = scaled (4, 0, 4, 0))
+        removeButton.Click.Add(fun _ -> remove row.id)
         let switch, setSwitchFont = makeSwitch ()
         switch.Margin <- scaled (3, 3, 3, 3)
         switch.CheckedChanged.Add(fun _ -> if not refreshing then set row.id switch.Checked)
@@ -76,11 +79,12 @@ type DeviceList(set: string -> bool -> unit, setSmall: Control -> unit, cardColo
         let right = flow FlowDirection.LeftToRight
         right.Anchor <- AnchorStyles.Right
         right.Controls.Add(state)
+        right.Controls.Add(removeButton)
         right.Controls.Add(switch)
         let c = new SettingsForm.Card(ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
                                       Anchor = (AnchorStyles.Left ||| AnchorStyles.Right),
                                       Padding = scaled (9, 8, 12, 8), Margin = scaled (0, 0, 0, 4),
-                                      Names = [ name ], Grays = [ detail; state ], Inputs = [ switch ])
+                                      Names = [ name ], Grays = [ detail; state ], Inputs = [ removeButton; switch ])
         c.Right <- Some(right :> Control)
         c.ColumnStyles.Add(ColumnStyle(SizeType.Percent, 100.0f)) |> ignore
         c.ColumnStyles.Add(ColumnStyle(SizeType.AutoSize)) |> ignore
@@ -100,12 +104,18 @@ type DeviceList(set: string -> bool -> unit, setSmall: Control -> unit, cardColo
               detail.Visible <- r.detail <> ""
               state.Visible <- r.state <> ""
               state.Text <- r.state
+              removeButton.Visible <- r.removeText <> ""
+              removeButton.Text <- r.removeText
               switch.Checked <- r.isOn
-              switch.AccessibleName <- (if r.detail = "" then r.name else r.name + ", " + r.detail))
+              let whole = if r.detail = "" then r.name else r.name + ", " + r.detail
+              switch.AccessibleName <- whole
+              removeButton.AccessibleName <- r.removeText + ", " + whole)
           retext = (fun () ->
               c.BackColor <- cardColor ()
               setSmall detail
               setSmall state
+              setSmall removeButton
+              removeButton.BackColor <- SettingsForm.Card.ButtonColor
               setSwitchFont ())
           fit = fit
           clearTips = (fun () -> for l in [ name; detail ] do tips.SetToolTip(l, "")) }

@@ -301,6 +301,7 @@ let private JapaneseMessage =
             "マウスやトラックボールなどのデバイスです\nオフのデバイスのボタンはトリガーになりません";
         "In use", "使用中";
         "Not connected", "未接続";
+        "Delete the settings of this device?", "このデバイスの設定を削除しますか？";
         "Devices of the same model are shown as one", "同じ機種のデバイスは1つにまとめて表示されます";
         "The devices file could not be read: the devices cannot be changed", "デバイスの設定のファイルを読み込めませんでした (変更できません)";
         "The changes could not be saved to the devices file", "デバイスの設定のファイルに保存できませんでした";

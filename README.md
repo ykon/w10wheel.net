@@ -178,6 +178,7 @@ With **Send MiddleClick** on, pressing the trigger Middle, X1 or X2 while holdin
 If you use a mouse together with a trackball, you can scroll with only one of them. Choose **Device Settings...** in the tray menu, and on the **Target Devices** tab, turn off the device that you do not want to scroll with: its buttons are no longer triggers and work as usual.
 
 - Move a device to find it in the list: it is marked **In use**. Wireless ones are often shown by the name of their receiver.
+- A device with settings stays in the list as **Not connected** after you unplug it. If you no longer use it, **Delete** removes its settings, including its button remapping.
 - Devices of the same model cannot be set separately.
 - In scroll mode, the cursor does not move with any of the devices. Any button ends a locked scroll mode, also that of a device turned off.
 - The keyboard trigger works as usual, but only the devices turned on scroll.
