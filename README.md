@@ -402,7 +402,7 @@ You can also switch with **Properties** in the tray menu, or with `W10Wheel.exe 
 | Excluded programs | `.W10Wheel.exclusions` | `.W10Wheel.Test.exclusions` |
 | H-Scroll Compatibility | `.W10Wheel.hscroll` | `.W10Wheel.Test.hscroll` |
 | Button remapping | `.W10Wheel.remap` | (shared by all the sets) |
-| Target devices | `.W10Wheel.devices` | (shared by all the sets) |
+| Device settings | `.W10Wheel.devices` | (shared by all the sets) |
 
 A name cannot start with `--`, have spaces at either end or characters not allowed in file names, or be `Default` (case-insensitive).
 

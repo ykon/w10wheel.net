@@ -402,7 +402,7 @@ GitHub のアカウントがない場合は[メール](mailto:ykon0x1@gmail.com)
 | 除外リスト | `.W10Wheel.exclusions` | `.W10Wheel.Test.exclusions` |
 | 横スクロール互換 | `.W10Wheel.hscroll` | `.W10Wheel.Test.hscroll` |
 | ボタンのリマップ | `.W10Wheel.remap` | (すべての設定で共通) |
-| 対象のデバイス | `.W10Wheel.devices` | (すべての設定で共通) |
+| デバイスごとの設定 | `.W10Wheel.devices` | (すべての設定で共通) |
 
 `--` で始まる名前、前後に空白のある名前、ファイル名に使えない文字を含む名前、`Default` (大文字と小文字は区別しません) は使えません。
 
