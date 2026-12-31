@@ -409,7 +409,7 @@ GitHub のアカウントがない場合は[メール](mailto:ykon0x1@gmail.com)
 
 ### ファイルの編集
 
-ファイルは UTF-8 のテキストです。W10Wheel の実行中に編集した場合は、設定ダイアログの「再読み込み」をクリックするか、`W10Wheel.exe --sendReloadProp` を実行してください。`.W10Wheel.remap` と `.W10Wheel.devices` は W10Wheel を起動し直すまで読み込まれません。
+ファイルは UTF-8 のテキストです。W10Wheel の実行中に編集した場合は、設定ダイアログの「再読み込み」をクリックするか、`W10Wheel.exe --sendReloadProp` を実行してください。ただし、`.W10Wheel.remap` と `.W10Wheel.devices` は W10Wheel を起動し直すまで読み込まれません。
 
 - **`.properties`**: 1 行に 1 つ、`名前=値` の形で書きます。名前は[設定項目の一覧](#設定項目の一覧)にあります。既にあるファイルには、W10Wheel はダイアログで変更した設定だけを書き込むので、他の行やコメント (`#` 以降) はそのまま残ります。
 - **`.programs`**: プログラムごとに `[` と `]` で囲んだ行を書き、その下に変える設定を `名前=値` の形で書きます。プログラムの書き方は `.exclusions` と同じです。名前は `horizontalScroll`、`verticalScrollSpeed`、`horizontalScrollSpeed`、`inertialScroll`、`realWheelMode` で、値は `.properties` と同じです。書いていない設定は通常の設定に従います。コメントは書けません。

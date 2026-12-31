@@ -84,7 +84,7 @@ Right-click the icon to open the menu:
 | Item | |
 |---|---|
 | Settings... | Opens the [settings dialog](#settings) |
-| Device Settings... | Opens the dialog of the [target devices](#choosing-the-devices) and [button remapping](#button-remapping) |
+| Device Settings... | Opens the dialog for [target devices](#choosing-the-devices) and [button remapping](#button-remapping) |
 | Properties | Switches the [settings file](#settings-files). Shown only if you have added settings |
 | Pause | Temporarily stops W10Wheel: the mouse and the keyboard work as if it were not running |
 | About | Shows the version and can check for updates |
@@ -180,9 +180,9 @@ If you use more than one mouse, trackball or other pointing device, you can choo
 - Move a device to find it in the list: it is marked **In use**. Wireless ones are often shown by the name of their receiver.
 - A device with settings stays in the list as **Not connected** after you unplug it. If you no longer use it, **Delete** removes its settings, including its button remapping.
 - Devices of the same model cannot be set separately.
-- In scroll mode, the cursor does not move with any of the devices. Any button ends a locked scroll mode, also that of a device turned off.
-- The keyboard trigger works as usual, but only the devices turned on scroll.
-- When you use two devices at the same moment, one may be taken for the other.
+- In scroll mode, the cursor does not move with any of the devices. Any button ends locked scroll mode, even one on a device that is turned off.
+- The keyboard trigger works as usual, but it scrolls only with the devices that are turned on.
+- When you use two devices at the same time, one may be mistaken for the other.
 
 ## Features
 
@@ -241,15 +241,15 @@ Choose **Device Settings...** in the tray menu, and on the **Remapping** tab, ch
 
 #### Remapping each device
 
-All the devices use the **Common mapping** at first. To give a device other buttons, choose it in **Device**, and then in **Remapping**:
+All the devices use the **Common mapping** at first. To change this for a device, choose it in **Device**, and then in **Remapping**:
 
 - **Own mapping**: only what you choose for this device. It starts as a copy of the common mapping.
 - **No remapping**: its buttons stay as they are.
 
-**Apply** saves the changes of all the devices at once. To remap one device only, leave the common mapping blank and choose **Own mapping** for that device.
+**Apply** saves the changes for all the devices at once. To remap one device only, leave the common mapping blank and choose **Own mapping** for that device.
 
-- Each device needs its own Left and Right. Do not assign them only to buttons that the device does not have: you could not click with it.
-- If the trigger takes the Left or Right of a device's own mapping, only that device is paused.
+- Each device needs its own Left and Right. Do not assign them only to buttons that the device does not have: you would not be able to click with it.
+- If the trigger takes the Left or Right of a device's own mapping, only the remapping of that device is paused.
 - See [Choosing the devices](#choosing-the-devices) for how to find a device in the list. Devices of the same model cannot be set separately.
 
 If a wrong setting makes the buttons hard to use, double-click the tray icon to pause W10Wheel. The original buttons work while it is paused.
