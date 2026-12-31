@@ -44,9 +44,6 @@ let rec private all (c: Control) : Control seq =
         yield c
         for child in c.Controls do yield! all child }
 
-let private deleteFiles () =
-    for f in Directory.GetFiles(Properties.USER_DIR) do File.Delete(f)
-
 // A page of the settings dialog
 let private showPage (d: SettingsForm.SettingsDialog) (name: string) =
     let nav =
@@ -56,9 +53,8 @@ let private showPage (d: SettingsForm.SettingsDialog) (name: string) =
     pump ()
 
 let private loadLanguage (lang: string) =
-    File.WriteAllLines(Properties.getPath Properties.DEFAULT_DEF, [ "uiLanguage=" + lang ])
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
+    writeProfile DEFAULT [ "uiLanguage=" + lang ]
+    loadProfile DEFAULT
 
 // The dialog of the devices in English, in the folder of the tests, with the devices connected by prepare
 // (and the file of their settings); its files deleted after

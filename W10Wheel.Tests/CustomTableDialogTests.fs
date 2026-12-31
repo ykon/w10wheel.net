@@ -29,12 +29,12 @@ let private runOnSta (action: unit -> unit) =
 
 let private M5 = "M5 (1.0 ... 4.8)", [| 1; 2; 3 |], [| 1.0; 1.3; 1.7 |]
 
-// As Ctx checks the numbers (Ctx.checkCustomTable)
+// As Ctx checks the numbers (Settings.checkCustomTable)
 let private validate (t: int[]) (m: double[]) =
-    match Ctx.checkCustomTable t m with
-    | Some Ctx.ThresholdsInvalid -> Some "thresholds"
-    | Some Ctx.MultipliersInvalid -> Some "multipliers"
-    | Some Ctx.LengthsDiffer -> Some "lengths"
+    match Settings.checkCustomTable t m with
+    | Some Settings.ThresholdsInvalid -> Some "thresholds"
+    | Some Settings.MultipliersInvalid -> Some "multipliers"
+    | Some e -> Some(sprintf "%A" e)
     | None -> None
 
 // The dialog shown hidden, started from initial. An exception of an event of the dialog fails the

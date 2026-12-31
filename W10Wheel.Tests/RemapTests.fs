@@ -118,9 +118,8 @@ let ``persistence loads defaults, round-trips valid files, handles errors, and s
 
     // Independence from properties load/reload/store. Without the file another test may have left:
     // its trigger could be in conflict with the remap.
-    File.Delete(Properties.getPath Properties.DEFAULT_DEF)
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
+    File.Delete(settingsPath ())
+    loadProfile DEFAULT
     Assert.True(Ctx.ForTests.reloadProperties ())
     Ctx.storeProperties ()
     Assert.Equal<Remap.Target[]>(cfg.targets, (Remap.getConfig ()).targets)
@@ -981,13 +980,11 @@ let ``a Reload updates the open remap dialog: the trigger's conflict and the lan
 
     reset DataID.Middle DataID.None
     cleanRemapFile ()
-    let propertiesPath = Properties.getPath Properties.DEFAULT_DEF
     let language = Ctx.getUILanguage ()
     let writeProperties (trigger: string) (lang: string) =
-        File.WriteAllLines(propertiesPath, [| "firstTrigger=" + trigger; "uiLanguage=" + lang |])
+        writeProfile DEFAULT [ "firstTrigger=" + trigger; "uiLanguage=" + lang ]
     writeProperties "MiddleTrigger" DataID.English
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
+    loadProfile DEFAULT
     // Enabled, nothing mapped: the edit below is the dialog's only
     setRemap true []
     DeviceForm.showHiddenForTests <- true
@@ -1022,5 +1019,5 @@ let ``a Reload updates the open remap dialog: the trigger's conflict and the lan
         // The language as before for the other tests, and no file left
         writeProperties "RightDragTrigger" language
         Ctx.ForTests.reloadProperties () |> ignore
-        File.Delete(propertiesPath)
+        File.Delete(settingsPath ())
         cleanRemapFile ()

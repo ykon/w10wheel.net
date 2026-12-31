@@ -41,8 +41,8 @@ open System.Threading
 //     lpData: the name in UTF-16LE, without a NUL at its end
 //     cbData: the bytes of the name, 2 to 510, even
 //   wParam: 0 (not read). A version without it does not handle WM_COPYDATA: it returns 0.
-//   The receiver looks the name up in the list of its files only (no path is made of it, see
-//   Properties.findListed): refused if there are none of that name, or if W10Wheel cannot switch now
+//   The receiver looks the name up in the profiles it has read only (no path is made of it, see
+//   Ctx.findProperties): refused if there are none of that name, or if W10Wheel cannot switch now
 //   (Ctx.isSwitchBlocked). Checked again when it is run: nothing is done then.
 // - Sent with SendMessageTimeout (SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 5000 ms). The receiver
 //   returns 1 if it has taken the command, else 0. It does not run it while answering: it runs it
@@ -221,7 +221,7 @@ let private takeLoadProp (lParam: nativeint): (unit -> unit) option =
     else
         decodeLoadProp lParam
         |> Option.filter (fun _ -> not (Ctx.isSwitchBlocked ()))
-        |> Option.bind Properties.findListed
+        |> Option.bind Ctx.findProperties
         |> Option.map (fun name -> fun () ->
             Debug.WriteLine("recv W10_MESSAGE_LOAD_PROP: " + name)
             Ctx.switchPropertiesTo name)

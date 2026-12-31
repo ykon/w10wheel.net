@@ -68,116 +68,76 @@ let ``the programs of the list keep their settings, those added have none`` () =
     Assert.Equal<(string * Overrides)[]>(
         [| APP, noOverrides; programs.[1] |], update (APP.ToUpperInvariant()) (fun _ -> noOverrides) programs)
 
-let private pathOf (name: string) = Properties.getListPath Properties.PROGRAMS_EXT name
-let private path () = pathOf Properties.DEFAULT_DEF
-
-let private deleteFiles () =
-    for f in Directory.GetFiles(Properties.USER_DIR) do
-        File.SetAttributes(f, FileAttributes.Normal)
-        File.Delete(f)
-
-// The Default properties loaded from an empty folder; none left after test
+// Default loaded from an empty folder; nothing left after test
 let private withFiles (test: unit -> unit) =
     reset DataID.Middle DataID.None
-    let clear () =
-        deleteFiles ()
-        Ctx.setSelectedProperties Properties.DEFAULT_DEF
-        Ctx.loadProperties ()
-    clear ()
+    loadEmpty ()
     try
         Ctx.ForTests.setTrigger DataID.Middle
         test ()
     finally
-        clear ()
+        loadEmpty ()
         reset DataID.RightDrag DataID.None
 
-let private NOT_READ = Some "The program settings file could not be read: changes are not saved"
+let private isStored name = isListStored name Settings.PROGRAMS
 
 [<Fact>]
-let ``the settings of the programs are stored in a file of their own, deleted with the last program`` () =
+let ``the settings of the programs are stored, their list removed with the last program`` () =
     withFiles (fun () ->
         Ctx.storeProperties ()
-        Assert.False(File.Exists(path ()))
-        Assert.EndsWith(".W10Wheel.programs", path ())
+        Assert.False(isStored DEFAULT)
         set [ APP, ALL; OTHER_APP, noOverrides ]
         Ctx.storeProperties ()
-        Assert.Equal<string[]>(toLines [| APP, ALL; OTHER_APP, noOverrides |], File.ReadAllLines(path ()))
+        Assert.Equal<(string * Overrides)[]>([| APP, ALL; OTHER_APP, noOverrides |], storedPrograms DEFAULT)
         // A setting changed alone is stored too
-        set [ APP, ALL; OTHER_APP, { noOverrides with inertialScroll = Some true } ]
+        let changed = [| APP, ALL; OTHER_APP, { noOverrides with inertialScroll = Some true } |]
+        set (List.ofArray changed)
         Ctx.storeProperties ()
-        Assert.EndsWith("inertialScroll=true\r\n", File.ReadAllText(path ()))
+        Assert.Equal<(string * Overrides)[]>(changed, storedPrograms DEFAULT)
         set []
         Assert.True(Ctx.ForTests.reloadProperties ())
-        Assert.Equal(2, Ctx.programSettings.Programs.Length)
+        Assert.Equal<(string * Overrides)[]>(changed, Ctx.programSettings.Programs)
         set []
         Ctx.storeProperties ()
-        Assert.False(File.Exists(path ())))
+        Assert.False(isStored DEFAULT))
 
 [<Fact>]
-let ``a file that cannot be read is told and not written, a Reload keeps the settings running`` () =
-    withFiles (fun () ->
-        set [ APP, ALL ]
-        Ctx.storeProperties ()
-        do
-            use _f = new FileStream(path (), FileMode.Open, FileAccess.Read, FileShare.None)
-            Assert.True(Ctx.ForTests.reloadProperties ())
-            Assert.Equal(NOT_READ, Ctx.ForTests.storeStatus ())
-            Assert.Equal<(string * Overrides)[]>([| APP, ALL |], Ctx.programSettings.Programs)
-            // Other properties: not those running
-            File.WriteAllText(Properties.getPath "Test", "")
-            File.WriteAllLines(pathOf "Test", [| "[" + OTHER_APP + "]" |])
-            Ctx.switchPropertiesTo "Test"
-            Assert.Equal<(string * Overrides)[]>([| OTHER_APP, noOverrides |], Ctx.programSettings.Programs)
-            Ctx.switchPropertiesTo Properties.DEFAULT_DEF
-            Assert.Empty(Ctx.programSettings.Programs)
-            set [ OTHER_APP, noOverrides ]
-            Ctx.storeProperties ()
-        Assert.Equal<string[]>(toLines [| APP, ALL |], File.ReadAllLines(path ())))
-
-[<Fact>]
-let ``Add copies the programs to the new properties, Delete deletes their file`` () =
+let ``Add copies the programs to the new profile, Delete deletes them`` () =
     withFiles (fun () ->
         let programs = [| APP, ALL; OTHER_APP, noOverrides |]
         set (List.ofArray programs)
         Ctx.ForTests.addProperties "Test"
         Assert.Equal("Test", Ctx.getSelectedProperties ())
         Assert.Equal<(string * Overrides)[]>(programs, Ctx.programSettings.Programs)
-        Assert.Equal<string[]>(toLines programs, File.ReadAllLines(pathOf "Test"))
+        Assert.Equal<(string * Overrides)[]>(programs, storedPrograms "Test")
         // Its own: those copied stay as they are
         set [ OTHER_APP, ALL ]
         Ctx.storeProperties ()
-        Assert.Equal<string[]>(toLines [| OTHER_APP, ALL |], File.ReadAllLines(pathOf "Test"))
-        Assert.Equal<string[]>(toLines programs, File.ReadAllLines(path ()))
+        Assert.Equal<(string * Overrides)[]>([| OTHER_APP, ALL |], storedPrograms "Test")
+        Assert.Equal<(string * Overrides)[]>(programs, storedPrograms DEFAULT)
 
         // Canceled, then confirmed
         Ctx.ForTests.deleteProperties ()
         Assert.Equal("Test", Ctx.getSelectedProperties ())
-        Assert.True(File.Exists(pathOf "Test"))
+        Assert.True(isStored "Test")
         answerDialog <- (fun _ -> true)
         Ctx.ForTests.deleteProperties ()
-        Assert.Equal(Properties.DEFAULT_DEF, Ctx.getSelectedProperties ())
-        Assert.False(File.Exists(pathOf "Test"))
+        Assert.Equal(DEFAULT, Ctx.getSelectedProperties ())
+        Assert.Equal<string list>([ DEFAULT ], storedProfiles ())
         Assert.Equal<(string * Overrides)[]>(programs, Ctx.programSettings.Programs)
-        Assert.Equal<string[]>(toLines programs, File.ReadAllLines(path ()))
-
-        // With no program: not those of a file left of earlier properties of the name
-        set []
-        File.WriteAllLines(pathOf "Test", toLines programs)
-        Ctx.ForTests.addProperties "Test"
-        Assert.Empty(Ctx.programSettings.Programs)
-        Assert.False(File.Exists(pathOf "Test")))
+        Assert.Equal<(string * Overrides)[]>(programs, storedPrograms DEFAULT))
 
 [<Fact>]
-let ``Reset to defaults removes the programs, also those only in the file`` () =
+let ``Reset to defaults removes the programs, also what is ignored in their list`` () =
     withFiles (fun () ->
         set [ APP, ALL ]
         Ctx.storeProperties ()
+        editSettings (fun root -> (Settings.getProfile root DEFAULT).Value.[Settings.PROGRAMS].AsArray().Add(1))
+        Assert.True(Ctx.ForTests.reloadProperties ())
+        Assert.Equal(1, Ctx.programSettings.Programs.Length)
         Ctx.ForTests.resetToDefaults ()
         Assert.Empty(Ctx.programSettings.Programs)
-        Assert.False(File.Exists(path ()))
-        File.WriteAllLines(path (), [| "[" + APP + "]" |])
-        Ctx.ForTests.resetToDefaults ()
-        Assert.False(File.Exists(path ())))
+        Assert.False(isStored DEFAULT))
 
 // The scroll: (100, 100) is in a window of PROGRAM, (300, 300) in one of another program
 
@@ -429,14 +389,15 @@ let ``H-Scroll Compatibility is by the horizontal scroll of the program`` () =
         Assert.Equal(not common, not (takePosted ()).IsEmpty)
 
 [<Fact>]
-let ``a scroll started while the properties load ends when the programs are replaced`` () =
-    // The trigger pressed once the settings have been applied (which leaves scroll mode), before the
-    // programs are: the scroll would keep the settings of those before
+let ``a scroll ends when the programs are replaced by a load`` () =
+    // It would keep the settings of those before
     start DataID.Middle DataID.None
     set [ PROGRAM, { noOverrides with verticalScrollSpeed = Some 50 } ]
     down Middle 100 100 100 |> ignore
     Assert.True(isScrolling ())
-    Ctx.ForTests.loadProgramSettings [| "[" + PROGRAM + "]"; "verticalScrollSpeed=200" |]
+    writeProfile DEFAULT [ "firstTrigger=MiddleTrigger"; "horizontalThreshold=0"; "accelTable=false" ]
+    writePrograms DEFAULT [| PROGRAM, { noOverrides with verticalScrollSpeed = Some 200 } |]
+    loadProfile DEFAULT
     Assert.False(isScrolling ())
     up Middle 100 100 200 |> ignore
     Assert.Equal<int list>([ -20 ], fst (inProgram [ 0, 10 ]))

@@ -39,9 +39,6 @@ let rec private all (c: Control) : Control seq =
         yield c
         for child in c.Controls do yield! all child }
 
-let private deleteFiles () =
-    for f in Directory.GetFiles(Properties.USER_DIR) do File.Delete(f)
-
 let private set (programs: (string * Overrides) list) = Ctx.programSettings.SetPrograms (Array.ofList programs)
 let private ownOf (entry: string) = ProgramSettings.find entry Ctx.programSettings.Programs
 
@@ -55,9 +52,8 @@ let private showPage (d: SettingsForm.SettingsDialog) (name: string) =
     pump ()
 
 let private loadLanguage (lang: string) =
-    File.WriteAllLines(Properties.getPath Properties.DEFAULT_DEF, [ "uiLanguage=" + lang ])
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
+    writeProfile DEFAULT [ "uiLanguage=" + lang ]
+    loadProfile DEFAULT
 
 // The settings dialog in English, in the folder of the tests, with the settings made by prepare, a page
 // shown; its files deleted after
@@ -152,8 +148,7 @@ let ``the settings are shown while one program is selected`` () =
         Assert.True(isShown d HINT)
         Assert.Empty(shownNames ())
         // Nothing set by showing them
-        Assert.False(File.Exists(Properties.getPath Properties.DEFAULT_DEF)
-                     && File.ReadAllText(Properties.getPath Properties.DEFAULT_DEF).Contains("verticalScrollSpeed=50")))
+        Assert.DoesNotContain("verticalScrollSpeed=50", storedSettings DEFAULT))
 
 [<Fact>]
 let ``a setting is chosen for the program selected, which stays selected`` () =
@@ -170,8 +165,7 @@ let ``a setting is chosen for the program selected, which stays selected`` () =
                      ownOf A)
         Assert.Equal(noOverrides, ownOf B)
         // Stored at once
-        Assert.Equal<(string * Overrides)[]>(
-            Ctx.programSettings.Programs, parse (File.ReadAllLines(Path.Combine(Properties.USER_DIR, ".W10Wheel.programs"))))
+        Assert.Equal<(string * Overrides)[]>(Ctx.programSettings.Programs, storedPrograms DEFAULT)
         // Its own value kept until the global one is chosen
         choose d H 0
         Assert.Equal(None, (ownOf A).horizontalScroll)
@@ -255,11 +249,12 @@ let ``a setting of a program without a use is gray or not shown, its value kept`
 [<Fact>]
 let ``the settings shown follow a load with the same programs, and change nothing`` () =
     withPrograms [ A, { noOverrides with verticalScrollSpeed = Some 50 }; B, noOverrides ] (fun d ->
-        let test = Properties.getPath "Test"
-        let programs = Path.Combine(Properties.USER_DIR, ".W10Wheel.Test.programs")
+        Ctx.storeProperties ()
         let other = [| A, { noOverrides with verticalScrollSpeed = Some 150; realWheelMode = Some true }; B, noOverrides |]
-        File.WriteAllLines(test, [| "uiLanguage=en"; "verticalScrollSpeed=80"; "pollTimeout=300"; "swapScroll=true" |])
-        File.WriteAllLines(programs, toLines other)
+        writeProfile "Test" [ "uiLanguage=en"; "verticalScrollSpeed=80"; "pollTimeout=300"; "swapScroll=true" ]
+        writePrograms "Test" other
+        Assert.True(Ctx.ForTests.reloadProperties ())
+        pump ()
         select d [ 0 ]
         Ctx.switchPropertiesTo "Test"
         d.RefreshValues()
@@ -277,7 +272,7 @@ let ``the settings shown follow a load with the same programs, and change nothin
         Assert.True(isShown d HINT)
         Assert.Equal(250, Ctx.getPollTimeout ())
         Assert.Equal<(string * Overrides)[]>([| B, noOverrides |], Ctx.programSettings.Programs)
-        Ctx.switchPropertiesTo Properties.DEFAULT_DEF)
+        Ctx.switchPropertiesTo DEFAULT)
 
 [<Fact>]
 let ``a program added again keeps its settings`` () =

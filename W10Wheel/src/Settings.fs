@@ -216,6 +216,16 @@ type CustomTable =
     | Invalid of CustomTableError
     | Table of thresholds: int[] * multipliers: double[]
 
+// Why a custom table cannot be used: the thresholds are looked up in ascending order
+// (Windows.getNearestIndex), and a multiplier that is not a number (NaN, Infinity) would make the delta
+// invalid
+let checkCustomTable (thresholds: int[]) (multipliers: double[]): CustomTableError option =
+    let isAscending = thresholds |> Array.pairwise |> Array.forall (fun (a, b) -> a < b)
+    if thresholds.Length <> multipliers.Length then Some LengthsDiffer
+    elif not (thresholds |> Array.forall (fun n -> n >= 0) && isAscending) then Some ThresholdsInvalid
+    elif not (multipliers |> Array.forall (fun d -> Double.IsFinite d && d >= 0.0)) then Some MultipliersInvalid
+    else None
+
 let private customNodes (profile: JsonObject option): JsonNode option list =
     let settings = profile |> Option.bind (fun p -> get p SETTINGS) |> Option.bind asObject
     CUSTOM_KEYS |> List.map (fun key -> settings |> Option.bind (fun s -> get s key))
@@ -231,11 +241,9 @@ let getCustomTable (profile: JsonObject option): CustomTable =
         match numbers tryInt ts, numbers tryDouble ms with
         | Some [||], Some [||] -> NotWritten
         | Some ts, Some ms ->
-            // As Ctx.checkCustomTable
-            if ts.Length <> ms.Length then Invalid LengthsDiffer
-            elif ts.[0] < 0 || ts |> Array.pairwise |> Array.exists (fun (a, b) -> a >= b) then Invalid ThresholdsInvalid
-            elif ms |> Array.exists (fun d -> d < 0.0) then Invalid MultipliersInvalid
-            else Table(ts, ms)
+            match checkCustomTable ts ms with
+            | Some error -> Invalid error
+            | None -> Table(ts, ms)
         | _ -> Invalid NotNumbers
     | [ None; None ] -> NotWritten
     | _ -> Invalid OneMissing
@@ -633,16 +641,20 @@ let getPath (): string = Path.Combine(Properties.USER_DIR, sprintf ".%s.json" Ap
 let mutable private document = newDocument ()
 // Read, and not failed to be since: only then it is stored
 let mutable private loaded = false
+// Read once: the document is what the file had then (else it has the default values only)
+let mutable private everLoaded = false
 let mutable private loadError: LoadError option = None
 let mutable private storeError: exn option = None
 // The text of the document as it was read or stored, not that of the file (another version writes the same
 // values in another way). None: not stored yet (made of the files of an older version).
-let mutable private stored: string option = None
+let mutable private stored: string option = Some(toText document)
 
 let getDocument (): JsonObject = document
 let getLoadError (): LoadError option = loadError
 let getStoreError (): exn option = storeError
-let isUnstored (): bool = loaded && stored <> Some(toText document)
+let isEverLoaded (): bool = everLoaded
+// Also the changes made while the file cannot be read
+let isUnstored (): bool = stored <> Some(toText document)
 
 let private readWith (readBytes: string -> byte[] option): Result<JsonObject option, LoadError> =
     let path = getPath ()
@@ -710,6 +722,7 @@ let load (migrate: Migrate): Result<unit, LoadError> =
         document <- root
         stored <- text
         loaded <- true
+        everLoaded <- true
         loadError <- None
         storeError <- None
         Ok ()
@@ -739,6 +752,7 @@ module internal ForTests =
     let reset () =
         document <- newDocument ()
         loaded <- false
+        everLoaded <- false
         loadError <- None
         storeError <- None
-        stored <- None
+        stored <- Some(toText document)

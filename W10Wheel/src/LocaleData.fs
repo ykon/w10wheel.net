@@ -73,10 +73,10 @@ let private JapaneseMessage =
         "Spaces at either end cannot be used", "前後に空白は使えません";
         "Cannot start with --", "先頭に -- は使えません";
         "Default cannot be used", "Default は使えません";
+        "The name is too long", "名前が長すぎます";
         "Properties of this name already exist", "この名前の設定ファイルは既に存在します";
         "OK", "OK";
         "Cancel", "キャンセル";
-        "Invalid Name", "無効な名前";
         "Name Error", "名前のエラー";
 
         "Settings...", "設定...";
@@ -139,10 +139,10 @@ let private JapaneseMessage =
         "The properties file could not be read: changes are not saved", "設定ファイルを読み込めませんでした (変更は保存されません)";
         "The changes could not be saved to the properties file", "設定ファイルに保存できませんでした";
         "The changes could not be saved", "変更を保存できませんでした";
-        "Switching loses the changes that could not be saved.", "切り替えると、保存できなかった変更は失われます。";
-        "Switch", "切り替える";
         "Restarting loses the changes that could not be saved.", "再起動すると、保存できなかった変更は失われます。";
         "The properties file could not be read", "設定ファイルを読み込めませんでした";
+        "The settings file is of a newer version", "新しいバージョンの設定ファイルです";
+        "The settings file is of a newer version: changes are not saved", "新しいバージョンの設定ファイルです (変更は保存されません)";
         "Close", "閉じる";
         "Reset to defaults", "既定値に戻す";
         "Not used while Real Wheel Mode is enabled", "リアルホイールモードが有効な場合は使われません";
@@ -319,8 +319,6 @@ let private JapaneseMessage =
         "Off", "オフ";
         "Custom", "指定する";
         "Speed", "速度";
-        "The program settings file could not be read: changes are not saved", "プログラムごとの設定のファイルを読み込めませんでした (変更は保存されません)";
-        "The changes could not be saved to the program settings file", "プログラムごとの設定のファイルに保存できませんでした";
 
         "Excluded Programs", "除外リスト";
         "Scrolling Disabled", "スクロール無効";
@@ -344,8 +342,6 @@ let private JapaneseMessage =
         "Programs", "プログラム";
         "These files are not programs (.exe): they were not added", "次のファイルはプログラム (.exe) ではないため、追加しませんでした";
         "... and {0} more", "... ほか {0} 件";
-        "The exclusions file could not be read: changes are not saved", "除外リストのファイルを読み込めませんでした (変更は保存されません)";
-        "The changes could not be saved to the exclusions file", "除外リストのファイルに保存できませんでした";
 
         "H-Scroll Compatibility", "横スクロール互換";
         "Horizontal Scroll by Scroll Bar", "スクロールバーで横スクロール";
@@ -353,8 +349,6 @@ let private JapaneseMessage =
         "Select programs for H-Scroll Compatibility", "横スクロール互換にするプログラムの選択";
         "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)",
             "横ホイールで横スクロールしないプログラムです (エクスプローラーなど)\n横スクロールをスクロールバーの操作 (WM_HSCROLL) として送ります";
-        "The H-Scroll Compatibility file could not be read: changes are not saved", "横スクロール互換のファイルを読み込めませんでした (変更は保存されません)";
-        "The changes could not be saved to the H-Scroll Compatibility file", "横スクロール互換のファイルに保存できませんでした";
 
         "Properties", "設定ファイル";
         "Reload", "再読み込み";

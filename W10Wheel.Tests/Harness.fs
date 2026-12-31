@@ -15,6 +15,7 @@ open System.Collections.Concurrent
 open System.Collections.Generic
 open System.IO
 open System.Runtime.InteropServices
+open System.Text.Json.Nodes
 open System.Threading
 open Xunit
 
@@ -375,7 +376,7 @@ let private deleteFolder (dir: string) =
             Directory.Delete(dir, true)
     with _ -> ()
 
-// The folder of the properties files: one of this run of the tests (in the temp folder), not
+// The folder of the settings files: one of this run of the tests (in the temp folder), not
 // the user's profile, nor another run's (the tests empty it, StoreTests). Deleted at the end.
 let private userDir = lazy (
     let dir = Directory.CreateTempSubdirectory("W10Wheel.Tests-").FullName
@@ -384,8 +385,6 @@ let private userDir = lazy (
 
 let private initialized = lazy (
     Properties.USER_DIR <- userDir.Value
-    // Before any test changes a setting: the defaults (Reset to defaults) are those of a start
-    Ctx.ForTests.saveDefaults ()
     // Light, as the tests start (Application.SetColorMode is not called), whatever Windows is
     Ctx.ForTests.setWindowsColorMode Windows.Forms.SystemColorMode.Classic
     installHost ()
@@ -745,3 +744,81 @@ let moveBy (device: nativeint) (x: int, y: int) (dx: int, dy: int) (time: int) =
 let VK_PAUSE = 0x13
 let VK_LMENU = 0xA4
 let VK_A = 0x41
+
+// The settings file (Settings), in the folder of the tests: after reset, which sets it
+
+let DEFAULT = Settings.DEFAULT_PROFILE
+
+let settingsPath () = Settings.getPath ()
+
+let deleteFiles () =
+    for f in Directory.GetFiles(Properties.USER_DIR) do
+        File.SetAttributes(f, FileAttributes.Normal)
+        File.Delete f
+
+// As a start with this argument
+let loadProfile (name: string) =
+    Ctx.readSettings (Some name) |> ignore
+    Ctx.applySettings ()
+
+// The folder emptied: the default values
+let loadEmpty () =
+    deleteFiles ()
+    loadProfile DEFAULT
+
+let private readDocument (): JsonObject option =
+    if File.Exists(settingsPath ()) then Some(JsonNode.Parse(File.ReadAllText(settingsPath ())).AsObject()) else None
+
+// The file changed outside W10Wheel, made if it is not there
+let editSettings (change: JsonObject -> unit) =
+    let root = readDocument () |> Option.defaultWith Settings.newDocument
+    change root
+    File.WriteAllText(settingsPath (), Settings.toText root)
+
+// A profile with only these settings, each "name=value": true, false, a number or an array as in JSON, else
+// a text. The other profiles stay.
+let writeProfile (name: string) (lines: string list) =
+    editSettings (fun root ->
+        Settings.removeProfile root name
+        Settings.addProfile root name name
+        let settings = (Settings.getProfile root name).Value.["settings"]
+        for line in lines do
+            let key, text = line.Substring(0, line.IndexOf '='), line.Substring(line.IndexOf '=' + 1)
+            settings.[key] <- (try JsonNode.Parse text with _ -> JsonValue.Create text))
+
+let private machine: Settings.Machine =
+    { language = Locale.getLanguage (); windowsDir = Environment.GetFolderPath Environment.SpecialFolder.Windows }
+
+let writeList (name: string) (list: string) (entries: string[]) =
+    editSettings (fun root -> Settings.setEntries machine root name list entries)
+
+let writePrograms (name: string) (programs: (string * ProgramSettings.Overrides)[]) =
+    editSettings (fun root ->
+        Settings.setEntries machine root name Settings.PROGRAMS (Array.map fst programs)
+        for entry, overrides in programs do Settings.setOverrides root name entry overrides)
+
+let private profileIn (name: string) = readDocument () |> Option.bind (fun root -> Settings.getProfile root name)
+
+// The names of the profiles in the file
+let storedProfiles (): string list =
+    match readDocument () |> Option.map (fun root -> root.["profiles"]) with
+    | Some(:? JsonObject as ps) -> ps |> Seq.map (fun p -> p.Key) |> Seq.sort |> List.ofSeq
+    | _ -> []
+
+// The settings of a profile in the file, each "name=value" (value: its JSON, a text without quotes)
+let storedSettings (name: string): string list =
+    match profileIn name |> Option.map (fun p -> p.["settings"]) with
+    | Some(:? JsonObject as settings) ->
+        [ for s in settings -> sprintf "%s=%s" s.Key (if isNull s.Value then "null" else s.Value.ToJsonString().Trim('"')) ]
+    | _ -> []
+
+// Whether a list of a profile is in the file, and its entries
+let isListStored (name: string) (list: string) = profileIn name |> Option.exists (fun p -> p.ContainsKey list)
+let storedList (name: string) (list: string): string[] = Settings.getEntries machine (profileIn name) list
+let storedPrograms (name: string) = Settings.getPrograms machine (profileIn name)
+
+// The file opened by another program that shares nothing: neither read nor written
+let lockSettings () = new FileStream(settingsPath (), FileMode.Open, FileAccess.Read, FileShare.None)
+
+let setSettingsReadOnly (b: bool) =
+    File.SetAttributes(settingsPath (), if b then FileAttributes.ReadOnly else FileAttributes.Normal)

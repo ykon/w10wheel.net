@@ -16,7 +16,6 @@ open Xunit
 open Harness
 
 let private MACHINE: Settings.Machine = { language = "en"; windowsDir = @"C:\Windows" }
-let private DEFAULT = Settings.DEFAULT_PROFILE
 
 let private path () = Settings.getPath ()
 let private backup () = path () + AtomicFile.BACKUP_SUFFIX
@@ -406,59 +405,52 @@ let ``the old files migrated but not stored are with the next store, even with n
         Assert.Equal(300, timeoutIn (path ()))
         Assert.Equal(2, (files dir).Length))
 
-// The same as the settings of Ctx, which reads the old files until it reads the document
-
-let private textOf (value: Settings.Value) =
-    match value with
-    | Settings.Value.Bool b -> string b
-    | Settings.Value.Int n -> string n
-    | Settings.Value.Text s -> s
+// As W10Wheel runs with them (Ctx)
 
 [<Fact>]
-let ``the settings and their default values are those of Ctx`` () =
-    reset DataID.RightDrag DataID.None
-    let machine: Settings.Machine = { language = Locale.getLanguage (); windowsDir = Environment.GetFolderPath Environment.SpecialFolder.Windows }
-    for item in Settings.items do
-        Assert.Equal((item.name, Some(textOf (item.defaultValue machine))), (item.name, Ctx.ForTests.defaultSetting item.name))
-    Assert.Equal<string[]>(Ctx.ForTests.settingNames () |> Array.sort, Settings.items |> Array.map (fun i -> i.name) |> Array.sort)
+let ``without a file, W10Wheel runs with the default values`` () =
+    inFolder (fun _ ->
+        loadProfile DEFAULT
+        for item in Settings.items do
+            Assert.Equal((item.name, Ctx.ForTests.defaultSetting item.name), (item.name, Ctx.ForTests.currentSetting item)))
+    loadEmpty ()
 
 let migrateSamples () = SettingsSampleTests.migrateSamples ()
 
 [<Theory; MemberData(nameof migrateSamples)>]
-let ``the old files work the same once they are migrated`` (sample: string) =
+let ``the old files are migrated at startup, and W10Wheel runs with them`` (sample: string) =
     inFolder (fun dir ->
         for f in Directory.GetFiles(SettingsSampleTests.fileOf "migrate" sample "old") do
             File.Copy(f, Path.Combine(dir, Path.GetFileName f))
-        let machine: Settings.Machine = { MACHINE with language = Locale.getLanguage () }
-        let root =
-            match OldSettings.migrate machine () with
-            | Ok root -> root |> Option.defaultWith Settings.newDocument
-            | Error e -> failwithf "%A" e
-        let names = Array.append [| DEFAULT |] (Properties.getPropFiles () |> Array.map Properties.getUserDefName)
-        Assert.Equal<Set<string>>(Set.ofArray names, Set.ofArray (Settings.profileNames root))
-        try
-            for name in names do
-                Ctx.setSelectedProperties name
-                Ctx.loadProperties ()
-                let profile = Settings.getProfile root name
-                for item in Settings.items do
-                    Assert.Equal((name, item.name, Ctx.ForTests.currentSetting item.name),
-                                 (name, item.name, Some(textOf (Settings.valueOf machine profile item))))
-                let table =
-                    match Settings.getCustomTable profile with
-                    | Settings.Table(t, m) -> Some(Ctx.formatCustomTable t m)
-                    | _ -> None
-                Assert.Equal(Ctx.ForTests.currentSetting DataID.customAccelThreshold, Option.map fst table)
-                Assert.Equal(Ctx.ForTests.currentSetting DataID.customAccelMultiplier, Option.map snd table)
-                // Whatever the case of the paths: a list as the default one is not written (that of Windows)
-                Assert.Equal<string>(Ctx.getExcludedPrograms (), Settings.getEntries machine profile Settings.EXCLUSIONS, Apps.entryComparer)
-                Assert.Equal<string>(Ctx.getHScrollPrograms (), Settings.getEntries machine profile Settings.HSCROLL, Apps.entryComparer)
-                Assert.Equal<(string * ProgramSettings.Overrides)[]>(Ctx.programSettings.Programs, Settings.getPrograms machine profile)
-            Remap.load ()
-            Assert.Equal(Remap.getConfig (), Remap.readCommonIn root |> Result.defaultWith (fun _ -> Remap.defaultConfig ()))
-        finally
-            // The default values again, for the tests after
-            for f in Directory.GetFiles dir do File.Delete f
-            Ctx.setSelectedProperties DEFAULT
-            Ctx.loadProperties ()
-            Remap.load ())
+        let machine: Settings.Machine =
+            { language = Locale.getLanguage (); windowsDir = Environment.GetFolderPath Environment.SpecialFolder.Windows }
+        for name in Array.append [| DEFAULT |] (Properties.getPropFiles () |> Array.map Properties.getUserDefName) do
+            Assert.True(Ctx.readSettings (Some name))
+            Ctx.applySettings ()
+            Assert.Equal(name, Ctx.getSelectedProperties ())
+            let profile = Settings.getProfile (Settings.getDocument ()) name
+            for item in Settings.items do
+                Assert.Equal((name, item.name, Settings.valueOf machine profile item), (name, item.name, Ctx.ForTests.currentSetting item))
+            match Settings.getCustomTable profile with
+            | Settings.Table(t, m) ->
+                Ctx.ForTests.setBoolean DataID.customAccelTable true
+                Assert.Equal<int[]>(t, Ctx.getAccelThreshold ())
+                Assert.Equal<double[]>(m, Ctx.getAccelMultiplier ())
+                loadProfile name
+            | _ -> Assert.True(Ctx.ForTests.isCustomTableDisabled ())
+            Assert.Equal<string[]>(Settings.getEntries machine profile Settings.EXCLUSIONS, Ctx.getExcludedPrograms ())
+            Assert.Equal<string[]>(Settings.getEntries machine profile Settings.HSCROLL, Ctx.getHScrollPrograms ())
+            Assert.Equal<(string * ProgramSettings.Overrides)[]>(Settings.getPrograms machine profile, Ctx.programSettings.Programs)
+            // Nothing is changed by running
+            Ctx.storeProperties ()
+            Assert.False(Settings.isUnstored ())
+        let text = Settings.toText (Settings.getDocument ())
+        Assert.Equal(text, (match Settings.load (OldSettings.migrate machine) with
+                            | Ok () -> Settings.toText (Settings.getDocument ())
+                            | Error e -> failwithf "%A" e))
+        // The button remapping is still read from its file
+        Remap.load ()
+        Assert.Equal(Remap.getConfig (), Remap.readCommonIn (Settings.getDocument ()) |> Result.defaultWith (fun _ -> Remap.defaultConfig ())))
+    // The default values again, for the tests after
+    loadEmpty ()
+    Remap.load ()
