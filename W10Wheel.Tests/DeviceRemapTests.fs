@@ -478,3 +478,21 @@ let ``what stops the changes is found for each device, not what was not changed`
         Ctx.ForTests.setTrigger DataID.Middle
         check true common [] [ Some BALL_ID, "Middle Button conflicts with the trigger" ]
         check true common [ choose BALL_ID Remap.Choice.Off ] [])
+
+[<Fact>]
+let ``with no mapping working, the trigger of another device ends the scroll mode of one removed`` () =
+    // The mapping of the device is suspended by the trigger, the common one is empty: RawInput is
+    // not received always, no device is told apart, and no input is dropped
+    for trigger, button, name in [ DataID.Middle, Middle, "middle"; DataID.X1, X1, "x1" ] do
+        setup trigger [ section BALL_ID; "remap=own"; "left=" + name; name + "=Left" ]
+        setCommon true []
+        Assert.True((stopped BALL_ID).IsSome)
+        Assert.Equal(WinAPI.RawInput.RIDEV_REMOVE, rawRegistered)
+        eq Suppress (downBy BALL button 10 10 1000)
+        Assert.True(Ctx.isScrollMode ())
+        disconnect BALL
+        Assert.True(Ctx.isScrollMode ())
+        eq Suppress (downBy MOUSE button 10 10 3000)
+        Assert.False(Ctx.isScrollMode ())
+        eq Suppress (upBy MOUSE button 10 10 3100)
+        eq Pass (moveBy MOUSE (20, 20) (10, 10) 3200)
