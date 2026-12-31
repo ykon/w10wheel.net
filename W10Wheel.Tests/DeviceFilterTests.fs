@@ -669,7 +669,8 @@ let ``the devices are listed once for each ID, those set and not connected too``
     connect (nativeint 203) (MOUSE_ID.ToLowerInvariant())
     connect (nativeint 204) @"ROOT\RDP_MOU"
     connectNamed (nativeint 205) None ""
-    DeviceSettings.ForTests.setExcluded [ MOUSE_ID; "HID\\GONE" ]
+    // Not that of Remote Desktop, also set by hand in the file
+    DeviceSettings.ForTests.setExcluded [ MOUSE_ID; "HID\\GONE"; @"ROOT\RDP_MOU" ]
     Devices.settingsChanged ()
     queueRaw (rawOf (nativeint 203) 0us 1 1) 1000
     deliverRaw ()

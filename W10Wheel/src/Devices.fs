@@ -303,7 +303,7 @@ let list (): Info[] =
             |> Array.ofSeq
         let others =
             DeviceSettings.getEntries () |> Array.map (fun e -> e.id)
-            |> Array.filter (fun id -> not (connected |> Array.exists (fun d -> DeviceSettings.sameId d.id id)))
+            |> Array.filter (fun id -> not (isHidden id) && not (connected |> Array.exists (fun d -> DeviceSettings.sameId d.id id)))
             |> Array.map (fun id -> { id = id; path = None; isLastUsed = false })
         let byId = Array.sortWith (fun a b -> StringComparer.OrdinalIgnoreCase.Compare(a.id, b.id))
         Array.append (byId connected) (byId others))
