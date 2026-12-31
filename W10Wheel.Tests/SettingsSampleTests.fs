@@ -227,10 +227,11 @@ let private make (root: JsonObject) (c: JsonObject) =
         Settings.setEntries MACHINE root (text "profile") list
                             (entries list |> Array.filter (fun e -> not (Apps.entryComparer.Equals(e, text "program"))))
     | "programSetting" ->
-        let current = Settings.getPrograms MACHINE (Settings.getProfile root (text "profile")) |> ProgramSettings.find (text "program")
         Assert.Equal(DataID.verticalScrollSpeed, text "name")
         let speed = get c "value" |> Option.bind (fun v -> if isNull v then None else Some(v.GetValue<int>()))
-        Settings.setOverrides root (text "profile") (text "program") { current with verticalScrollSpeed = speed }
+        Settings.getPrograms MACHINE (Settings.getProfile root (text "profile"))
+        |> ProgramSettings.update (text "program") (fun current -> { current with verticalScrollSpeed = speed })
+        |> Settings.setPrograms MACHINE root (text "profile")
     | "scroll" -> Settings.setScroll root (text "device") (c.["value"].GetValue<bool>())
     | "removeDevice" -> Settings.removeDevice root (text "device")
     | "remap" -> Remap.writeCommonIn root { enabled = c.["enabled"].GetValue<bool>(); targets = targets () }

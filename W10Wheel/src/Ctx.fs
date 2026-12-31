@@ -1611,8 +1611,7 @@ let private writeChanges (): unit =
     let setEntries = Settings.setEntries machine root name
     setEntries Settings.EXCLUSIONS (getExcludedPrograms ())
     setEntries Settings.HSCROLL (getHScrollPrograms ())
-    setEntries Settings.PROGRAMS (programSettings.Programs |> Array.map fst)
-    for entry, overrides in programSettings.Programs do Settings.setOverrides root name entry overrides
+    Settings.setPrograms machine root name programSettings.Programs
 
 // The switches of the profile under way, and the errors of a load being shown (or to be: the
 // keyboard hook, the file not read at startup): the profile is not switched from outside the

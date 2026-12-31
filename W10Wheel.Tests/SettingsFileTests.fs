@@ -383,6 +383,31 @@ let ``nothing is migrated if an old file cannot be read`` () =
         Assert.Equal(300, timeoutIn (path ())))
 
 [<Fact>]
+let ``nothing is migrated if the only file of Default cannot be read, with another profile`` () =
+    inFolder (fun _ ->
+        write (OldSettings.propertiesPath "a") "pollTimeout=300"
+        for file in [ oldPath (); OldSettings.programsPath DEFAULT; OldSettings.exclusionsPath DEFAULT; OldSettings.hscrollPath DEFAULT ] do
+            // A folder: File.Exists does not find it, as a file that cannot be accessed
+            Directory.CreateDirectory file |> ignore
+            assertNotRead file (load ())
+            Settings.ForTests.reset ()
+            Directory.Delete file
+        assertLoaded (load ())
+        Assert.Equal<string[]>([| DEFAULT; "a" |], Settings.profileNames (Settings.getDocument ())))
+
+[<Fact>]
+let ``many programs are stored without a long wait`` () =
+    let programs =
+        [| for i in 1 .. 5000 -> sprintf @"C:\Apps\app%d.exe" i, { ProgramSettings.noOverrides with verticalScrollSpeed = Some(10 + i % 190) } |]
+    let root = Settings.newDocument ()
+    let sw = Diagnostics.Stopwatch.StartNew()
+    Settings.setPrograms MACHINE root DEFAULT programs
+    Settings.setPrograms MACHINE root DEFAULT programs
+    Assert.Equal<(string * ProgramSettings.Overrides)[]>(programs, Settings.getPrograms MACHINE (Settings.getProfile root DEFAULT))
+    // About 0.1 s, and 5 s or more if the whole list is looked through for each program
+    Assert.True(sw.ElapsedMilliseconds < 2000L, sprintf "%d ms" sw.ElapsedMilliseconds)
+
+[<Fact>]
 let ``the old files migrated but not stored are with the next store, even with nothing changed`` () =
     inFolder (fun dir ->
         write (oldPath ()) "pollTimeout=300"

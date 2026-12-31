@@ -798,9 +798,7 @@ let writeList (name: string) (list: string) (entries: string[]) =
     editSettings (fun root -> Settings.setEntries machine root name list entries)
 
 let writePrograms (name: string) (programs: (string * ProgramSettings.Overrides)[]) =
-    editSettings (fun root ->
-        Settings.setEntries machine root name Settings.PROGRAMS (Array.map fst programs)
-        for entry, overrides in programs do Settings.setOverrides root name entry overrides)
+    editSettings (fun root -> Settings.setPrograms machine root name programs)
 
 let private profileIn (name: string) = readDocument () |> Option.bind (fun root -> Settings.getProfile root name)
 

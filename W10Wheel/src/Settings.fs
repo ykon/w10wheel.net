@@ -355,6 +355,8 @@ let private entryOf (list: string) (element: JsonNode): string option =
 
 let private sameEntry (a: string) (b: string) = Apps.entryComparer.Equals(a, b)
 
+let private entrySet (entries: string seq) = HashSet<string>(entries, Apps.entryComparer)
+
 let private distinctEntries (entries: string seq): string[] =
     let known = HashSet<string>(Apps.entryComparer)
     entries |> Seq.filter known.Add |> Array.ofSeq
@@ -386,22 +388,24 @@ let private removeElements (a: JsonArray) (isRemoved: JsonNode -> bool): unit =
 let setEntries (machine: Machine) (root: JsonObject) (profile: string) (list: string) (entries: string[]): unit =
     let current = getEntries machine (getProfile root profile) list
     let wanted = entries |> Seq.map Apps.normalizeEntry |> Seq.filter (fun e -> e <> "") |> distinctEntries
-    let isIn (es: string[]) (e: string) = es |> Array.exists (sameEntry e)
-    let added = wanted |> Array.filter (isIn current >> not)
-    if added.Length > 0 || not (Array.forall (isIn wanted) current) then
+    let wantedSet = entrySet wanted
+    if not (wantedSet.SetEquals current) then
         let p = profileToChange root profile
         let a =
             match arrayOf (Some p) list with
             | Some a -> a
+            // The default entries where they are in these, which may not be the first (OldSettings)
             | None ->
-                let a = JsonArray(defaultEntries machine list |> Array.map (newElement list))
+                let a = JsonArray()
                 p.[list] <- a
                 a
         removeElements a (fun element ->
             match entryOf list element with
-            | Some e -> not (isIn wanted e)
+            | Some e -> not (wantedSet.Contains e)
             | None -> false)
-        for e in added do a.Add(newElement list e)
+        let kept = entrySet (Seq.choose (entryOf list) a)
+        for e in wanted do
+            if not (kept.Contains e) then a.Add(newElement list e)
         let defaults, now = defaultEntries machine list, getEntries machine (Some p) list
         let isDefault = now.Length = defaults.Length && Array.forall2 sameEntry now defaults
         if isDefault && a |> Seq.forall (fun element -> (entryOf list element).IsSome) then
@@ -418,40 +422,50 @@ let private readOverrides (o: JsonObject): ProgramSettings.Overrides =
       inertialScroll = onOff DataID.inertialScroll
       realWheelMode = onOff DataID.realWheelMode }
 
-// The first element of a program, and those after it
-let private elementsOf (profile: JsonObject option) (entry: string): JsonObject list =
-    match arrayOf profile PROGRAMS with
-    | Some a ->
-        [ for element in a do
-            match entryOf PROGRAMS element with
-            | Some e when sameEntry e entry -> yield! Option.toList (asObject element)
-            | _ -> () ]
-    | None -> []
+// The elements of each program: the first one, and those after it. Of all of them at once: the list may be
+// long, and is looked through at each store.
+let private elementsByEntry (profile: JsonObject option): Dictionary<string, List<JsonObject>> =
+    let byEntry = Dictionary<string, List<JsonObject>>(Apps.entryComparer)
+    for element in Option.toList (arrayOf profile PROGRAMS) |> Seq.collect id do
+        match entryOf PROGRAMS element, asObject element with
+        | Some e, Some o ->
+            match byEntry.TryGetValue e with
+            | true, elements -> elements.Add o
+            | _ -> byEntry.[e] <- List<JsonObject>([ o ])
+        | _ -> ()
+    byEntry
 
 // The settings of the programs that have some of their own
 let getPrograms (machine: Machine) (profile: JsonObject option): (string * ProgramSettings.Overrides)[] =
-    getEntries machine profile PROGRAMS
-    |> Array.map (fun e -> e, (match elementsOf profile e with o :: _ -> readOverrides o | [] -> ProgramSettings.noOverrides))
+    let elements = elementsByEntry profile
+    getEntries machine profile PROGRAMS |> Array.map (fun e -> e, readOverrides elements.[e].[0])
 
-// The settings of a program of the list: only those that change are written. The elements of the same
-// program after its first one are removed: they would be used once the first one is not there any more.
-let setOverrides (root: JsonObject) (profile: string) (entry: string) (overrides: ProgramSettings.Overrides): unit =
-    match elementsOf (getProfile root profile) entry with
-    | [] -> ()
-    | first :: others ->
-        let current = readOverrides first
-        let set (name: string) (toValue: 'a -> Value) (before: 'a option) (after: 'a option) =
-            if before <> after then
-                match after with
-                | Some v -> first.[name] <- nodeOf (toValue v)
-                | None -> first.Remove name |> ignore
-        if overrides <> current then
-            set DataID.horizontalScroll Value.Bool current.horizontalScroll overrides.horizontalScroll
-            set DataID.verticalScrollSpeed Value.Int current.verticalScrollSpeed overrides.verticalScrollSpeed
-            set DataID.horizontalScrollSpeed Value.Int current.horizontalScrollSpeed overrides.horizontalScrollSpeed
-            set DataID.inertialScroll Value.Bool current.inertialScroll overrides.inertialScroll
-            set DataID.realWheelMode Value.Bool current.realWheelMode overrides.realWheelMode
-            for o in others do first.Parent.AsArray().Remove o |> ignore
+// Only those that change are written. The elements of the same program after its first one are removed:
+// they would be used once the first one is not there any more.
+let private setOverrides (elements: List<JsonObject>) (overrides: ProgramSettings.Overrides): unit =
+    let first = elements.[0]
+    let current = readOverrides first
+    let set (name: string) (toValue: 'a -> Value) (before: 'a option) (after: 'a option) =
+        if before <> after then
+            match after with
+            | Some v -> first.[name] <- nodeOf (toValue v)
+            | None -> first.Remove name |> ignore
+    if overrides <> current then
+        set DataID.horizontalScroll Value.Bool current.horizontalScroll overrides.horizontalScroll
+        set DataID.verticalScrollSpeed Value.Int current.verticalScrollSpeed overrides.verticalScrollSpeed
+        set DataID.horizontalScrollSpeed Value.Int current.horizontalScrollSpeed overrides.horizontalScrollSpeed
+        set DataID.inertialScroll Value.Bool current.inertialScroll overrides.inertialScroll
+        set DataID.realWheelMode Value.Bool current.realWheelMode overrides.realWheelMode
+        for o in Seq.skip 1 elements do o.Parent.AsArray().Remove o |> ignore
+
+// The list of the programs, and the settings of each
+let setPrograms (machine: Machine) (root: JsonObject) (profile: string) (programs: (string * ProgramSettings.Overrides)[]): unit =
+    setEntries machine root profile PROGRAMS (Array.map fst programs)
+    let elements = elementsByEntry (getProfile root profile)
+    for entry, overrides in programs do
+        match elements.TryGetValue entry with
+        | true, elements -> setOverrides elements overrides
+        | _ -> ()
 
 // The settings and the lists of a profile back to their default values: the language and the numbers of
 // the custom table are kept, and what is not known here in the settings

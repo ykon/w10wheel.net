@@ -160,21 +160,20 @@ let private listFiles (name: string) =
       Settings.EXCLUSIONS, exclusionsPath name
       Settings.HSCROLL, hscrollPath name ]
 
-let private migrateList (machine: Settings.Machine) (root: JsonObject) (name: string) (list: string, path: string): unit =
-    reading path (fun () -> File.ReadAllLines path)
-    |> Option.iter (fun lines ->
-        if list = Settings.PROGRAMS then
-            let programs = parsePrograms lines
-            Settings.setEntries machine root name list (Array.map fst programs)
-            for entry, overrides in programs do Settings.setOverrides root name entry overrides
-        else
-            Settings.setEntries machine root name list lines)
-
-let private migrateProfile (machine: Settings.Machine) (root: JsonObject) (name: string): unit =
-    // An empty one: there is none of its name to copy yet
-    Settings.addProfile root name name
-    readProperties (propertiesPath name) |> Option.iter (migrateProperties root name)
-    listFiles name |> List.iter (migrateList machine root name)
+// Whether there was a file of the profile: by reading them, as File.Exists does not find a file that cannot
+// be accessed either (the others would be migrated without it)
+let private migrateProfile (machine: Settings.Machine) (root: JsonObject) (name: string): bool =
+    let properties = readProperties (propertiesPath name)
+    let lists = listFiles name |> List.choose (fun (list, path) -> reading path (fun () -> list, File.ReadAllLines path))
+    let isFound = properties.IsSome || not lists.IsEmpty
+    if isFound then
+        // An empty one: there is none of its name to copy yet
+        Settings.addProfile root name name
+        properties |> Option.iter (migrateProperties root name)
+        for list, lines in lists do
+            if list = Settings.PROGRAMS then Settings.setPrograms machine root name (parsePrograms lines)
+            else Settings.setEntries machine root name list lines
+    isFound
 
 // Not if a value is not valid: remapping was off then too
 let private migrateRemap (root: JsonObject): bool =
@@ -201,12 +200,9 @@ let migrate (machine: Settings.Machine) (): Result<JsonObject option, Settings.L
     try
         let root = Settings.newDocument ()
         let hasRemap = migrateRemap root
-        let names =
-            [| if propertiesPath Settings.DEFAULT_PROFILE :: List.map snd (listFiles Settings.DEFAULT_PROFILE) |> List.exists File.Exists then
-                yield Settings.DEFAULT_PROFILE
-               yield! profileNames () |]
-        for name in names do migrateProfile machine root name
-        if hasRemap || names.Length > 0 then Ok(Some root) else Ok None
+        // All of them, whatever is found first
+        let found = Array.append [| Settings.DEFAULT_PROFILE |] (profileNames ()) |> Array.filter (migrateProfile machine root)
+        if hasRemap || found.Length > 0 then Ok(Some root) else Ok None
     with
         | NotReadable(path, e) -> Error(Settings.NotRead(path, e))
         | e -> Error(Settings.NotRead(Settings.USER_DIR, e))
