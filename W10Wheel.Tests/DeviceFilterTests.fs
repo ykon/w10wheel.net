@@ -627,6 +627,8 @@ let ``the devices removed or connected with no notice are found again`` () =
 [<Fact>]
 let ``an ID that could not be read is looked up again when the devices are read again, or shown`` () =
     let connected () = Devices.list () |> Array.filter (fun d -> d.path.IsSome) |> Array.map (fun d -> d.id) |> List.ofArray
+    // The calls of the tests are set by the first reset
+    reset MIDDLE DataID.None
     let hardwareId = Host.hardwareId
     try
         for readAgain in [ Ctx.refreshDevices; (fun () -> Devices.setShown true) ] do
