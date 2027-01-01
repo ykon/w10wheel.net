@@ -1,0 +1,3 @@
+{ "version": 1, "profiles": { "Default": { "settings": {
+  "pollTimeout": 300.0, "scrollLocktime": 3e2, "verticalThreshold": "10", "horizontalThreshold": 100.5,
+  "wheelDelta": 4294967396, "vWheelMove": true, "hWheelMove": [70], "dragThreshold": null } } } }

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "firstTrigger": "LR",
+        "processPriority": "Normal"
+      }
+    },
+    "a": {
+      "settings": {
+        "firstTrigger": "LeftDrag",
+        "processPriority": "Above Normal"
+      }
+    },
+    "b": {
+      "settings": {
+        "firstTrigger": "None"
+      }
+    }
+  }
+}

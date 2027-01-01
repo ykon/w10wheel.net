@@ -5,224 +5,290 @@
  * Licensed under the MIT License.
  *)
 
-// What Ctx knows of the properties files (loaded, the errors of a load and of a store), as the
-// Rust version tests it (w10wheel.rs, properties.rs). In a folder of the tests (Properties.USER_DIR, set by Harness),
-// not the user's.
+// The settings of the selected profile loaded from the settings file, and stored in it (Ctx, on Settings): in
+// a folder of the tests (Settings.USER_DIR, set by Harness), not the user's. The file itself:
+// SettingsFileTests.
 
 open System
 open System.IO
+open System.Text.Json
 open Xunit
 open Harness
 
-let private propertiesPath () = Properties.getPath Properties.DEFAULT_DEF
-let private exclusionsPath () = Properties.getExclusionsPath Properties.DEFAULT_DEF
-
-// The folder emptied, the Default properties loaded from it (none: the default values)
-let private loadEmpty () =
+let private start () =
     reset DataID.RightDrag DataID.None
-    for f in Directory.GetFiles(Properties.USER_DIR) do
-        File.SetAttributes(f, FileAttributes.Normal)
-        File.Delete(f)
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
-
-// The file opened by another program that shares nothing (e.g. an editor writing it): it can be
-// neither read nor written
-let private locked (path: string) =
-    new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)
-
-let private readOnly (path: string) (b: bool) =
-    File.SetAttributes(path, if b then FileAttributes.ReadOnly else FileAttributes.Normal)
+    loadEmpty ()
 
 let private status () = Ctx.ForTests.storeStatus ()
 
-let private NOT_SAVED = Some "The changes could not be saved to the properties file"
-let private NOT_READ = Some "The properties file could not be read"
-let private EXCLUSIONS_NOT_SAVED = Some "The changes could not be saved to the exclusions file"
-let private EXCLUSIONS_NOT_READ = Some "The exclusions file could not be read: changes are not saved"
+let private NOT_SAVED = Some "The changes could not be saved to the settings file"
+let private NOT_READ = Some "The settings file could not be read: changes are not saved"
+
+let private load (lines: string list) =
+    writeProfile DEFAULT lines
+    Assert.True(Ctx.ForTests.reloadProperties ())
+
+let private setTimeout (ms: int) = Ctx.ForTests.setNumber DataID.pollTimeout ms
+
+let private writeText (text: string) = File.WriteAllText(settingsPath (), text)
 
 [<Fact>]
-let ``a Reload that fails keeps the properties loaded, and the stores after it`` () =
-    loadEmpty ()
-    Assert.Equal(None, status ())
-    Ctx.ForTests.setNumber DataID.pollTimeout 300
+let ``after a Reload that fails the settings stay, and nothing is stored until one succeeds`` () =
+    start ()
+    setTimeout 300
     Ctx.storeProperties ()
-    Assert.True(File.Exists(propertiesPath ()))
     Assert.Equal(None, status ())
-
-    // The file cannot be read: the settings stay, still stored, with why
+    let before = File.ReadAllText(settingsPath ())
     do
-        use _f = locked (propertiesPath ())
+        use _f = lockSettings ()
         Assert.False(Ctx.ForTests.reloadProperties ())
-        Assert.Equal(NOT_READ, status ())
+    Assert.Equal(NOT_READ, status ())
+    Assert.Equal(300, Ctx.getPollTimeout ())
 
-        // A change while it cannot be written: not stored, told before the error of the load
-        Ctx.ForTests.setNumber DataID.pollTimeout 350
+    // Changed: in use only
+    setTimeout 350
+    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+    Ctx.storeProperties ()
+    Assert.Equal(before, File.ReadAllText(settingsPath ()))
+    Assert.Equal(350, Ctx.getPollTimeout ())
+    Assert.Contains(settingsPath (), (Ctx.ForTests.unstoredReason ()).Value)
+
+    // Read again: the changes are lost, the next ones are stored
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.Equal(None, status ())
+    Assert.Equal(None, Ctx.ForTests.unstoredReason ())
+    Assert.Equal(300, Ctx.getPollTimeout ())
+    Assert.Empty(Ctx.getExcludedPrograms ())
+    setTimeout 360
+    Ctx.storeProperties ()
+    Assert.Equal<string list>([ "pollTimeout=360" ], storedSettings DEFAULT)
+
+[<Fact>]
+let ``the settings not read at startup are the default values, their changes not stored`` () =
+    start ()
+    load [ "pollTimeout=300"; "firstTrigger=MiddleTrigger" ]
+    writeList DEFAULT Settings.EXCLUSIONS [| EXCLUDED_PROGRAM |]
+    let before = File.ReadAllText(settingsPath ())
+    // As at a start: nothing read yet
+    Settings.ForTests.reset ()
+    do
+        use _f = lockSettings ()
+        loadProfile DEFAULT
+    Assert.Equal(NOT_READ, status ())
+    Assert.Equal(200, Ctx.getPollTimeout ())
+    Assert.True(Ctx.isTrigger Mouse.RightDragTrigger)
+    Assert.Empty(Ctx.getExcludedPrograms ())
+    Assert.Equal(1, (Ctx.getHScrollPrograms ()).Length)
+    Assert.Equal(None, Ctx.ForTests.unstoredReason ())
+    setTimeout 400
+    Ctx.storeNoAdminCheck ()
+    Ctx.storeProperties ()
+    Assert.True((Ctx.ForTests.unstoredReason ()).IsSome)
+    Assert.Equal(before, File.ReadAllText(settingsPath ()))
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.Equal(300, Ctx.getPollTimeout ())
+    Assert.Equal<string[]>([| EXCLUDED_PROGRAM |], Ctx.getExcludedPrograms ())
+
+[<Fact>]
+let ``a file of a newer version is told as such, and left as it is`` () =
+    start ()
+    let newer = """{ "version": 2, "profiles": { "Default": { "settings": { "pollTimeout": 300 } } } }"""
+    writeText newer
+    Settings.ForTests.reset ()
+    loadProfile DEFAULT
+    Assert.Equal(Some "The settings file is of a newer version: changes are not saved", status ())
+    Assert.Equal(200, Ctx.getPollTimeout ())
+    setTimeout 400
+    Ctx.storeProperties ()
+    Assert.Equal(newer, File.ReadAllText(settingsPath ()))
+    Ctx.showStartupLoadError ()
+    let shown = Assert.Single(takeErrorsShown ())
+    Assert.StartsWith(Ctx.convLang "The settings file is of a newer version", shown)
+    Assert.Contains(settingsPath (), shown)
+    loadEmpty ()
+
+[<Fact>]
+let ``a file that is not valid is told once at startup, with its path and why`` () =
+    start ()
+    writeText "{ broken"
+    Settings.ForTests.reset ()
+    loadProfile DEFAULT
+    Ctx.showStartupLoadError ()
+    let shown = Assert.Single(takeErrorsShown ())
+    Assert.StartsWith(Ctx.convLang "The settings file could not be read", shown)
+    Assert.Contains(settingsPath (), shown)
+    // Longer than these two: why
+    Assert.True(shown.Split('\n').Length >= 4, shown)
+    loadEmpty ()
+
+[<Fact>]
+let ``the profile of the argument is that of the file, else Default`` () =
+    start ()
+    for name in [ "Game"; "Ünï" ] do writeProfile name [ "pollTimeout=400" ]
+    editSettings (fun root -> root.["profiles"].["default"] <- Nodes.JsonNode.Parse """{ "settings": { "pollTimeout": 450 } }""")
+    let selected (name: string option) =
+        let found = Ctx.readSettings name
+        found, Ctx.getSelectedProperties ()
+    Assert.Equal((true, DEFAULT), selected None)
+    for name, expected in [ "Game", (true, "Game"); "gAME", (true, "Game"); "ünÏ", (true, "Ünï")
+                            "DEFAULT", (true, DEFAULT); "default", (true, DEFAULT)
+                            "Missing", (false, DEFAULT); "", (false, DEFAULT); "a|b", (false, DEFAULT) ] do
+        Assert.Equal((name, expected), (name, selected (Some name)))
+    // Not read: there is no telling, but for the names that no profile can have
+    Settings.ForTests.reset ()
+    use _f = lockSettings ()
+    for name, expected in [ "Game", (true, "Game"); "gAME", (true, "gAME"); "Missing", (true, "Missing")
+                            "default", (true, DEFAULT); "a|b", (false, DEFAULT); " ", (false, DEFAULT) ] do
+        Assert.Equal((name, expected), (name, selected (Some name)))
+    Assert.Equal((true, "Missing"), selected (Some "Missing"))
+    Ctx.applySettings ()
+    // Neither switched nor listed
+    Assert.Equal(None, Ctx.findProperties "Game")
+    Ctx.switchPropertiesTo "Game"
+    Assert.Equal("Missing", Ctx.getSelectedProperties ())
+    // Once it is read
+    _f.Dispose()
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.Equal(DEFAULT, Ctx.getSelectedProperties ())
+    Assert.Equal(Some "Game", Ctx.findProperties "game")
+    loadEmpty ()
+
+[<Fact>]
+let ``the language of the errors before the lock is read without writing anything`` () =
+    start ()
+    let old name = OldSettings.propertiesPath name
+    let ERROR = "Error"
+    let shown () = Ctx.convStartupLang ERROR
+    File.WriteAllText(old DEFAULT, "uiLanguage=en")
+    File.WriteAllText(old "Game", "uiLanguage=ja")
+    for profile, expected in [ None, "Error"; Some "game", "エラー"; Some "Missing", "Error" ] do
+        Ctx.peekLanguage profile
+        Assert.Equal(expected, shown ())
+    Assert.False(File.Exists(settingsPath ()))
+    // Then migrated
+    Assert.True(Ctx.readSettings (Some "Game"))
+    Assert.Equal("エラー", shown ())
+    Assert.Equal<string list>([ DEFAULT; "Game" ], storedProfiles ())
+    Ctx.applySettings ()
+    Assert.Equal(DataID.Japanese, Ctx.getUILanguage ())
+    loadEmpty ()
+
+[<Fact>]
+let ``do not ask again is stored at once in the profile selected`` () =
+    start ()
+    writeProfile "Game" [ "pollTimeout=400" ]
+    Assert.True(Ctx.readSettings (Some "Game"))
+    Assert.True(Ctx.isAdminCheckStored ())
+    Ctx.storeNoAdminCheck ()
+    Assert.Equal<string list>([ "pollTimeout=400"; "adminCheck=false" ], storedSettings "Game")
+    Assert.False(Ctx.isAdminCheckStored ())
+    Ctx.applySettings ()
+    Ctx.storeProperties ()
+    Assert.Equal<string list>([ "Game" ], storedProfiles ())
+    // Without a file
+    start ()
+    Ctx.storeNoAdminCheck ()
+    Assert.Equal<string list>([ "adminCheck=false" ], storedSettings DEFAULT)
+    loadEmpty ()
+
+[<Fact>]
+let ``what cannot be stored is told, in use, and stored with the next change`` () =
+    start ()
+    setTimeout 300
+    Ctx.storeProperties ()
+    setSettingsReadOnly true
+    try
+        setTimeout 350
+        Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+        Ctx.setHScrollPrograms [||]
         Ctx.storeProperties ()
         Assert.Equal(NOT_SAVED, status ())
-
-    // Stored when it can be written again; the error of the load is kept until a load succeeds
-    Ctx.storeProperties ()
-    Assert.Equal(NOT_READ, status ())
-    Assert.Contains("pollTimeout=350", File.ReadAllText(propertiesPath ()))
-    Assert.True(Ctx.ForTests.reloadProperties ())
-    Assert.Equal(None, status ())
-
-[<Fact>]
-let ``the properties not read at startup are not stored`` () =
-    loadEmpty ()
-    Ctx.ForTests.setNumber DataID.pollTimeout 300
-    Ctx.storeProperties ()
-    let before = File.ReadAllText(propertiesPath ())
-    do
-        use _f = locked (propertiesPath ())
-        Ctx.loadProperties ()
-        Assert.Equal(Some "The properties file could not be read: changes are not saved", status ())
-    Ctx.ForTests.setNumber DataID.pollTimeout 400
-    Ctx.storeProperties ()
-    Assert.Equal(before, File.ReadAllText(propertiesPath ()))
-
-[<Fact>]
-let ``other properties than Default not found at startup are not loaded, nor written again`` () =
-    // Deleted during the question of the administrator (they existed when they were selected)
-    loadEmpty ()
-    Ctx.setSelectedProperties "Game"
-    try
-        Ctx.loadProperties ()
-        Assert.Equal(Some "The properties file could not be read: changes are not saved", status ())
-        Ctx.ForTests.setNumber DataID.pollTimeout 400
+        Assert.Contains(settingsPath (), (Ctx.ForTests.unstoredReason ()).Value)
+        Assert.Equal<string list>([ "pollTimeout=300" ], storedSettings DEFAULT)
+        // Undone: nothing is left
+        setTimeout 300
+        Ctx.setExcludedPrograms [||]
+        Ctx.ForTests.resetToDefaults ()
+        setTimeout 300
+        Ctx.storeProperties ()
+        Assert.Equal(None, status ())
+        Assert.Equal(None, Ctx.ForTests.unstoredReason ())
+        setTimeout 350
         Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
         Ctx.storeProperties ()
-        Assert.Empty(Directory.GetFiles(Properties.USER_DIR))
     finally
-        loadEmpty ()
-    // Default may have no file yet
+        setSettingsReadOnly false
+    Ctx.setHScrollPrograms [||]
+    Ctx.storeProperties ()
     Assert.Equal(None, status ())
+    Assert.Equal<string list>([ "pollTimeout=350" ], storedSettings DEFAULT)
+    Assert.Equal<string[]>([| EXCLUDED_PROGRAM |], storedList DEFAULT Settings.EXCLUSIONS)
+    Assert.True(isListStored DEFAULT Settings.HSCROLL)
+    Assert.Empty(storedList DEFAULT Settings.HSCROLL)
 
 [<Fact>]
-let ``do not ask again is stored in the properties selected, not in a new file of other than Default`` () =
-    loadEmpty ()
-    let game = Properties.getPath "Game"
-    Ctx.setSelectedProperties "Game"
-    try
-        // Its other lines are kept
-        File.WriteAllText(game, "pollTimeout=400\r\n")
-        Ctx.storeNoAdminCheck ()
-        let text = File.ReadAllText(game)
-        Assert.Contains("pollTimeout=400", text)
-        Assert.Contains("adminCheck=False", text)
-
-        // Deleted during the question of the administrator
-        File.Delete(game)
-        Ctx.storeNoAdminCheck ()
-        Assert.Empty(Directory.GetFiles(Properties.USER_DIR))
-    finally
-        loadEmpty ()
-
-    // Default may have no file yet
-    Ctx.storeNoAdminCheck ()
-    Assert.Contains("adminCheck=False", File.ReadAllText(propertiesPath ()))
-    loadEmpty ()
-
-[<Fact>]
-let ``the lists of programs are read and stored though the properties are not read at startup``() =
-    loadEmpty ()
-    File.WriteAllText(propertiesPath (), "pollTimeout=300\r\n")
-    Properties.writeExclusions (exclusionsPath ()) [| EXCLUDED_PROGRAM |]
-    use _f = locked (propertiesPath ())
-    Ctx.loadProperties ()
-    Assert.Equal<string[]>([| EXCLUDED_PROGRAM |], Ctx.getExcludedPrograms ())
-    Assert.NotEmpty(Ctx.getHScrollPrograms ())
+let ``only the settings changed are written, what is not valid or not known stays`` () =
+    start ()
+    load [ "future=1"; "firstTrigger=RightDrag"; "pollTimeout=9999"; "cursorChange=yes"; "targetVKCode=null" ]
+    editSettings (fun root ->
+        Settings.setEntries { language = "en"; windowsDir = "" } root DEFAULT Settings.EXCLUSIONS [| EXCLUDED_PROGRAM |]
+        (Settings.getProfile root DEFAULT).Value.[Settings.EXCLUSIONS].AsArray().Add(5))
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    let text = File.ReadAllText(settingsPath ())
+    Ctx.storeProperties ()
+    Assert.Equal(text, File.ReadAllText(settingsPath ()))
+    Ctx.ForTests.setNumber DataID.scrollLocktime 250
     Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM; @"C:\Games\other.exe" |]
     Ctx.storeProperties ()
-    Assert.Equal(2, File.ReadAllLines(exclusionsPath ()).Length)
+    Assert.Equal<string list>(
+        [ "future=1"; "firstTrigger=RightDrag"; "pollTimeout=9999"; "cursorChange=yes"; "targetVKCode=null"; "scrollLocktime=250" ],
+        storedSettings DEFAULT)
+    let list = (Nodes.JsonNode.Parse(File.ReadAllText(settingsPath ()))).["profiles"].[DEFAULT].[Settings.EXCLUSIONS].AsArray()
+    Assert.Equal(3, list.Count)
+    // Changed, and back to the value it had been read as
+    setTimeout 210
+    Ctx.storeProperties ()
+    setTimeout 200
+    Ctx.storeProperties ()
+    Assert.Contains("pollTimeout=200", storedSettings DEFAULT)
 
 [<Fact>]
-let ``the exclusions' store error is kept through a Reload that cannot read them`` () =
-    loadEmpty ()
-    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
-    Ctx.storeProperties ()
-    Assert.True(File.Exists(exclusionsPath ()))
-
-    // Read-only: their change is not stored
-    readOnly (exclusionsPath ()) true
-    try
-        Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM; @"C:\Other\other.exe" |]
-        Ctx.storeProperties ()
-        Assert.Equal(EXCLUSIONS_NOT_SAVED, status ())
-
-        // A Reload that cannot read them keeps the list running and the error of its store
-        do
-            use _f = locked (exclusionsPath ())
-            Assert.True(Ctx.ForTests.reloadProperties ())
-            Assert.Equal(EXCLUSIONS_NOT_READ, status ())
-            Assert.Equal<string[]>([| EXCLUDED_PROGRAM; @"C:\Other\other.exe" |], Ctx.getExcludedPrograms ())
-            match Ctx.ForTests.unstoredReason false with
-            | Some(:? UnauthorizedAccessException) -> ()
-            | other -> failwithf "not the error of the store: %A" other
-    finally
-        readOnly (exclusionsPath ()) false
-
-    // Read again: the list of the file, nothing left not stored
+let ``the keyboard hook that cannot be installed stays on in the file`` () =
+    start ()
+    load [ "uiLanguage=en"; "targetVKCode=VK_PAUSE" ]
+    let stored () = storedSettings DEFAULT |> List.filter (fun s -> s.StartsWith DataID.keyboardHook)
+    writeProfile DEFAULT [ "uiLanguage=en"; "targetVKCode=VK_PAUSE"; "keyboardHook=true" ]
+    keyboardHookFails <- true
     Assert.True(Ctx.ForTests.reloadProperties ())
-    Assert.Equal(None, status ())
-    Assert.Equal<string[]>([| EXCLUDED_PROGRAM |], Ctx.getExcludedPrograms ())
-
-[<Fact>]
-let ``the reason of the changes not stored, of both files`` () =
-    loadEmpty ()
-    Ctx.ForTests.setNumber DataID.pollTimeout 300
-    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
+    Assert.False(Ctx.isKeyboardHook ())
+    setTimeout 300
     Ctx.storeProperties ()
+    Assert.Equal<string list>([ "keyboardHook=true" ], stored ())
+    // Copied so by an Add
+    Ctx.ForTests.addProperties "Test"
+    Assert.Contains("keyboardHook=true", storedSettings "Test")
+    Ctx.switchPropertiesTo DEFAULT
 
-    readOnly (propertiesPath ()) true
-    readOnly (exclusionsPath ()) true
-    try
-        Ctx.ForTests.setNumber DataID.pollTimeout 350
-        Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM; @"C:\Other\other.exe" |]
-        Ctx.storeProperties ()
-        let reason settings =
-            match Ctx.ForTests.unstoredReason settings with
-            | Some e -> e.Message
-            | None -> ""
-        // Of the settings if some are left, else of the excluded programs
-        Assert.Contains(Path.GetFileName(propertiesPath ()), reason true)
-        Assert.Contains(Path.GetFileName(exclusionsPath ()), reason false)
-    finally
-        readOnly (propertiesPath ()) false
-        readOnly (exclusionsPath ()) false
-
-[<Fact>]
-let ``the reason of the changes not stored is of the list changed, not of another not read`` () =
-    loadEmpty ()
-    let hScrollPath = Properties.getListPath Properties.HSCROLL_EXT Properties.DEFAULT_DEF
-    Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
-    Ctx.setHScrollPrograms [| @"C:\Apps\one.exe" |]
+    // Turned on by the user, then off
+    keyboardHookFails <- false
+    Ctx.ForTests.setBoolean DataID.keyboardHook true
     Ctx.storeProperties ()
-    // The excluded programs not read at a Reload (not changed), H-Scroll Compatibility changed and
-    // not written (read-only)
-    do
-        use _f = locked (exclusionsPath ())
-        Assert.True(Ctx.ForTests.reloadProperties ())
-    readOnly hScrollPath true
-    try
-        Ctx.setHScrollPrograms [| @"C:\Apps\one.exe"; @"C:\Apps\two.exe" |]
-        Ctx.storeProperties ()
-        match Ctx.ForTests.unstoredReason false with
-        | Some(:? UnauthorizedAccessException as e) -> Assert.Contains(Path.GetFileName(hScrollPath), e.Message)
-        | other -> failwithf "not the error of the H-Scroll Compatibility file: %A" other
-        // And the warning of the settings dialog
-        Assert.Equal(Some "The changes could not be saved to the H-Scroll Compatibility file", status ())
-    finally
-        readOnly hScrollPath false
+    Assert.Equal<string list>([ "keyboardHook=true" ], stored ())
+    Ctx.ForTests.setBoolean DataID.keyboardHook false
+    Ctx.storeProperties ()
+    Assert.Equal<string list>([ "keyboardHook=false" ], stored ())
+    // Tried again by a load
+    writeProfile DEFAULT [ "uiLanguage=en"; "targetVKCode=VK_PAUSE"; "keyboardHook=true" ]
+    Assert.True(Ctx.ForTests.reloadProperties ())
+    Assert.True(Ctx.isKeyboardHook ())
+    takeErrorsShown () |> ignore
+    loadEmpty ()
 
 [<Fact>]
 let ``dragThreshold is loaded in 0 - 500, else it is its default 3`` () =
-    loadEmpty ()
-    Assert.Equal(Some "3", Ctx.ForTests.defaultSetting DataID.dragThreshold)
+    start ()
     let load (lines: string list) =
-        File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
-        Assert.True(Ctx.ForTests.reloadProperties ())
+        load lines
         Ctx.getDragThreshold ()
     Assert.Equal(500, load [ "dragThreshold=500" ])
     // 0 stored (the default before 3) is kept
@@ -239,16 +305,10 @@ let ``dragThreshold is loaded in 0 - 500, else it is its default 3`` () =
 
 [<Fact>]
 let ``the modifier keys of the drag triggers and reinstallHooks are loaded, else their defaults`` () =
-    loadEmpty ()
+    start ()
     let modifiers =
         [ DataID.ignoreDragWithShift, Ctx.isIgnoreDragWithShift; DataID.ignoreDragWithCtrl, Ctx.isIgnoreDragWithCtrl
           DataID.ignoreDragWithAlt, Ctx.isIgnoreDragWithAlt; DataID.ignoreDragWithWin, Ctx.isIgnoreDragWithWin ]
-    for id, _ in modifiers do
-        Assert.Equal(Some false, Ctx.ForTests.defaultSetting id |> Option.map Boolean.Parse)
-    Assert.Equal(Some true, Ctx.ForTests.defaultSetting DataID.reinstallHooks |> Option.map Boolean.Parse)
-    let load (lines: string list) =
-        File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
-        Assert.True(Ctx.ForTests.reloadProperties ())
     for id, isSet in modifiers do
         load [ id + "=true" ]
         Assert.True(isSet ())
@@ -262,49 +322,31 @@ let ``the modifier keys of the drag triggers and reinstallHooks are loaded, else
 
 [<Fact>]
 let ``the new double triggers are read by both names, stored by the long one when changed`` () =
-    // Not written while it is the default, written when set (a file there: only the settings
-    // changed are written)
-    loadEmpty ()
-    File.WriteAllText(propertiesPath (), "pollTimeout=250\r\n")
-    Assert.True(Ctx.ForTests.reloadProperties ())
-    Ctx.ForTests.setNumber DataID.pollTimeout 300
-    Ctx.storeProperties ()
-    Assert.DoesNotContain("firstTrigger", File.ReadAllText(propertiesPath ()))
+    start ()
+    load [ "pollTimeout=250" ]
     Ctx.ForTests.setTrigger DataID.LX1
     Ctx.storeProperties ()
-    Assert.Contains("firstTrigger=LX1Trigger\r\n", File.ReadAllText(propertiesPath ()))
+    Assert.Equal<string list>([ "pollTimeout=250"; "firstTrigger=LX1Trigger" ], storedSettings DEFAULT)
     Assert.True(Ctx.ForTests.reloadProperties ())
     Assert.True(Ctx.isTrigger Mouse.LX1Trigger)
-
-    let load (line: string) =
-        File.WriteAllText(propertiesPath (), line + "\r\n")
-        Assert.True(Ctx.ForTests.reloadProperties ())
     for name, t in [ DataID.LX1, Mouse.LX1Trigger; DataID.LX2, Mouse.LX2Trigger
                      DataID.RX1, Mouse.RX1Trigger; DataID.RX2, Mouse.RX2Trigger ] do
-        load ("firstTrigger=" + name)
+        load [ "firstTrigger=" + name ]
         Assert.True(Ctx.isTrigger t)
-        load ("firstTrigger=" + name + "Trigger")
+        load [ "firstTrigger=" + name + "Trigger" ]
         Assert.True(Ctx.isTrigger t)
-
-[<Fact>]
-let ``the defaults are those of a start, not the settings of a test`` () =
-    // Reset to defaults sets them back (resetSettings): kept before the tests changed any setting
-    loadEmpty ()
-    Assert.Equal(Some "RightDragTrigger", Ctx.ForTests.defaultSetting DataID.firstTrigger)
-    Assert.Equal(Some DataID.VK_NONCONVERT, Ctx.ForTests.defaultSetting DataID.targetVKCode)
-    Assert.Equal(Some "200", Ctx.ForTests.defaultSetting DataID.pollTimeout)
 
 [<Fact>]
 let ``a Reload that excludes the program under a waiting LR trigger ends its wait`` () =
     // The LR trigger waits over a program, then a Reload excludes it (the input thread handles the
     // down while the UI thread loads): the wait ends as by a move, its down resent (the trigger
     // pressed there passes), and the other button pressed there does not start scroll mode
-    loadEmpty ()
+    start ()
     Ctx.ForTests.setTrigger DataID.LR
     Ctx.storeProperties ()
     addExcludedPoint 100 100
     Assert.Equal(Suppress, down Left 100 100 1000)
-    Properties.writeExclusions (exclusionsPath ()) [| EXCLUDED_PROGRAM |]
+    writeList DEFAULT Settings.EXCLUSIONS [| EXCLUDED_PROGRAM |]
     Assert.True(Ctx.ForTests.reloadProperties ())
     let downs = takeSent 1 1000
     Assert.Equal<(Button * bool) list>([ (Left, true) ], downs |> List.choose buttonOfInput)
@@ -319,158 +361,161 @@ let ``a Reload that excludes the program under a waiting LR trigger ends its wai
 
 [<Fact>]
 let ``H-Scroll Compatibility has Explorer by default, keeps an empty list, and Reset sets it back`` () =
-    let path () = Properties.getListPath Properties.HSCROLL_EXT Properties.DEFAULT_DEF
     let explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")
-    // Its file not found: Explorer, and no file written for it
-    loadEmpty ()
+    let isStored () = isListStored DEFAULT Settings.HSCROLL
+    start ()
     Assert.Equal<string[]>([| explorer |], Ctx.getHScrollPrograms ())
     Ctx.storeProperties ()
-    Assert.False(File.Exists(path ()))
+    Assert.False(File.Exists(settingsPath ()))
 
-    // Explorer removed: an empty file, read as none
+    // Explorer removed: an empty list
     Ctx.setHScrollPrograms [||]
     Ctx.storeProperties ()
-    Assert.True(File.Exists(path ()))
-    Assert.Equal("", File.ReadAllText(path ()))
+    Assert.True(isStored ())
     Assert.True(Ctx.ForTests.reloadProperties ())
     Assert.Empty(Ctx.getHScrollPrograms ())
 
-    // Reset to defaults: Explorer again, the file deleted; the excluded programs none
+    // Reset to defaults: Explorer again, the list removed; the excluded programs none
     Ctx.setExcludedPrograms [| EXCLUDED_PROGRAM |]
     Ctx.ForTests.resetToDefaults ()
     Assert.Equal<string[]>([| explorer |], Ctx.getHScrollPrograms ())
     Assert.Empty(Ctx.getExcludedPrograms ())
-    Assert.False(File.Exists(path ()))
-    Assert.False(File.Exists(exclusionsPath ()))
+    Assert.False(isStored ())
+    Assert.False(isListStored DEFAULT Settings.EXCLUSIONS)
     Assert.Equal(None, status ())
 
 [<Fact>]
-let ``a custom table set is stored, and its lines read are not written again`` () =
-    loadEmpty ()
-    Ctx.ForTests.setCustomTable [| 1; 5; 10 |] [| 1.0; 2.5; 4.0 |]
+let ``a custom table set is stored, and read back as the same`` () =
+    start ()
+    Ctx.ForTests.setCustomTable [| 1; 5; 10 |] [| 1.0; 2.5; 9.222222222222221 |]
     Ctx.ForTests.setBoolean DataID.customAccelTable true
     Ctx.storeProperties ()
-    let text = File.ReadAllText(propertiesPath ())
-    Assert.Contains("customAccelThreshold=1, 5, 10", text)
-    Assert.Contains("customAccelMultiplier=1.0, 2.5, 4.0", text)
-
-    // Read back as the same table
+    let stored = [ "customAccelThreshold=[1,5,10]"; "customAccelMultiplier=[1,2.5,9.222222222222221]" ]
+    Assert.Equal<string list>(stored @ [ "customAccelTable=true" ], storedSettings DEFAULT)
     Assert.True(Ctx.ForTests.reloadProperties ())
     Assert.Equal<int[]>([| 1; 5; 10 |], Ctx.getAccelThreshold ())
-    Assert.Equal<double[]>([| 1.0; 2.5; 4.0 |], Ctx.getAccelMultiplier ())
+    Assert.Equal<double[]>([| 1.0; 2.5; 9.222222222222221 |], Ctx.getAccelMultiplier ())
 
-    // The lines as written in the file (their spaces, a comment) stay when another setting is
-    // stored, valid or not
-    for threshold in [ "1,5,10 # mine"; "10,5,1 # mine" ] do
-        let lines = [| "customAccelThreshold=" + threshold; "customAccelMultiplier=1.0,2.5,4.0" |]
-        File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
-        Assert.True(Ctx.ForTests.reloadProperties ())
-        Ctx.ForTests.setNumber DataID.pollTimeout 300
-        Ctx.storeProperties ()
-        let text = File.ReadAllText(propertiesPath ())
-        Assert.Contains("customAccelThreshold=" + threshold + "\r\n", text)
-        Assert.Contains("customAccelMultiplier=1.0,2.5,4.0\r\n", text)
-        Assert.Contains("pollTimeout=300", text)
-
-    // Set again: written in place of the lines (the comment kept)
+    // Not valid: not used, and left as it is until another is set
+    load [ "customAccelThreshold=[10,5,1]"; "customAccelMultiplier=[1.0,2.5,4.0]"; "customAccelTable=true" ]
+    Assert.NotEqual(3, (Ctx.getAccelThreshold ()).Length)
+    setTimeout 300
+    Ctx.storeProperties ()
+    Assert.Contains("customAccelThreshold=[10,5,1]", storedSettings DEFAULT)
+    Assert.Contains("customAccelMultiplier=[1.0,2.5,4.0]", storedSettings DEFAULT)
     Ctx.ForTests.setCustomTable [| 0; 20 |] [| 0.5; 3.25 |]
+    Assert.Equal<int[]>([| 0; 20 |], Ctx.getAccelThreshold ())
     Ctx.storeProperties ()
-    let text = File.ReadAllText(propertiesPath ())
-    Assert.Contains("customAccelThreshold=0, 20 # mine", text)
-    Assert.Contains("customAccelMultiplier=0.5, 3.25", text)
+    Assert.Contains("customAccelThreshold=[0,20]", storedSettings DEFAULT)
+    Assert.Contains("customAccelMultiplier=[0.5,3.25]", storedSettings DEFAULT)
+    // That of the profile before is not kept
+    load [ "customAccelTable=true" ]
+    Assert.Equal(12, (Ctx.getAccelThreshold ()).Length)
+
+[<Fact>]
+let ``Reset to defaults removes the settings, but the language, the custom table and what is not known`` () =
+    start ()
+    load [ "future=1"; "uiLanguage=ja"; "customAccelThreshold=[1,3]"; "customAccelMultiplier=[1.0,2.0]"
+           "customAccelTable=true"; "pollTimeout=9999"; "cursorChange=false"; "firstTrigger=MiddleTrigger" ]
+    Ctx.ForTests.setCustomTable [| 2; 4 |] [| 1.5; 2.5 |]
+    Ctx.ForTests.setUILanguage DataID.English
+    Ctx.ForTests.resetToDefaults ()
+    Assert.Equal<string list>(
+        [ "future=1"; "uiLanguage=en"; "customAccelThreshold=[2,4]"; "customAccelMultiplier=[1.5,2.5]" ], storedSettings DEFAULT)
+    for item in Settings.items do
+        if item.name <> DataID.uiLanguage then
+            Assert.Equal((item.name, Ctx.ForTests.defaultSetting item.name), (item.name, Ctx.ForTests.currentSetting item))
+    Assert.Equal(DataID.English, Ctx.getUILanguage ())
     Assert.Equal(None, status ())
+    loadEmpty ()
 
-// The file edited outside W10Wheel and not reloaded
-let private editFile (lines: string[]) =
-    File.WriteAllText(propertiesPath (), String.Join("\r\n", lines) + "\r\n")
+// The profiles
 
 [<Fact>]
-let ``the thresholds and the multipliers of the custom table are written together`` () =
-    loadEmpty ()
-    editFile [| "customAccelThreshold=1,3"; "customAccelMultiplier=1.0,2.0" |]
+let ``Add copies the profile selected with what is not known, Default without a file too`` () =
+    start ()
+    Ctx.ForTests.addProperties "Empty"
+    Assert.Equal("Empty", Ctx.getSelectedProperties ())
+    // Default is not written
+    Assert.Equal<string list>([ "Empty" ], storedProfiles ())
+    Assert.Empty(storedSettings "Empty")
+    writeProfile "Game" [ "future=1"; "pollTimeout=9999" ]
     Assert.True(Ctx.ForTests.reloadProperties ())
-    // A row added in the file, then the multipliers only changed in the dialog
-    editFile [| "customAccelThreshold=1,3,5"; "customAccelMultiplier=1.0,2.0" |]
-    Ctx.ForTests.setCustomTable [| 1; 3 |] [| 1.0; 4.0 |]
-    Ctx.storeProperties ()
-    let text = File.ReadAllText(propertiesPath ())
-    Assert.Contains("customAccelThreshold=1, 3\r\n", text)
-    Assert.Contains("customAccelMultiplier=1.0, 4.0\r\n", text)
+    Ctx.switchPropertiesTo "Game"
+    // Changed, not stored yet
+    Ctx.ForTests.setNumber DataID.scrollLocktime 250
+    Ctx.ForTests.addProperties "Copy"
+    let expected = [ "future=1"; "pollTimeout=9999"; "scrollLocktime=250" ]
+    Assert.Equal<string list>(expected, storedSettings "Copy")
+    Assert.Equal<string list>(expected, storedSettings "Game")
+    Assert.Empty(takeErrorsShown ())
+    loadEmpty ()
 
 [<Fact>]
-let ``a file of the name Default is not listed, whatever its case`` () =
+let ``a name that is there, or that cannot be one, is not added`` () =
+    start ()
+    Ctx.ForTests.addProperties "Game"
+    Ctx.ForTests.addProperties (String('x', 255))
+    for name in [ "Game"; "gAME"; "default"; "--x"; " x"; "a/b"; String('y', 256) ] do
+        Ctx.ForTests.addProperties name
+        Assert.Contains(name, Assert.Single(takeErrorsShown ()))
+    Assert.Equal<string list>([ "Game"; String('x', 255) ], storedProfiles ())
     loadEmpty ()
-    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
-    for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
-    Assert.Equal<string[]>([| file "Defaults" |], Properties.getPropFiles ())
-    for name in [ "default"; "Defaults" ] do File.Delete(file name)
 
 [<Fact>]
-let ``the properties are listed by name without case``() =
+let ``Add and Delete change nothing if they cannot be stored`` () =
+    start ()
+    writeProfile "Game" [ "pollTimeout=400" ]
+    loadProfile "Game"
+    let before = File.ReadAllText(settingsPath ())
+    answerDialog <- (fun _ -> true)
+    let unchanged () =
+        Assert.Equal("Game", Ctx.getSelectedProperties ())
+        Assert.Equal(400, Ctx.getPollTimeout ())
+        Assert.Equal(before, File.ReadAllText(settingsPath ()))
+        Assert.Equal(Some "Game", Ctx.findProperties "Game")
+        Assert.Equal(None, Ctx.findProperties "Test")
+    setSettingsReadOnly true
+    try
+        Ctx.ForTests.addProperties "Test"
+        Assert.Single(takeDialogsShown ()) |> ignore
+        unchanged ()
+        Ctx.ForTests.deleteProperties ()
+        // The confirmation, then the error
+        Assert.Equal(2, (takeDialogsShown ()).Length)
+        unchanged ()
+    finally
+        setSettingsReadOnly false
+    Assert.Equal(None, status ())
+    Ctx.ForTests.deleteProperties ()
+    Assert.Equal(DEFAULT, Ctx.getSelectedProperties ())
+    Assert.Empty(storedProfiles ())
     loadEmpty ()
-    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
-    let names = [ "_x"; "Delta"; "apple"; "Banana"; "a"; "a b" ]
-    for name in names do File.WriteAllText(file name, "")
-    Assert.Equal<string[]>([| "a"; "a b"; "apple"; "Banana"; "Delta"; "_x" |],
-                           Properties.getPropFiles () |> Array.map Properties.getUserDefName)
-    for name in names do File.Delete(file name)
+
+// The files of an older version (OldSettings)
+
+[<Fact>]
+let ``an old file of the name Default is not a profile, whatever its case`` () =
+    start ()
+    let names = [ "default"; "Defaults" ]
+    for name in names do File.WriteAllText(OldSettings.propertiesPath name, "")
+    Assert.Equal<string[]>([| "Defaults" |], OldSettings.profileNames ())
+    for name in names do File.Delete(OldSettings.propertiesPath name)
+
+[<Fact>]
+let ``the profiles of the old files are in the order of their names without case, not those of another file`` () =
+    start ()
+    let names = [ "_x"; "Delta"; "apple"; "Banana"; "a"; "a b"; "x.y" ]
+    let others = [ ".W10Wheel.--a.properties"; "W10Wheel.b.properties"; ".W10Wheel.c.properties.bak"; ".W10Wheel.d.programs" ]
+    let files = List.map OldSettings.propertiesPath names @ [ for name in others -> Path.Combine(Settings.USER_DIR, name) ]
+    for file in files do File.WriteAllText(file, "")
+    Assert.Equal<string[]>([| "a"; "a b"; "apple"; "Banana"; "Delta"; "x.y"; "_x" |], OldSettings.profileNames ())
+    for file in files do File.Delete file
     Assert.True(Apps.entryOrder "A" "a" < 0)
 
 [<Fact>]
-let ``Default is found whatever its case, not a file of that name`` () =
-    loadEmpty ()
-    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
-    for name in [ "default"; "Defaults" ] do File.WriteAllText(file name, "")
-    try
-        for name in [ "Default"; "default"; "DEFAULT" ] do
-            Assert.Equal(Some "Default", Properties.findName name)
-        Assert.Equal(Some "Defaults", Properties.findName "defaults")
-        Assert.Equal(None, Properties.findName "Missing")
-    finally
-        for name in [ "default"; "Defaults" ] do File.Delete(file name)
-
-[<Fact>]
-let ``properties are found by name in any case as Windows compares the names of files`` () =
-    loadEmpty ()
-    let file name = Path.Combine(Properties.USER_DIR, sprintf ".W10Wheel.%s.properties" name)
-    // The micro sign, the Greek capital mu, and the full-width A: the Greek small mu is the second
-    let names = [ "\u00B5"; "\u039C"; "\uFF21" ]
-    for name in names do File.WriteAllText(file name, "")
-    try
-        for name in names do Assert.Equal(Some name, Properties.findName name)
-        Assert.Equal(Some "\u039C", Properties.findName "\u03BC")
-        Assert.Equal(Some "\uFF21", Properties.findName "\uFF41")
-    finally
-        for name in names do File.Delete(file name)
-
-[<Fact>]
-let ``the keys are compared and sorted by ordinal`` () =
-    let p = Properties.Properties()
-    p.LoadLines [| "horizontalScroll=True"; "hWheelMove=60"; "poll\u00ADTimeout=300" |]
-    Assert.Equal(None, p.GetPropertyOption "pollTimeout")
-    Assert.Equal<string list>([ "hWheelMove"; "horizontalScroll"; "poll\u00ADTimeout" ], p.Keys)
-
-[<Fact>]
-let ``Reset to defaults keeps the custom table of the file`` () =
-    loadEmpty ()
-    editFile [| "customAccelThreshold=1,3"; "customAccelMultiplier=1.0,2.0" |]
-    Assert.True(Ctx.ForTests.reloadProperties ())
-    // Edited in the file and not reloaded: kept, as the other keys that are not settings
-    editFile [| "customAccelThreshold=1,3,5 # mine"; "customAccelMultiplier=1.0,2.0,3.0" |]
-    Ctx.ForTests.resetToDefaults ()
-    let text = File.ReadAllText(propertiesPath ())
-    Assert.Contains("customAccelThreshold=1,3,5 # mine\r\n", text)
-    Assert.Contains("customAccelMultiplier=1.0,2.0,3.0\r\n", text)
-    Assert.Contains("pollTimeout=", text)
-
-    // Set and not stored yet (e.g. the file could not be written): written by the reset
-    Assert.True(Ctx.ForTests.reloadProperties ())
-    do
-        use _f = locked (propertiesPath ())
-        Ctx.ForTests.setCustomTable [| 2; 4 |] [| 1.5; 2.5 |]
-        Ctx.storeProperties ()
-    Ctx.ForTests.resetToDefaults ()
-    let text = File.ReadAllText(propertiesPath ())
-    Assert.Contains("customAccelThreshold=2, 4 # mine\r\n", text)
-    Assert.Contains("customAccelMultiplier=1.5, 2.5\r\n", text)
-    Assert.Equal(None, status ())
+let ``the lines of old properties are read as before`` () =
+    let read (lines: string list) = OldSettings.parseProperties (Array.ofList lines) |> Map.toList
+    Assert.Equal<(string * string) list>(
+        [ "a", "2"; "b", "1, 2"; "c", "x=y"; "poll\u00ADTimeout", "300" ],
+        read [ "a=1"; " b = 1, 2 # memo"; "c=x=y"; "#d=1"; "e="; "=1"; "f g=1"; "h"; ""; "poll\u00ADTimeout=300"; "a=2" ])

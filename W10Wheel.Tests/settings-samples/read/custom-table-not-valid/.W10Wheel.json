@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "profiles": {
+    "lengths": {
+      "settings": {
+        "customAccelThreshold": [
+          1,
+          2
+        ],
+        "customAccelMultiplier": [
+          1
+        ]
+      }
+    },
+    "empty-one": {
+      "settings": {
+        "customAccelThreshold": [],
+        "customAccelMultiplier": [
+          1
+        ]
+      }
+    },
+    "order": {
+      "settings": {
+        "customAccelThreshold": [
+          2,
+          1
+        ],
+        "customAccelMultiplier": [
+          1,
+          2
+        ]
+      }
+    },
+    "same": {
+      "settings": {
+        "customAccelThreshold": [
+          1,
+          1
+        ],
+        "customAccelMultiplier": [
+          1,
+          2
+        ]
+      }
+    },
+    "below-0": {
+      "settings": {
+        "customAccelThreshold": [
+          -1,
+          1
+        ],
+        "customAccelMultiplier": [
+          1,
+          2
+        ]
+      }
+    },
+    "multiplier-below-0": {
+      "settings": {
+        "customAccelThreshold": [
+          1,
+          2
+        ],
+        "customAccelMultiplier": [
+          1,
+          -2
+        ]
+      }
+    },
+    "text": {
+      "settings": {
+        "customAccelThreshold": [
+          1,
+          "2"
+        ],
+        "customAccelMultiplier": [
+          1,
+          2
+        ]
+      }
+    },
+    "null-in": {
+      "settings": {
+        "customAccelThreshold": [
+          1,
+          2
+        ],
+        "customAccelMultiplier": [
+          null,
+          2
+        ]
+      }
+    },
+    "too-large": {
+      "settings": {
+        "customAccelThreshold": [
+          1,
+          2147483648
+        ],
+        "customAccelMultiplier": [
+          1,
+          2
+        ]
+      }
+    },
+    "not-arrays": {
+      "settings": {
+        "customAccelThreshold": "1, 2",
+        "customAccelMultiplier": 5
+      }
+    },
+    "null": {
+      "settings": {
+        "customAccelThreshold": null,
+        "customAccelMultiplier": [
+          1
+        ]
+      }
+    },
+    "one": {
+      "settings": {
+        "customAccelThreshold": [
+          1,
+          2
+        ]
+      }
+    },
+    "other-one": {
+      "settings": {
+        "customAccelMultiplier": [
+          1
+        ]
+      }
+    }
+  }
+}

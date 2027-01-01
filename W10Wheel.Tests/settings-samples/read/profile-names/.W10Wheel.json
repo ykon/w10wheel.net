@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "profiles": {
+    "b": {
+      "settings": {
+        "pollTimeout": 300
+      }
+    },
+    "A": {},
+    "テスト": {},
+    "test": {
+      "settings": {
+        "pollTimeout": 310
+      }
+    },
+    "Test": {
+      "settings": {
+        "pollTimeout": 320
+      }
+    },
+    "a.b": {},
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {},
+    "": 5,
+    " ": null,
+    "--x": [],
+    "default": {
+      "settings": {
+        "pollTimeout": 330
+      }
+    },
+    "DEFAULT": 1,
+    "a/b": 2,
+    "a:b": {
+      "settings": 3
+    },
+    "a\"b": {},
+    "a\tb": {},
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {}
+  }
+}

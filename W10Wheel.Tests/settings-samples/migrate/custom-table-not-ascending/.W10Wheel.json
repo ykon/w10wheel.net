@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "customAccelThreshold": [
+          2,
+          1
+        ],
+        "customAccelMultiplier": [
+          1,
+          -2,
+          3.5
+        ]
+      }
+    }
+  }
+}

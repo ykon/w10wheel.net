@@ -1,0 +1,8 @@
+[
+  {
+    "change": "deviceRemap",
+    "device": "A",
+    "remap": "own",
+    "middle": "Right"
+  }
+]

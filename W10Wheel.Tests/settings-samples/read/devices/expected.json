@@ -1,0 +1,83 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {}
+    }
+  },
+  "remap": {
+    "enabled": true
+  },
+  "devices": [
+    {
+      "id": "HID\\VID_046D&PID_C52B",
+      "scroll": false,
+      "remap": "common"
+    },
+    {
+      "id": "HID\\VID_047D&PID_2041",
+      "scroll": true,
+      "remap": "own",
+      "x1": "Middle"
+    },
+    {
+      "id": "none",
+      "scroll": true,
+      "remap": "none"
+    },
+    {
+      "id": "common",
+      "scroll": true,
+      "remap": "common"
+    },
+    {
+      "id": "on",
+      "scroll": true,
+      "remap": "common"
+    },
+    {
+      "id": " HID\\VID_046D&PID_C52B",
+      "scroll": false,
+      "remap": "common"
+    },
+    {
+      "id": "scroll-text",
+      "scroll": true,
+      "remap": "common"
+    },
+    {
+      "id": "scroll-null",
+      "scroll": true,
+      "remap": "common"
+    },
+    {
+      "id": "remap-other",
+      "scroll": true,
+      "remap": "common"
+    },
+    {
+      "id": "remap-null",
+      "scroll": true,
+      "remap": "common"
+    },
+    {
+      "id": "remap-spaces",
+      "scroll": true,
+      "remap": "common"
+    },
+    {
+      "id": "button-other",
+      "scroll": true,
+      "remap": "invalid"
+    },
+    {
+      "id": "button-null",
+      "scroll": true,
+      "remap": "invalid"
+    },
+    {
+      "id": "no-left",
+      "scroll": true,
+      "remap": "invalid"
+    }
+  ]
+}

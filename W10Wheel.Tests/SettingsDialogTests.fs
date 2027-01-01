@@ -1320,12 +1320,10 @@ let ``the note of several settings is shown with any of them`` () =
 let ``the speeds and the reverse scrolls in the Scroll page`` () =
     // First: it sets the folder of the tests, or the file written would be the user's
     Harness.reset DataID.Middle DataID.None
-    let path = Properties.getPath Properties.DEFAULT_DEF
     let language = Ctx.getUILanguage ()
     let load (language: string) =
-        IO.File.WriteAllText(path, "uiLanguage=" + language)
-        Ctx.setSelectedProperties Properties.DEFAULT_DEF
-        Ctx.loadProperties ()
+        Harness.writeProfile Harness.DEFAULT [ "uiLanguage=" + language ]
+        Harness.loadProfile Harness.DEFAULT
         Harness.reset DataID.Middle DataID.None
     load DataID.English
     try
@@ -1405,7 +1403,7 @@ let ``the speeds and the reverse scrolls in the Scroll page`` () =
         // The language as before for the other tests, and no file left: the dialog has stored the
         // settings of this test in it (e.g. the trigger), which another test would load
         load language
-        IO.File.Delete(path)
+        Harness.loadEmpty ()
 
 // The text of the default button, drawn in the accent color: white where it is readable (the blues,
 // the dark green and the red of Windows), left to .NET on a lighter color, in the classic styles and in
@@ -1431,7 +1429,7 @@ let ``the buttons of the dialog take the text color of the default button`` () =
         let page = d.AddPage "Page"
         page.AddButton("Action", ignore, links = ["Link", ignore])
         page.AddInfo("Info", [], links = ["Info link", ignore])
-        d.AddPropertiesButton("Properties", ignore)
+        d.AddPropertiesButton("Profile", ignore)
         d.AddBottomButton("Bottom", ignore)) (fun form ->
         let buttons = all form |> Seq.choose (function :? Button as b -> Some b | _ -> None) |> Array.ofSeq
         // These and Close

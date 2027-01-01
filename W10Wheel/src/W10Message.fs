@@ -35,15 +35,17 @@ open System.Threading
 //     PAUSE_TOGGLE 0x0FC8C5C1 (off if W10Wheel is paused when it runs the command, else on). A version
 //                 without it refuses it. Not a bit of PAUSE: that version would read it as on.
 //   lParam: 0 (reserved: a message with another lParam, or another wParam, is refused).
-// - LOAD_PROP (switch to the properties of a name) is sent as WM_COPYDATA instead, to the same
+// - LOAD_PROP (switch to the profile of a name) is sent as WM_COPYDATA instead, to the same
 //   windows: its text does not fit in the message above (refused with this number).
 //     dwData: 0x0FC8C5C0, all its 64 bits compared
 //     lpData: the name in UTF-16LE, without a NUL at its end
 //     cbData: the bytes of the name, 2 to 510, even
 //   wParam: 0 (not read). A version without it does not handle WM_COPYDATA: it returns 0.
-//   The receiver looks the name up in the list of its files only (no path is made of it, see
-//   Properties.findListed): refused if there are none of that name, or if W10Wheel cannot switch now
+//   The receiver looks the name up in the profiles it has read only (no path is made of it, see
+//   Ctx.findProperties): refused if there is none of that name, or if W10Wheel cannot switch now
 //   (Ctx.isSwitchBlocked). Checked again when it is run: nothing is done then.
+// - RELOAD_PROP is refused, and checked again, as LOAD_PROP: if W10Wheel cannot read its settings again
+//   now (Ctx.isReloadBlocked).
 // - Sent with SendMessageTimeout (SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 5000 ms). The receiver
 //   returns 1 if it has taken the command, else 0. It does not run it while answering: it runs it
 //   later on its own thread, the commands in the order they are received. The sender exits with 0
@@ -213,7 +215,7 @@ let private decodeLoadProp (lParam: nativeint): string option =
             None
 
 // What a WM_COPYDATA has W10Wheel do later, None if it is refused. The name as in the list of the
-// properties (its case may differ). Whether they are those selected is seen when it is run: a switch
+// profiles (its case may differ). Whether it is the selected one is seen when it is run: a switch
 // taken before may not be done yet.
 let private takeLoadProp (lParam: nativeint): (unit -> unit) option =
     if Ctx.isExitRequested () then
@@ -221,7 +223,7 @@ let private takeLoadProp (lParam: nativeint): (unit -> unit) option =
     else
         decodeLoadProp lParam
         |> Option.filter (fun _ -> not (Ctx.isSwitchBlocked ()))
-        |> Option.bind Properties.findListed
+        |> Option.bind Ctx.findProperties
         |> Option.map (fun name -> fun () ->
             Debug.WriteLine("recv W10_MESSAGE_LOAD_PROP: " + name)
             Ctx.switchPropertiesTo name)
@@ -281,6 +283,9 @@ let private wndProc (hwnd: nativeint) (msg: uint32) (wParam: nativeint) (lParam:
                 else
                     Debug.WriteLine(sprintf "W10Message: refused (exiting): %d" wParam)
                     IntPtr.Zero
+            | Some ReloadProp when Ctx.isReloadBlocked () ->
+                Debug.WriteLine("W10Message: refused (cannot reload now)")
+                IntPtr.Zero
             | Some command ->
                 later (fun () -> run command)
                 nativeint 1
@@ -346,6 +351,8 @@ module internal ForTests =
     let decode (wParam: nativeint) (lParam: nativeint): Command option = decode wParam lParam
     let withLoadPropData (name: string) (f: nativeint -> 'T): 'T = withLoadPropData name f
     let decodeLoadProp (lParam: nativeint): string option = decodeLoadProp lParam
+    // As Windows calls it with a command
+    let receive (command: int): nativeint = wndProc IntPtr.Zero (messageId ()) (nativeint command) IntPtr.Zero
     // As Windows calls it with a WM_COPYDATA
     let receiveCopyData (lParam: nativeint): nativeint =
         wndProc IntPtr.Zero (uint32 WinAPI.WM_COPYDATA) IntPtr.Zero lParam

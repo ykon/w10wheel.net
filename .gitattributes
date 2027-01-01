@@ -1,0 +1,2 @@
+# Shared with the Java and Rust versions, and the same in the three: their line ends are not converted
+W10Wheel.Tests/settings-samples/** -text

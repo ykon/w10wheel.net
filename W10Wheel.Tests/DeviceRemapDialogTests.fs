@@ -49,26 +49,18 @@ let private pump () =
         Application.DoEvents()
         Thread.Sleep(5)
 
-let private deleteFiles () =
-    for f in Directory.GetFiles(Properties.USER_DIR) do
-        File.SetAttributes(f, FileAttributes.Normal)
-        File.Delete f
-let private devicesPath () = DeviceSettings.getFilePath ()
-let private devicesFile () = File.ReadAllLines(devicesPath ()) |> List.ofArray
-
 let private ballOwn = [ section BALL_ID; "remap=own"; "right=Middle"; "middle=Right" ]
 
-// The files loaded as at a start, a trackball and a mouse connected
+// The settings file loaded as at a start, a trackball and a mouse connected
 let private withFiles (trigger: string) (common: string list) (devices: string list) (test: unit -> unit) =
     reset trigger DataID.None
     deleteFiles ()
     try
-        if not common.IsEmpty then File.WriteAllLines(Remap.getFilePath (), common)
-        if not devices.IsEmpty then File.WriteAllLines(devicesPath (), devices)
+        writeRemap common
+        writeDevices devices
         connectNamed BALL (Some BALL_ID) "Track & Ball"
         connectNamed MOUSE (Some MOUSE_ID) "USB Mouse"
-        Remap.load ()
-        Ctx.loadDevices ()
+        Ctx.ForTests.loadDevices ()
         test ()
     finally
         deleteFiles ()
@@ -79,7 +71,7 @@ let private withDialogOn (tab: DeviceForm.Tab) (lang: string) (conv: string -> s
         DeviceForm.showHiddenForTests <- true
         try
             use d = new DeviceForm.DeviceDialog(conv, Locale.convRemapTarget lang, Host.isAdmin, ignore, (fun () -> false),
-                                                      setScroll = (fun id b -> Ctx.ForTests.setDeviceScroll id b; DeviceSettings.store ()))
+                                                      setScroll = (fun id b -> Ctx.ForTests.setDeviceScroll id b; Settings.store ()))
             d.Show(tab)
             current <- Some d
             pump ()
@@ -105,6 +97,7 @@ let private areRowsEnabled (d: DeviceForm.DeviceDialog) = d.Combos |> Array.fora
 let private left, private right, private middle, private x1 = 0, 1, 2, 3
 let private OWN, private COMMON, private NONE = "Own mapping", "Common mapping", "No remapping"
 let private APPLY_TEXT = "Click Apply to save and activate changes"
+let private NOT_SAVED = "The changes could not be saved to the settings file"
 
 [<Fact>]
 let ``the devices are listed after the common mapping, and the last one used is told while the dialog is shown`` () =
@@ -174,8 +167,8 @@ let ``the mapping of each device is shown and edited, all applied together`` () 
             Assert.False(d.IsDirty ())
             // Still shown
             Assert.Equal<string list>([ ""; ""; "Left"; "Middle"; "" ], rows d)
-            Assert.Equal<string list>([ section BALL_ID; "remap=own"; "middle=Left"; "x1=Middle"; ""
-                                        section MOUSE_ID; "remap=none" ], devicesFile ())
+            Assert.Equal<string list>([ section BALL_ID; "remap=own"; "middle=Left"; "x1=Middle"
+                                        section MOUSE_ID; "remap=none" ], storedDevices ())
             Assert.Equal<Remap.Target[]>(Array.create 5 Remap.Target.NoChange, (Remap.getConfig ()).targets)
             // Its own is kept while another is selected, and dropped once applied
             choose d COMMON
@@ -186,7 +179,7 @@ let ``the mapping of each device is shown and edited, all applied together`` () 
             select d 2
             choose d COMMON
             Assert.True(d.TryApply ())
-            Assert.False(File.Exists(devicesPath ()))))
+            Assert.Empty(storedDevices ())))
 
 [<DllImport("user32.dll")>]
 extern nativeint private GetDC(nativeint hWnd)
@@ -318,7 +311,7 @@ let ``a device stopped by the trigger does not hold back the changes of the othe
 [<Fact>]
 let ``a device not valid in the file is changed once a value is set or cleared, not when it is shown`` () =
     let lines = [ section BALL_ID; "remap=own"; "right=Midle"; "middle=Right" ]
-    let invalid = "The devices file contains invalid settings: this device is not remapped"
+    let invalid = "The settings file contains invalid settings: this device is not remapped"
     withFiles DataID.LR [ "enabled=true" ] lines (fun () ->
         withDialog (fun d ->
             let width = d.DialogWidth ()
@@ -332,7 +325,7 @@ let ``a device not valid in the file is changed once a value is set or cleared, 
             select d 2
             choose d NONE
             Assert.True(d.TryApply ())
-            Assert.Equal<string list>(lines @ [ ""; section MOUSE_ID; "remap=none" ], devicesFile ())
+            Assert.Equal<string list>(lines @ [ section MOUSE_ID; "remap=none" ], storedDevices ())
             select d 1
             Assert.Equal(invalid, d.StatusText ())
             // As shown, but changed
@@ -340,7 +333,7 @@ let ``a device not valid in the file is changed once a value is set or cleared, 
             d.SelectTarget middle (Remap.Target.Button right)
             Assert.Equal(APPLY_TEXT, d.StatusText ())
             Assert.True(d.TryApply ())
-            Assert.Equal<string list>([ section BALL_ID; "remap=own"; "middle=Right" ], List.take 3 (devicesFile ()))
+            Assert.Equal<string list>([ section BALL_ID; "remap=own"; "middle=Right" ], List.take 3 (storedDevices ()))
             Assert.True((Remap.getDevices ()).[0].isActive)))
 
     withFiles DataID.LR [ "enabled=false" ] [ section BALL_ID; "remap=own"; "right=Midle" ] (fun () ->
@@ -348,12 +341,12 @@ let ``a device not valid in the file is changed once a value is set or cleared, 
             // Turned on: it stays stopped, and does not hold it back
             d.EnabledCheck.Checked <- true
             Assert.True(d.TryApply ())
-            Assert.Contains("right=Midle", devicesFile ())
+            Assert.Contains("right=Midle", storedDevices ())
             select d 1
             Assert.Equal(invalid, d.StatusText ())
             clear d
             Assert.True(d.TryApply ())
-            Assert.Equal<string list>([ section BALL_ID; "remap=own" ], devicesFile ())))
+            Assert.Equal<string list>([ section BALL_ID; "remap=own" ], storedDevices ())))
 
 [<Fact>]
 let ``a device with changes stays in the list when it is removed, until they are applied`` () =
@@ -401,17 +394,92 @@ let ``not as administrator, the mappings of the devices can only be looked at`` 
             Assert.Equal<string list>([ ""; "Middle"; "Right"; ""; "" ], rows d)
             Assert.False(d.MappingCombo.Enabled || areRowsEnabled d || d.ClearButton.Enabled || d.ApplyEnabled ())))
 
+// The buttons of the questions asked (their texts), answered with the last one (Cancel)
+let private asked (test: Collections.Generic.List<string list> -> unit) =
+    let questions = Collections.Generic.List<string list>()
+    let showTaskDialog = Host.showTaskDialog
+    Host.showTaskDialog <- (fun _ page ->
+        questions.Add [ for b in page.Buttons -> b.Text ]
+        page.Buttons.[page.Buttons.Count - 1])
+    try test questions finally Host.showTaskDialog <- showTaskDialog
+
+let private NOT_READ = "The settings file could not be read: the devices cannot be changed"
+
 [<Fact>]
-let ``only the common mapping can be changed if the file of the devices could not be read`` () =
+let ``nothing can be changed or applied while the file cannot be read, what was not applied is kept`` () =
     withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
-        use _lock = File.Open(devicesPath (), FileMode.Open, FileAccess.Read, FileShare.None)
-        Ctx.loadDevices ()
         withDialog (fun d ->
-            Assert.False(d.DeviceCombo.Enabled)
-            Assert.Equal<string list>([ COMMON ], devices d)
-            Assert.Equal("The devices file could not be read: only the common mapping can be changed", d.StatusText ())
             d.SelectTarget x1 (Remap.Target.Button right)
-            Assert.True(d.TryApply ())))
+            Assert.True(d.ApplyEnabled ())
+            do
+                use _f = lockSettings ()
+                Ctx.ForTests.loadDevices ()
+            d.RefreshState ()
+            Assert.Equal(NOT_READ, d.StatusText ())
+            Assert.True(d.IsDirty ())
+            Assert.Equal("Right", (rows d).[x1])
+            Assert.False(d.ApplyEnabled () || d.EnabledCheck.Enabled || areRowsEnabled d || d.ClearButton.Enabled)
+            // The devices can be looked at
+            select d 1
+            Assert.Equal<string list>([ ""; "Middle"; "Right"; ""; "" ], rows d)
+            Assert.False(d.MappingCombo.Enabled || areRowsEnabled d)
+            // Closed: nothing to be saved with
+            asked (fun questions ->
+                d.Form.Close()
+                Assert.True(d.Form.Visible)
+                Assert.Equal<string list>([ "Discard and Close"; "Cancel" ], Assert.Single questions)
+                Ctx.ForTests.loadDevices ()
+                d.RefreshState ()
+                Assert.True(d.ApplyEnabled ())
+                d.Form.Close()
+                Assert.Equal<string list>([ "Apply and Close"; "Discard and Close"; "Cancel" ], questions.[1]))))
+
+[<Fact>]
+let ``what was read again is shown, what was not applied dropped with its error`` () =
+    let show = DeviceForm.showErrorPage
+    DeviceForm.showErrorPage <- (fun _ _ -> ())
+    try
+        withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
+            withDialog (fun d ->
+                select d 1
+                choose d NONE
+                select d 0
+                d.SelectTarget x1 (Remap.Target.Button right)
+                setSettingsReadOnly true
+                Assert.False(d.TryApply ())
+                setSettingsReadOnly false
+                Assert.NotEqual(APPLY_TEXT, d.StatusText ())
+                writeRemap [ "enabled=true"; "x1=Middle" ]
+                writeDevices [ section MOUSE_ID; "remap=none" ]
+                Ctx.ForTests.loadDevices ()
+                d.ShowLoaded ()
+                Assert.False(d.IsDirty ())
+                Assert.Equal(APPLY_TEXT, d.StatusText ())
+                Assert.Equal<string list>([ ""; ""; ""; "Middle"; "" ], rows d)
+                select d 1
+                Assert.Equal(COMMON, d.MappingCombo.Text)
+                select d 2
+                Assert.Equal(NONE, d.MappingCombo.Text)))
+    finally
+        DeviceForm.showErrorPage <- show
+
+[<Fact>]
+let ``a common mapping that is not valid is told until it is applied again`` () =
+    withFiles DataID.LR [ "enabled=true"; "x1=Rihgt" ] [ section BALL_ID; "remap=own"; "x1=what" ] (fun () ->
+        withDialog (fun d ->
+            let INVALID = "Invalid remapping in the settings file: remapping is disabled"
+            Assert.False(d.EnabledCheck.Checked)
+            Assert.Equal(INVALID, d.StatusText ())
+            select d 1
+            Assert.Equal("The settings file contains invalid settings: this device is not remapped", d.StatusText ())
+            choose d COMMON
+            Assert.True(d.TryApply ())
+            select d 0
+            Assert.Equal(INVALID, d.StatusText ())
+            d.EnabledCheck.Checked <- true
+            Assert.True(d.TryApply ())
+            Assert.Equal(APPLY_TEXT, d.StatusText ())
+            Assert.Contains("x1=NoChange", storedRemap ())))
 
 [<Fact>]
 let ``what could not be saved is told, and stays changed`` () =
@@ -424,27 +492,20 @@ let ``what could not be saved is told, and stays changed`` () =
                 d.SelectTarget x1 (Remap.Target.Button right)
                 select d 1
                 choose d NONE
-                File.SetAttributes(devicesPath (), FileAttributes.ReadOnly)
+                setSettingsReadOnly true
                 Assert.False(d.TryApply ())
-                Assert.Equal("The changes could not be saved to the devices file", fst shown.[0])
+                Assert.Equal(NOT_SAVED, fst shown.[0])
                 Assert.EndsWith("Nothing was applied.", snd shown.[0])
+                Assert.Equal(NOT_SAVED, d.StatusText ())
                 Assert.Equal(NONE, d.MappingCombo.Text)
-                Assert.True(d.ApplyEnabled ())
-                File.SetAttributes(devicesPath (), FileAttributes.Normal)
-                // Only the common one is not written
-                File.SetAttributes(Remap.getFilePath (), FileAttributes.ReadOnly)
-                Assert.False(d.TryApply ())
-                Assert.Equal("The changes could not be saved to the remap file", fst shown.[1])
-                Assert.Contains("The mappings of the devices were saved and applied", snd shown.[1])
-                Assert.Equal(Remap.Choice.Off, (Remap.getDevices ()).[0].choice)
+                Assert.Equal(Remap.Choice.Own, (Remap.getDevices ()).[0].choice)
                 Assert.Equal(Remap.Target.NoChange, (Remap.getConfig ()).targets.[x1])
-                select d 0
-                Assert.Equal("Right", (rows d).[x1])
                 Assert.True(d.ApplyEnabled ())
-                File.SetAttributes(Remap.getFilePath (), FileAttributes.Normal)
+                setSettingsReadOnly false
                 Assert.True(d.TryApply ())
                 Assert.Equal(APPLY_TEXT, d.StatusText ())
-                Assert.Equal(2, shown.Count)))
+                Assert.Equal(Remap.Choice.Off, (Remap.getDevices ()).[0].choice)
+                Assert.Equal(1, shown.Count)))
     finally
         DeviceForm.showErrorPage <- show
 
@@ -521,7 +582,7 @@ let ``the last device used while the other tab was shown is told in the width th
 [<Fact>]
 let ``the dialog is as wide in a language chosen later as opened in it`` () =
     withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
-        let long (msg: string) = if msg.StartsWith "The remap file" then msg + String('x', 60) else msg
+        let long (msg: string) = if msg.StartsWith "Invalid remapping" then msg + String('x', 60) else msg
         let mutable width = 0
         withDialogOn DeviceForm.Tab.Remapping DataID.English long (fun d -> width <- d.DialogWidth ())
         let mutable conv: string -> string = id
@@ -533,87 +594,43 @@ let ``the dialog is as wide in a language chosen later as opened in it`` () =
             Assert.Equal(width, d.DialogWidth ())))
 
 [<Fact>]
-let ``an error of a file is told no more once nothing is left to be saved in it, or it was written`` () =
-    let DEVICES = "The changes could not be saved to the devices file"
-    let failing (path: string) (f: unit -> unit) =
-        Directory.CreateDirectory(path) |> ignore
-        let show = DeviceForm.showErrorPage
-        DeviceForm.showErrorPage <- (fun _ _ -> ())
-        try f () finally
-            DeviceForm.showErrorPage <- show
-            Directory.Delete path
-    withFiles DataID.LR [] [] (fun () ->
-        withDialog (fun d ->
-            // Changed back: the common mapping, then that of a device
-            failing (Remap.getFilePath ()) (fun () ->
+let ``an error is told no more once nothing is left to be saved, or the file was written`` () =
+    let show = DeviceForm.showErrorPage
+    DeviceForm.showErrorPage <- (fun _ _ -> ())
+    try
+        withFiles DataID.LR [] [] (fun () ->
+            withDialog (fun d ->
+                setSettingsReadOnly true
+                // Changed back
                 d.SelectTarget x1 (Remap.Target.Button right)
                 d.EnabledCheck.Checked <- true
                 Assert.False(d.TryApply ())
-                Assert.Equal("The changes could not be saved to the remap file", d.StatusText ())
+                Assert.Equal(NOT_SAVED, d.StatusText ())
                 d.EnabledCheck.Checked <- false
-                clear d
-                d.SelectDisable x1
-                d.Combos.[x1].SelectedIndex <- 0
+                Assert.Equal(NOT_SAVED, d.StatusText ())
+                d.SelectTarget x1 Remap.Target.NoChange
                 pump ()
                 Assert.False(d.IsDirty ())
-                Assert.Equal(APPLY_TEXT, d.StatusText ()))
-            select d 1
-            d.EnabledCheck.Checked <- true
-            choose d NONE
-            let rec all (c: Control): Control seq = seq { yield c; for x in c.Controls do yield! all x }
-            let switch = all d.ListPanel |> Seq.pick (function :? CheckBox as c -> Some c | _ -> None)
-            failing (devicesPath ()) (fun () ->
+                Assert.Equal(APPLY_TEXT, d.StatusText ())
+                select d 1
+                d.EnabledCheck.Checked <- true
+                choose d NONE
                 Assert.False(d.TryApply ())
-                Assert.Equal(DEVICES, d.StatusText ())
+                let rec all (c: Control): Control seq = seq { yield c; for x in c.Controls do yield! all x }
+                let switch = all d.ListPanel |> Seq.pick (function :? CheckBox as c -> Some c | _ -> None)
                 // Switched off and on again by the other tab: as stored, but nothing was written
                 d.SelectTab DeviceForm.Tab.Devices
                 for isOn in [ false; true ] do
                     switch.Checked <- isOn
                     pump ()
-                    Assert.Equal(DEVICES, d.StatusText ()))
-            // Not applied yet, but the file can be written: by the other tab
-            switch.Checked <- false
-            pump ()
-            Assert.Equal(1, devicesFile () |> List.filter ((=) "scroll=false") |> List.length)
-            Assert.True(d.IsDirty ())
-            Assert.Equal(APPLY_TEXT, d.StatusText ())))
-
-[<Fact>]
-let ``an error of one file is told no more with its changes undone, those of the other left`` () =
-    let show = DeviceForm.showErrorPage
-    DeviceForm.showErrorPage <- (fun _ _ -> ())
-    try
-        for path, message, undone in
-            [ devicesPath (), "The changes could not be saved to the devices file", 1
-              Remap.getFilePath (), "The changes could not be saved to the remap file", 0 ] do
-            withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
-                withDialog (fun d ->
-                    let set (device: int) (target: Remap.Target) =
-                        select d device
-                        d.SelectTarget x1 target
-                        pump ()
-                    set 0 (Remap.Target.Button right)
-                    select d 1
-                    choose d OWN
-                    set 1 (Remap.Target.Button middle)
-                    // Not written: the devices first, the common one with them left as they are
-                    if undone = 0 then
-                        select d 1
-                        choose d COMMON
-                    File.Delete path
-                    Directory.CreateDirectory path |> ignore
-                    try Assert.False(d.TryApply ()) finally Directory.Delete path
-                    Assert.Equal(message, d.StatusText ())
-                    if undone = 0 then
-                        select d 1
-                        choose d NONE
-                        Assert.Equal(message, d.StatusText ())
-                        set 0 Remap.Target.NoChange
-                    else
-                        select d 1
-                        choose d COMMON
-                    Assert.True(d.IsDirty ())
-                    Assert.Equal(APPLY_TEXT, d.StatusText ())))
+                    Assert.Equal(NOT_SAVED, d.StatusText ())
+                // Not applied yet, but the file can be written: by the other tab
+                setSettingsReadOnly false
+                switch.Checked <- false
+                pump ()
+                Assert.Equal<string list>([ section BALL_ID; "scroll=false" ], storedDevices ())
+                Assert.True(d.IsDirty ())
+                Assert.Equal(APPLY_TEXT, d.StatusText ())))
     finally
         DeviceForm.showErrorPage <- show
 

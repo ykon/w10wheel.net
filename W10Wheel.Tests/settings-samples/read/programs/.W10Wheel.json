@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {},
+      "programs": [
+        {
+          "program": "C:\\Apps\\app.exe",
+          "verticalScrollSpeed": 50,
+          "horizontalScrollSpeed": 200,
+          "horizontalScroll": false,
+          "inertialScroll": true,
+          "realWheelMode": false
+        },
+        {
+          "program": "C:\\Values.exe",
+          "verticalScrollSpeed": 9,
+          "horizontalScrollSpeed": 201,
+          "horizontalScroll": "true",
+          "inertialScroll": null,
+          "realWheelMode": 1
+        },
+        {
+          "program": "\"C:/APPS/app.exe\"",
+          "verticalScrollSpeed": 60
+        },
+        {
+          "program": "aumid: App_1!App"
+        },
+        {
+          "program": "relative.exe"
+        },
+        {
+          "verticalScrollSpeed": 70
+        },
+        {
+          "program": " "
+        },
+        {
+          "program": 5
+        },
+        {
+          "program": null
+        },
+        "C:\\String.exe",
+        null,
+        {}
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {},
+      "exclusions": [
+        "C:\\Games\\game.exe",
+        null
+      ]
+    }
+  }
+}

@@ -121,19 +121,9 @@ let ``a move sends no more than 256 notches, whatever it is`` () =
     for d in [ Int32.MinValue; Int32.MaxValue ] do
         Assert.Equal((256, 256), scroll [ d, d ])
 
-// The Default properties loaded from the folder of the tests emptied (see StoreTests): the default
-// values
-let private loadEmpty () =
-    reset DataID.Middle DataID.None
-    for f in IO.Directory.GetFiles(Properties.USER_DIR) do
-        IO.File.SetAttributes(f, IO.FileAttributes.Normal)
-        IO.File.Delete(f)
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
-
-// Their file written with these lines, then reloaded (the settings before are not reset)
+// The file written with these settings, then reloaded (the settings before are not reset)
 let private reloadLines (lines: string list) =
-    IO.File.WriteAllText(Properties.getPath Properties.DEFAULT_DEF, String.Join("\r\n", lines) + "\r\n")
+    writeProfile DEFAULT lines
     Assert.True(Ctx.ForTests.reloadProperties ())
 
 let private settings () =
@@ -143,11 +133,8 @@ let private NOT_DEFAULTS = [ "notchSound=true"; "notchSoundType=Plastic"; "notch
 
 [<Fact>]
 let ``the notch sound settings are loaded, an invalid one is its default, and Reset sets them back`` () =
+    reset DataID.Middle DataID.None
     loadEmpty ()
-    // The defaults kept at the start (Harness), before the tests changed any setting
-    Assert.Equal(Some "False", Ctx.ForTests.defaultSetting DataID.notchSound)
-    Assert.Equal(Some DataID.Ratchet, Ctx.ForTests.defaultSetting DataID.notchSoundType)
-    Assert.Equal(Some "50", Ctx.ForTests.defaultSetting DataID.notchSoundVolume)
     Assert.Equal((false, NotchSound.Ratchet, 50), settings ())
 
     reloadLines NOT_DEFAULTS
@@ -166,10 +153,10 @@ let ``the notch sound settings are loaded, an invalid one is its default, and Re
     Ctx.ForTests.setBoolean DataID.notchSound true
     Ctx.ForTests.setNumber DataID.notchSoundVolume 1
     Ctx.storeProperties ()
-    let text = IO.File.ReadAllText(Properties.getPath Properties.DEFAULT_DEF)
-    Assert.Contains("notchSound=True", text)
-    Assert.Contains("notchSoundType=Click", text)
-    Assert.Contains("notchSoundVolume=1", text)
+    let stored = storedSettings DEFAULT
+    Assert.Contains("notchSound=true", stored)
+    Assert.Contains("notchSoundType=Click", stored)
+    Assert.Contains("notchSoundVolume=1", stored)
     Assert.True(Ctx.ForTests.reloadProperties ())
     Assert.Equal((true, NotchSound.Click, 1), settings ())
 

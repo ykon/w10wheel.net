@@ -1,0 +1,9 @@
+[
+  {
+    "change": "programSetting",
+    "profile": "Default",
+    "program": "C:\\Apps\\app.exe",
+    "name": "verticalScrollSpeed",
+    "value": 60
+  }
+]

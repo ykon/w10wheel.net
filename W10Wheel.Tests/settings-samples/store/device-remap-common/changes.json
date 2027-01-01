@@ -1,0 +1,12 @@
+[
+  {
+    "change": "deviceRemap",
+    "device": "A",
+    "remap": "common"
+  },
+  {
+    "change": "deviceRemap",
+    "device": "B",
+    "remap": "common"
+  }
+]

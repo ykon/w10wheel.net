@@ -292,32 +292,49 @@ let private sendCommand (command: nativeint) =
 
 // W10Wheel runs a command after it has answered, and nothing tells when it is done
 let private COMMAND_MS = 500
+// A reload right after the start waits for what the start still does (about a second in the Java version)
+let private RELOAD_MS = 1500
 
-let private runCommand (command: nativeint) =
+let private runCommand (command: nativeint) (waitMs: int) =
     if not (sendCommand command) then failwithf "W10Wheel did not take the command 0x%X" (int64 command)
-    Thread.Sleep(COMMAND_MS)
+    Thread.Sleep(waitMs)
 
-// The settings of W10Wheel: the same file for the three versions
-let private propertiesPath =
-    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".W10Wheel.properties")
+// The settings of W10Wheel: the same file for the three versions, with all of them. Written whole, so
+// that a step which changes one part keeps the others.
+type SettingsFile =
+    { // Of the profile Default, with adminCheck=false
+      Values: (string * string) list
+      // The buttons remapped: remapping is off if empty
+      Buttons: (string * string) list
+      // The excluded programs
+      Programs: string list }
 
-let private writeSettings (settings: (string * string) list) =
-    let lines = ("adminCheck", "false") :: settings |> List.map (fun (k, v) -> k + "=" + v)
-    File.WriteAllLines(propertiesPath, lines)
+let private settingsPath =
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".W10Wheel.json")
 
-// The button remapping (a file of its own, read at startup): none if empty
-let private remapPath = Path.ChangeExtension(propertiesPath, ".remap")
+let private jsonText (s: string) = "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
+// An on/off, a number or a text
+let private jsonValue (s: string) =
+    if s = "true" || s = "false" || fst (Int32.TryParse s) then s else jsonText s
+let private jsonObject (items: (string * string) list) =
+    items |> List.map (fun (k, json) -> jsonText k + ": " + json) |> String.concat ", " |> sprintf "{ %s }"
+let private jsonArray (items: string list) = items |> String.concat ", " |> sprintf "[ %s ]"
 
-let private writeRemap (remap: (string * string) list) =
-    if remap.IsEmpty then File.Delete(remapPath)
-    else File.WriteAllLines(remapPath, ("enabled", "true") :: remap |> List.map (fun (k, v) -> k + "=" + v))
+let private toJson (file: SettingsFile) =
+    let remap = if file.Buttons.IsEmpty then [] else ("enabled", "true") :: file.Buttons
+    jsonObject [
+        "version", "1"
+        "remap", jsonObject [ for k, v in remap -> k, jsonValue v ]
+        "profiles", jsonObject [
+            "Default", jsonObject [
+                "settings", jsonObject [ for k, v in ("adminCheck", "false") :: file.Values -> k, jsonValue v ]
+                "exclusions", jsonArray (List.map jsonText file.Programs) ] ] ]
 
-// The excluded programs (a file of its own): none if empty
-let private exclusionsPath = Path.ChangeExtension(propertiesPath, ".exclusions")
+let mutable private written = { Values = []; Buttons = []; Programs = [] }
 
-let private writeExclusions (programs: string list) =
-    if programs.IsEmpty then File.Delete(exclusionsPath)
-    else File.WriteAllLines(exclusionsPath, programs)
+let private writeSettings (file: SettingsFile) =
+    File.WriteAllText(settingsPath, toJson file)
+    written <- file
 
 // The path of the agent, the program of the window, as W10Wheel asks it of Windows
 let private agentPath =
@@ -350,9 +367,9 @@ type Step =
     | Pause of int
     // W10Wheel paused (true) or resumed
     | SetPaused of bool
-    // The settings file written with these, then loaded again
+    // The settings written with these, then loaded again (the rest of the file as it is)
     | Reload of (string * string) list
-    // The excluded programs written, then loaded again (with the settings, as they are)
+    // The excluded programs written, then loaded again (the rest of the file as it is)
     | Exclude of string list
 
 let private send (flags: uint32) (dx: int) (dy: int) (data: uint32) =
@@ -380,13 +397,13 @@ let private runStep = function
     | ReleaseKey k -> sendKey k 0x2u
     | Move(dx, dy) -> send 0x1u dx dy 0u
     | Pause ms -> Thread.Sleep(ms)
-    | SetPaused paused -> runCommand (if paused then W10_MESSAGE_PAUSE else W10_MESSAGE_RESUME)
+    | SetPaused paused -> runCommand (if paused then W10_MESSAGE_PAUSE else W10_MESSAGE_RESUME) COMMAND_MS
     | Reload settings ->
-        writeSettings settings
-        runCommand W10_MESSAGE_RELOAD_PROP
+        writeSettings { written with Values = settings }
+        runCommand W10_MESSAGE_RELOAD_PROP RELOAD_MS
     | Exclude programs ->
-        writeExclusions programs
-        runCommand W10_MESSAGE_RELOAD_PROP
+        writeSettings { written with Programs = programs }
+        runCommand W10_MESSAGE_RELOAD_PROP RELOAD_MS
 
 let private waitUntil (timeoutMs: int) (f: unit -> bool) =
     let sw = Stopwatch.StartNew()
@@ -445,7 +462,7 @@ let private hookKeys (seen: Seen) =
 
 type Scenario =
     { Name: string
-      // The settings of W10Wheel (its properties file), with adminCheck=false
+      // The settings of W10Wheel (of the profile Default), with adminCheck=false
       Settings: (string * string) list
       // The buttons remapped (left, right, middle, x1, x2)
       Remap: (string * string) list
@@ -645,9 +662,7 @@ let private captureScreen () =
 // Started with the settings: ready once its command window
 // is made (after its hooks). 30 s: the Java version starts a JVM.
 let private startW10Wheel (exe: string) (s: Scenario) =
-    writeSettings s.Settings
-    writeRemap s.Remap
-    writeExclusions s.Excluded
+    writeSettings { Values = s.Settings; Buttons = s.Remap; Programs = s.Excluded }
     let p = Process.Start(exe)
     // Not 30 s if it ends at once
     waitUntil 30000 (fun () -> p.HasExited || commandWindow () <> 0n) |> ignore

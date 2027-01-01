@@ -1,0 +1,9 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {
+        "notchSound": true
+      }
+    }
+  }
+}

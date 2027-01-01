@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {}
+    }
+  },
+  "remap": {
+    "enabled": true,
+    "left": "Right",
+    "right": "Left",
+    "middle": "Disabled"
+  }
+}

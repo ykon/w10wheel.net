@@ -219,6 +219,15 @@ let keepingOnScreen (form: Form) (f: unit -> unit) =
     f ()
     if form.Visible && form.Size <> size then moveIntoWorkingArea form
 
+// Whether another window is open over a dialog (a question, an error, the choice of a file...: Windows
+// disables the dialog then, which Enabled does not tell), or a mouse button is held in it (e.g. the drag
+// of a slider, a button of a number)
+let isBusy (form: Form): bool =
+    form.IsHandleCreated
+    && (not (WinAPI.IsWindowEnabled(form.Handle))
+        || (let captured = WinAPI.GetCapture()
+            captured <> System.IntPtr.Zero && WinAPI.GetAncestor(captured, 2u) = form.Handle)) // GA_ROOT
+
 // The dialog centered in the working area of screen (its top left in it if it is larger)
 let centerOn (form: Form) (screen: Screen) =
     let wa = screen.WorkingArea

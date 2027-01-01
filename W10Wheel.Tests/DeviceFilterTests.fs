@@ -19,10 +19,6 @@ let private MOUSE_ID = @"HID\VID_0002&PID_0002&REV_0100"
 let private MIDDLE = "MiddleTrigger"
 let private LR = "LRTrigger"
 
-let private setExcluded (ids: string list) =
-    DeviceSettings.ForTests.setExcluded ids
-    Remap.devicesChanged ()
-
 // Both connected, the mouse not used for scrolling
 let private setup (trigger: string) =
     reset trigger DataID.None
@@ -669,14 +665,14 @@ let ``the devices are listed once for each ID, those set and not connected too``
     connect (nativeint 203) (MOUSE_ID.ToLowerInvariant())
     connect (nativeint 204) @"ROOT\RDP_MOU"
     connectNamed (nativeint 205) None ""
-    DeviceSettings.ForTests.setExcluded [ MOUSE_ID; "HID\\GONE" ]
+    setExcluded [ MOUSE_ID; "HID\\GONE" ]
     Devices.settingsChanged ()
     queueRaw (rawOf (nativeint 203) 0us 1 1) 1000
     deliverRaw ()
     let list = Devices.list () |> Array.map (fun d -> d.id, d.path.IsSome, d.isLastUsed)
     Assert.Equal<(string * bool * bool)[]>([| BALL_ID, true, false; MOUSE_ID, true, true; "HID\\GONE", false, false |], list)
     // That of Remote Desktop, set by hand in the file: as the others, connected or not
-    DeviceSettings.ForTests.setExcluded [ @"ROOT\rdp_mou" ]
+    setExcluded [ @"ROOT\rdp_mou" ]
     for isConnected in [ true; false ] do
         if not isConnected then disconnect (nativeint 204)
         let rdp = Devices.list () |> Array.filter (fun d -> DeviceSettings.sameId d.id @"ROOT\RDP_MOU")

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "programs": [
+        {
+          "program": "c:\\apps\\app.exe",
+          "verticalScrollSpeed": 60,
+          "inertialScroll": null,
+          "future": null
+        },
+        {
+          "program": "C:\\Games\\game.exe",
+          "verticalScrollSpeed": "x"
+        },
+        5
+      ]
+    }
+  }
+}

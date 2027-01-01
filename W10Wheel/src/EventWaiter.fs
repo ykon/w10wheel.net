@@ -186,7 +186,7 @@ let isWaitingAt (me: MouseEvent): bool =
     | Some w -> Mouse.samePoint w.down me
     | None -> false
 
-// The excluded programs changed (a load: Ctx.loadList): a wait for a down at a point excluded
+// The excluded programs changed (a load: Ctx.applyLists): a wait for a down at a point excluded
 // now ends as a move ends it (its down resent, its up passes or is resent), as the trigger pressed
 // there would have passed (EventHandler.passExcludedWindowDouble). Else the other button pressed
 // there would start scroll mode over the program excluded.

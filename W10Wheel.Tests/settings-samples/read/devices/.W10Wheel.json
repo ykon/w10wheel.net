@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "remap": {
+    "enabled": true
+  },
+  "devices": [
+    {
+      "id": "HID\\VID_046D&PID_C52B",
+      "scroll": false
+    },
+    {
+      "id": "HID\\VID_047D&PID_2041",
+      "remap": "OWN",
+      "x1": "middle",
+      "x2": "X2"
+    },
+    {
+      "id": "none",
+      "remap": "None",
+      "x1": "Middle"
+    },
+    {
+      "id": "common",
+      "x1": "Middle"
+    },
+    {
+      "id": "hid\\vid_046d&pid_c52b",
+      "scroll": true,
+      "remap": "none"
+    },
+    {
+      "id": "on",
+      "scroll": true
+    },
+    {
+      "id": " HID\\VID_046D&PID_C52B",
+      "scroll": false
+    },
+    {
+      "id": "scroll-text",
+      "scroll": "false"
+    },
+    {
+      "id": "scroll-null",
+      "scroll": null
+    },
+    {
+      "id": "remap-other",
+      "remap": "mine",
+      "x1": "Middle"
+    },
+    {
+      "id": "remap-null",
+      "remap": null
+    },
+    {
+      "id": "remap-spaces",
+      "remap": " own ",
+      "x1": "Middle"
+    },
+    {
+      "id": "button-other",
+      "remap": "own",
+      "x1": "Midle"
+    },
+    {
+      "id": "button-null",
+      "remap": "own",
+      "x1": null
+    },
+    {
+      "id": "no-left",
+      "remap": "own",
+      "left": "X1"
+    },
+    {
+      "id": "future-only",
+      "future": 1
+    },
+    {
+      "id": "id-only"
+    },
+    {
+      "scroll": false
+    },
+    {
+      "id": " ",
+      "scroll": false
+    },
+    {
+      "id": 5,
+      "scroll": false
+    },
+    {
+      "id": null,
+      "scroll": false
+    },
+    "HID\\TEXT",
+    null
+  ]
+}

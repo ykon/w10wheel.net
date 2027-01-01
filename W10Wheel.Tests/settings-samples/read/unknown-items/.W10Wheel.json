@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "remap": {
+    "enabled": true,
+    "middle": "X1",
+    "future": 1
+  },
+  "devices": [
+    {
+      "id": "HID\\A",
+      "scroll": false,
+      "future": 1
+    }
+  ],
+  "profiles": {
+    "Default": {
+      "settings": {
+        "pollTimeout": 300,
+        "future": {
+          "a": [
+            1
+          ]
+        }
+      },
+      "future": 1,
+      "programs": [
+        {
+          "program": "C:\\Apps\\app.exe",
+          "future": 1
+        }
+      ]
+    }
+  },
+  "future": [
+    null
+  ]
+}

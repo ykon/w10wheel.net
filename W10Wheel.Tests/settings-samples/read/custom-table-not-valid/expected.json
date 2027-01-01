@@ -1,0 +1,193 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {}
+    },
+    "lengths": {
+      "settings": {},
+      "customTable": {
+        "error": "lengthsDiffer",
+        "texts": [
+          [
+            "1",
+            "2"
+          ],
+          [
+            "1"
+          ]
+        ]
+      }
+    },
+    "empty-one": {
+      "settings": {},
+      "customTable": {
+        "error": "lengthsDiffer",
+        "texts": [
+          [],
+          [
+            "1"
+          ]
+        ]
+      }
+    },
+    "order": {
+      "settings": {},
+      "customTable": {
+        "error": "thresholdsInvalid",
+        "texts": [
+          [
+            "2",
+            "1"
+          ],
+          [
+            "1",
+            "2"
+          ]
+        ]
+      }
+    },
+    "same": {
+      "settings": {},
+      "customTable": {
+        "error": "thresholdsInvalid",
+        "texts": [
+          [
+            "1",
+            "1"
+          ],
+          [
+            "1",
+            "2"
+          ]
+        ]
+      }
+    },
+    "below-0": {
+      "settings": {},
+      "customTable": {
+        "error": "thresholdsInvalid",
+        "texts": [
+          [
+            "-1",
+            "1"
+          ],
+          [
+            "1",
+            "2"
+          ]
+        ]
+      }
+    },
+    "multiplier-below-0": {
+      "settings": {},
+      "customTable": {
+        "error": "multipliersInvalid",
+        "texts": [
+          [
+            "1",
+            "2"
+          ],
+          [
+            "1",
+            "-2"
+          ]
+        ]
+      }
+    },
+    "text": {
+      "settings": {},
+      "customTable": {
+        "error": "notNumbers",
+        "texts": [
+          [
+            "1",
+            "2"
+          ],
+          [
+            "1",
+            "2"
+          ]
+        ]
+      }
+    },
+    "null-in": {
+      "settings": {},
+      "customTable": {
+        "error": "notNumbers",
+        "texts": [
+          [
+            "1",
+            "2"
+          ],
+          [
+            "",
+            "2"
+          ]
+        ]
+      }
+    },
+    "too-large": {
+      "settings": {},
+      "customTable": {
+        "error": "notNumbers",
+        "texts": [
+          [
+            "1",
+            "2147483648"
+          ],
+          [
+            "1",
+            "2"
+          ]
+        ]
+      }
+    },
+    "not-arrays": {
+      "settings": {},
+      "customTable": {
+        "error": "notNumbers",
+        "texts": [
+          [],
+          []
+        ]
+      }
+    },
+    "null": {
+      "settings": {},
+      "customTable": {
+        "error": "notNumbers",
+        "texts": [
+          [],
+          [
+            "1"
+          ]
+        ]
+      }
+    },
+    "one": {
+      "settings": {},
+      "customTable": {
+        "error": "oneMissing",
+        "texts": [
+          [
+            "1",
+            "2"
+          ],
+          []
+        ]
+      }
+    },
+    "other-one": {
+      "settings": {},
+      "customTable": {
+        "error": "oneMissing",
+        "texts": [
+          [],
+          [
+            "1"
+          ]
+        ]
+      }
+    }
+  }
+}

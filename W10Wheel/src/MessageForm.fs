@@ -192,7 +192,7 @@ let private shieldSetter (b: Button) =
 // administrator, and whether not to ask again (only with Continue: the choice to run without the
 // rights, asked again by checking the setting in the settings dialog). Closed (Esc, the close box):
 // continue, and asked again at the next startup. The link opens the README (openReadme) and leaves the
-// dialog open. conv: the language (before the properties are loaded).
+// dialog open. conv: the language (before the settings are loaded).
 let askRestartAsAdmin (conv: string -> string) (openReadme: unit -> unit): bool * bool =
     let text = new Label(AutoSize = true, Margin = Padding(0, 0, 0, 8))
     let link = new LinkLabel(AutoSize = true, Margin = Padding(0, 0, 0, 8))

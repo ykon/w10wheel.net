@@ -16,7 +16,7 @@ open DialogParts
 let mutable internal showErrorPage: Form -> TaskDialogPage -> unit =
     fun form page -> TaskDialog.ShowDialog(form, page, TaskDialogStartupLocation.CenterOwner) |> ignore
 
-// The dialog of what belongs to the devices, common to all the properties, apart from SettingsDialog:
+// The dialog of what belongs to the devices, common to all the profiles, apart from SettingsDialog:
 // a tab for which of them scroll (set and stored at once), and one for the remapping of their buttons
 // (at Apply). Built at 96 DPI and scaled by WinForms PerMonitorV2, following SettingsForm / MessageForm.
 
@@ -203,12 +203,18 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
     let tips = new ToolTip(AutoPopDelay = 20000, InitialDelay = 500)
 
-    let REMAP_NOT_SAVED = "The changes could not be saved to the remap file"
-    let DEVICES_NOT_SAVED = "The changes could not be saved to the devices file"
-    // What the last Apply could not write, while there are changes left for that file
-    let mutable notSaved: string option = None
-    // The writes of the file of the devices then (DeviceSettings.getWrites)
+    let NOT_SAVED = "The changes could not be saved to the settings file"
+    let INVALID_REMAPPING = "Invalid remapping in the settings file: remapping is disabled"
+    // The last Apply could not be written, and there are changes left
+    let mutable notSaved = false
+    // The writes of the settings file then (Settings.getWrites)
     let mutable writesThen = 0
+    // Nothing can be changed while the settings file cannot be read: it could not be stored
+    let loadErrorText (): string option =
+        Settings.getLoadError () |> Option.map (function
+            | Settings.NewerVersion -> "The settings file is of a newer version: the devices cannot be changed"
+            | Settings.NotRead _ -> "The settings file could not be read: the devices cannot be changed")
+    let isChangeable () = (Settings.getLoadError ()).IsNone
 
     // A row of the list whose button was pressed (set below)
     let mutable removeRow: string -> unit = ignore
@@ -345,7 +351,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                 else
                     appliedOf id |> Option.bind (fun d -> d.stopped) |> Option.map (function
                         | Remap.Stopped.ByTrigger b -> Remap.pausedMessage b
-                        | Remap.Stopped.InvalidFile -> "The devices file contains invalid settings: this device is not remapped")
+                        | Remap.Stopped.InvalidFile -> "The settings file contains invalid settings: this device is not remapped")
             | _ -> if isCommonDirty () then None else Remap.getPausedMessage ()
 
     // An error is that of the mapping shown first, else with the name of its device: as shown, and whole
@@ -366,11 +372,10 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         | None, [] -> None
 
     let updateState () =
-        let admin = isAdmin ()
-        enabledCheck.Enabled <- admin
-        let changeable = admin && enabledCheck.Checked
-        // Also to look at the settings while they cannot be changed
-        deviceCombo.Enabled <- DeviceSettings.isLoaded ()
+        // The devices can be chosen to look at their settings while they cannot be changed
+        let canChange = isAdmin () && isChangeable ()
+        enabledCheck.Enabled <- canChange
+        let changeable = canChange && enabledCheck.Checked
         mappingCombo.Enabled <- changeable
         let editable = changeable && (selected.IsNone || shownChoice () = Remap.Choice.Own)
         for cb in combos do cb.Enabled <- editable
@@ -378,25 +383,19 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
         let errors = draftErrors ()
 
-        // Nothing left to be saved in that file, or it has been written since (by the first tab)
-        if notSaved = Some DEVICES_NOT_SAVED && ((changedDevices ()).IsEmpty || DeviceSettings.getWrites () <> writesThen)
-           || notSaved = Some REMAP_NOT_SAVED && not (isEnabledDirty () || isCommonDirty ()) then
-            notSaved <- None
-        applyButton.Enabled <- admin && isDirty () && errors.IsEmpty
+        // Nothing left to be saved, or the file has been written since (another setting)
+        if not (isDirty ()) || Settings.getWrites () <> writesThen then notSaved <- false
+        applyButton.Enabled <- canChange && isDirty () && errors.IsEmpty
         updateAdminControl ()
 
         let warning =
-            errorText errors
+            loadErrorText () |> Option.map (fun text -> conv text, "")
+            |> Option.orElseWith (fun () -> errorText errors)
             |> Option.orElseWith (fun () -> stoppedText () |> Option.map (fun text -> conv text, ""))
             |> Option.orElseWith (fun () ->
-                if notSaved.IsSome then notSaved
-                elif not (DeviceSettings.isLoaded ()) then
-                    Some "The devices file could not be read: only the common mapping can be changed"
-                else
-                    Remap.getLoadError () |> Option.map (function
-                        | Remap.ReadError _ -> "The remap file could not be read: remapping is disabled"
-                        | Remap.InvalidFile _ -> "The remap file contains invalid settings: remapping is disabled")
-                |> Option.map (fun text -> conv text, ""))
+                if notSaved || (Settings.getStoreError ()).IsSome then Some(conv NOT_SAVED, "")
+                elif Remap.isConfigInvalid () then Some(conv INVALID_REMAPPING, "")
+                else None)
         setTip statusLabel (warning |> Option.map snd |> Option.defaultValue "")
         keepingOnScreen form (fun () ->
             match warning with
@@ -407,8 +406,8 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     // The state of the first tab: the changes of its switches are stored at once, and may stop a mapping
     let updateListState () =
         let warning =
-            if not (DeviceSettings.isLoaded ()) then Some "The devices file could not be read: the devices cannot be changed"
-            elif DeviceSettings.getStoreError().IsSome then Some DEVICES_NOT_SAVED
+            if not (isChangeable ()) then loadErrorText ()
+            elif (Settings.getStoreError ()).IsSome then Some NOT_SAVED
             // A device used for scrolling again: the trigger takes a button of its mapping
             elif isAdmin () then Remap.getDevicePausedMessage ()
             else None
@@ -487,11 +486,10 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                 | None -> d.id
             items <-
                 [| yield { id = None; name = conv "Common mapping" }
-                   if DeviceSettings.isLoaded () then
-                       for (d, name) in named do
-                           let name = nameOf (d, name)
-                           yield { id = Some d.id
-                                   name = (if d.path.IsSome then name else sprintf "%s (%s)" name (conv "Not connected")) } |]
+                   for (d, name) in named do
+                       let name = nameOf (d, name)
+                       yield { id = Some d.id
+                               name = (if d.path.IsSome then name else sprintf "%s (%s)" name (conv "Not connected")) } |]
             // Its ID as it is listed now (another case); the common mapping if it is not any more
             selected <-
                 selected |> Option.bind (fun id ->
@@ -514,7 +512,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                       state = (if d.isLastUsed then conv "In use" else "")
                       isOn = not (DeviceSettings.isExcluded d.id)
                       removeText = (if d.path.IsNone then conv "Delete" else "") } |]
-            deviceList.Show(rows, DeviceSettings.isLoaded ())
+            deviceList.Show(rows, isChangeable ())
             updateListState ()
             showNames ()
             showLastUsed lastUsed
@@ -585,9 +583,8 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                    "No Left or Right button"
                    "No Left button"
                    "No Right button"
-                   REMAP_NOT_SAVED
-                   "The remap file could not be read: remapping is disabled"
-                   "The remap file contains invalid settings: remapping is disabled" |]
+                   NOT_SAVED
+                   INVALID_REMAPPING |]
                 (Remap.triggerButtons |> Array.collect (fun b -> [| Remap.conflictMessage b; Remap.pausedMessage b |]))
         // The width the status row takes with each text and its icon, as laid out (the text and the
         // icon are set again by updateState after): the dialog does not widen when one is shown. The
@@ -689,26 +686,14 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             refreshDevices ()
             onApplied ()
             true
-        | Error e ->
-            match e with
-            | Remap.ApplyError.Refused _ -> updateState ()
-            | Remap.ApplyError.DevicesNotStored e ->
-                notSaved <- Some DEVICES_NOT_SAVED
-                writesThen <- DeviceSettings.getWrites ()
-                updateState ()
-                showSaveError DEVICES_NOT_SAVED (e.Message + "\n" + conv "Nothing was applied.")
-            | Remap.ApplyError.CommonNotStored(e, hasAppliedDevices) ->
-                notSaved <- Some REMAP_NOT_SAVED
-                // Those of the devices are done: what is left is the common mapping, and the switch
-                if hasAppliedDevices then drafts.Clear()
-                refreshDevices ()
-                let what =
-                    if hasAppliedDevices then
-                        "The mappings of the devices were saved and applied, but not the common mapping nor whether remapping is enabled."
-                    else
-                        "Nothing was applied."
-                showSaveError REMAP_NOT_SAVED (e.Message + "\n" + conv what)
-                if hasAppliedDevices then onApplied ()
+        | Error(Remap.ApplyError.Refused _) ->
+            updateState ()
+            false
+        | Error(Remap.ApplyError.NotStored e) ->
+            notSaved <- true
+            writesThen <- Settings.getWrites ()
+            updateState ()
+            showSaveError NOT_SAVED (e.Message + "\n" + conv "Nothing was applied.")
             false
 
     let clearSelections () =
@@ -721,7 +706,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         // What is asked about
         tabs.SelectedTab <- remapPage
         match draftErrors () with
-        | [] ->
+        | [] when isChangeable () ->
             // The buttons say what they do, as the other confirmations (Ctx.confirm); Cancel (or
             // Esc) keeps the dialog open
             let page = TaskDialogPage(Caption = AppDef.PROGRAM_NAME_NET, Icon = TaskDialogIcon.Warning,
@@ -734,7 +719,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             page.Buttons.Add(discardBtn)
             page.Buttons.Add(cancelBtn)
             page.DefaultButton <- applyBtn
-            let res = TaskDialog.ShowDialog(form, page, TaskDialogStartupLocation.CenterOwner)
+            let res = Host.showTaskDialog form page
             if res = applyBtn then
                 if tryApply () then
                     form.Hide()
@@ -751,7 +736,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             page.Buttons.Add(discardBtn)
             page.Buttons.Add(cancelBtn)
             page.DefaultButton <- cancelBtn
-            if TaskDialog.ShowDialog(form, page, TaskDialogStartupLocation.CenterOwner) = discardBtn then
+            if Host.showTaskDialog form page = discardBtn then
                 loadFromApplied ()
                 form.Hide()
 
@@ -910,6 +895,19 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                 form.BeginInvoke(Action(updateAdminControl)) |> ignore
             else
                 updateAdminControl ()
+
+    // After the settings file has been read again: what was not applied is dropped, compared with what has
+    // been read it would look changed where it was not touched
+    member _.ShowLoaded () =
+        if isOpen && not form.IsDisposed then
+            notSaved <- false
+            loadFromApplied ()
+            refreshDevices ()
+
+    // Whether something is being done in the dialog (DialogParts.isBusy), and what is open over it (e.g. a
+    // question) brought to the front
+    member _.IsBusy = isBusy form
+    member _.ShowPopup () = if form.IsHandleCreated then Host.showPopupOf form.Handle
 
     member _.RefreshState () =
         if not form.IsDisposed then

@@ -12,6 +12,7 @@ open System.Windows.Forms
 open System.Reflection
 open System.IO
 open System.Collections.Generic
+open System.Text.Json.Nodes
 
 open Mouse
 open Keyboard
@@ -19,16 +20,16 @@ open Keyboard
 let private ICON_RUN_NAME = "TrayIcon-Run.ico"
 let private ICON_STOP_NAME = "TrayIcon-Stop.ico"
 
-let private selectedProperties: string ref = ref Properties.DEFAULT_DEF
+let private selectedProperties: string ref = ref Settings.DEFAULT_PROFILE
 
-let setSelectedProperties name =
+let private setSelectedProperties name =
     Volatile.Write(selectedProperties, name)
 
 let getSelectedProperties () =
     Volatile.Read(&selectedProperties.contents)
 
 // The default mouse trigger: RightDrag (easy to tell, and the left button is left as it is). LR
-// until 2.9.1: a trigger stored in the properties file is kept.
+// until 2.9.1: a trigger stored in the settings file is kept.
 let private firstTrigger: Trigger ref = ref RightDragTrigger
 let private pollTimeout = ref 200
 let private processPriority = ref ProcessPriority.AboveNormal
@@ -46,6 +47,8 @@ let private ignoreDragWithWin = ref false
 let private reinstallHooksAfterResume = ref true
 
 let private keyboardHook = ref false
+// Turned off as it could not be installed, not by the user: not stored (writeChanges). On the UI thread.
+let mutable private keyboardHookFailed = false
 // Whether to ask at startup to restart as administrator (when W10Wheel does not run as one)
 let private adminCheck = ref true
 let private targetVKCode = ref (Keyboard.getVKCode(DataID.VK_NONCONVERT))
@@ -63,7 +66,7 @@ let isTriggerKey (ke: KeyboardEvent) =
 let isNoneTriggerKey () =
     getTargetVKCode() = 0
 
-// A key that starts scroll mode: the setting on and a key (not None, from the properties of 2.8.x
+// A key that starts scroll mode: the setting on and a key (not None, from the settings of 2.8.x
 // and before: Keyboard is shown unchecked then, and checking it sets the default key)
 let isKeyboardTrigger () =
     isKeyboardHook() && not (isNoneTriggerKey())
@@ -114,12 +117,12 @@ let private resetMenuText (): unit =
 
 let mutable private pauseMenuItem: ToolStripMenuItem = null
 
-// With the name of the selected properties if not Default (e.g. "W10Wheel.NET - 実行中 (Left)"), at
+// With the name of the selected profile if not Default (e.g. "W10Wheel.NET - 実行中 (Left)"), at
 // most 127 characters (NotifyIcon.Text throws above)
 let private getTrayText b =
     let text = sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (convLang (if b then "Stopped" else "Runnable"))
     let name = getSelectedProperties()
-    let text = if name = Properties.DEFAULT_DEF then text else sprintf "%s (%s)" text name
+    let text = if name = Settings.DEFAULT_PROFILE then text else sprintf "%s (%s)" text name
     if text.Length > 127 then text.Substring(0, 124) + "..." else text
 
 // At the size of the icons of the tray (16 at 100% ... 48 at 300%: the icon files have each), not
@@ -226,9 +229,9 @@ type ProgramLookup<'a>(entries: (string * 'a)[]) =
 
     member _.OfApp (appId: string): 'a option = find apps appId
 
-// A list of programs (e.g. those in whose windows the triggers do nothing), each in a file of its
-// own (see ProgramListFile): their entries (Apps: the full paths of their .exe, and the apps by
-// their AUMID) in the order they were added (as the settings dialog shows them).
+// A list of programs (e.g. those in whose windows the triggers do nothing): their entries (Apps: the full
+// paths of their .exe, and the apps by their AUMID) in the order they were added (as the settings dialog
+// shows them).
 type ProgramList(name: string) =
     [<VolatileField>]
     let mutable programs: string[] = [||]
@@ -645,7 +648,7 @@ let releaseScrollHeld () = Scroll.Held <- false
 let startScrollMode (info: HookInfo): unit = Scroll.Start info
 let startScrollModeK (info: KHookInfo) = Scroll.Start info
 
-// Also from the UI thread (a load: applyProperties, the exit): on the input thread
+// Also from the UI thread (a load: applyProfile, the exit): on the input thread
 let exitScrollMode (): unit = InputThread.invoke (fun () -> Scroll.Exit())
 let closeScrollMode (): unit = InputThread.invoke (fun () -> Scroll.Close())
 
@@ -1002,6 +1005,7 @@ let private setBooleanOfName (name:string) (b:bool) =
     // On the UI thread: its setter shows it in the tray (Pause.Mode)
     | DataID.pause -> Pause.Mode <- b
     | _ ->
+        if name = DataID.keyboardHook then keyboardHookFailed <- false
         InputThread.invoke (fun () ->
             match name with
             | DataID.realWheelMode -> RealWheel.Mode <- b
@@ -1050,7 +1054,7 @@ let private makeSetBooleanEvent id =
 let mutable private settingsDialog: SettingsForm.SettingsDialog option = None
 let mutable private deviceDialog: DeviceForm.DeviceDialog option = None
 
-// The settings dialog shows the settings and the list of the properties again when they have been
+// The settings dialog shows the settings and the list of the profiles again when they have been
 // loaded (or a file added or deleted), then what is given is run (at once if it is not made yet)
 let private refreshSettingsDialogThen (after: unit -> unit) =
     match settingsDialog with
@@ -1059,7 +1063,7 @@ let private refreshSettingsDialogThen (after: unit -> unit) =
 let private refreshSettingsDialog () = refreshSettingsDialogThen ignore
 // The settings shown again, nothing having been loaded (a number being typed kept)
 let private refreshSettingsLater () = settingsDialog |> Option.iter (fun d -> d.RefreshLater())
-// For a switch of the properties (switchProperties): the changes of the settings dialog stored
+// For a switch of the profile (switchProperties): the changes of the settings dialog stored
 // (CommitChanges), whether something is being done in it (IsBusy), and the owner of the questions
 let private commitSettingsDialog () = settingsDialog |> Option.iter (fun d -> d.CommitChanges())
 let private isSettingsDialogBusy () = settingsDialog |> Option.exists (fun d -> d.IsBusy)
@@ -1072,8 +1076,9 @@ let private retextSettingsDialog () = settingsDialog |> Option.iter (fun d -> d.
 let private retextDeviceDialog () = deviceDialog |> Option.iter (fun d -> d.RetextLater())
 let private refreshDeviceAdmin () = deviceDialog |> Option.iter (fun d -> d.RefreshAdminState())
 let private refreshDeviceDialog () = deviceDialog |> Option.iter (fun d -> d.RefreshState())
+let private isDeviceDialogBusy () = deviceDialog |> Option.exists (fun d -> d.IsBusy)
 
-// Called with whether the trigger has changed (not on every properties load)
+// Called with whether the trigger has changed (not on every load of a profile)
 let mutable private changeTrigger: (bool -> unit) = (fun _ -> ())
 
 let setChangeTrigger (f: bool -> unit) =
@@ -1203,10 +1208,6 @@ let private setTargetVKCode name =
         if code <> old then
             changeKeyboardTrigger old true)
 
-// The settings as they were loaded, or last stored: only those changed since are stored
-// (storeProperties)
-let mutable private storedSettings = Properties.Properties()
-
 // Whether the keyboard hook is to be installed for its setting (b): not without a trigger key (None:
 // the keyboard is not used then, see isKeyboardTrigger), nor while paused
 let private needsKeyboardHook (b: bool) =
@@ -1219,7 +1220,7 @@ let private needsKeyboardHook (b: bool) =
 // (reinstallKeyboardHook). The mouse hook is removed too (see Pause.Mode).
 // From the UI thread: the hook installed and the handler of the keys told on the input thread (the
 // hook is called on the thread that installs it). The error if it could not be installed, not shown
-// here: a load shows it once all its settings are applied (see loadReadWith).
+// here: a load shows it once all its settings are applied (see loadProfile).
 let private tryKeyboardHookOf (b: bool): string option =
     let failed =
         InputThread.invoke (fun () ->
@@ -1236,19 +1237,16 @@ let private tryKeyboardHookOf (b: bool): string option =
             // were reset when it was removed or could not be installed; a trigger key held now passes
             | WinHook.Installed -> keyboardHookInstalled (); None
             // Replaced seamlessly, the old one still installed: nothing was missed, nothing is
-            // changed (a keyboard scroll goes on, unless a load ends it: applyProperties). Not
+            // changed (a keyboard scroll goes on, unless a load ends it: applyProfile). Not
             // replaced (it could not be): the old one stays.
             | _ when b -> None
             | _ ->
                 changeKeyboardTrigger (getTargetVKCode()) false
                 None)
     // Not installed (there was none): off, as the settings dialog shows (refreshed after the
-    // change or the load). Not stored (as stored too: the file keeps it, it is tried again at
-    // the next start or load), as at a load: also before the error is shown, during which the
-    // settings can be stored (e.g. a change in the dialog). Both before anything else on this
-    // thread, which stores (storeProperties): a store sees both or neither (it would write the one
-    // without the other).
-    if failed.IsSome then storedSettings.SetBool(DataID.keyboardHook, false)
+    // change or the load). Not stored (writeChanges): the file keeps it, it is tried again at the
+    // next start or load.
+    if failed.IsSome then keyboardHookFailed <- true
     failed
 
 // In front of the settings dialog if it is shown: it may not be active (e.g. --sendReloadProp)
@@ -1294,8 +1292,8 @@ type AdminStart =
 [<Literal>]
 let private ERROR_CANCELLED = 1223
 
-// Starts W10Wheel as administrator (UAC) with the selected properties (a name has no quotes: see
-// isValidPropertiesName and Properties.exists), and an optional dialog arg. Waits for
+// Starts W10Wheel as administrator (UAC) with the selected profile (a name has no quotes: see
+// Settings.isProfileName), and an optional dialog arg. Waits for
 // the answer to UAC.
 let startAsAdmin (openArg: string option): AdminStart =
     try
@@ -1303,7 +1301,7 @@ let startAsAdmin (openArg: string option): AdminStart =
         let openPart = match openArg with Some arg -> " " + arg | None -> ""
         let args =
             RESTART_ADMIN_ARG + openPart
-            + (if name = Properties.DEFAULT_DEF then "" else " \"" + name + "\"")
+            + (if name = Settings.DEFAULT_PROFILE then "" else " \"" + name + "\"")
         let psi = ProcessStartInfo(Environment.ProcessPath, args, UseShellExecute = true, Verb = "runas",
                                    WorkingDirectory = Environment.CurrentDirectory)
         use p = Process.Start(psi)
@@ -1334,27 +1332,6 @@ let private createExitMenuItem (): ToolStripMenuItem =
     item.Click.AddHandler(new EventHandler(fun _ _ -> exitAction()))
     item
 
-let private NumberNames: string[] =
-    [|DataID.pollTimeout; DataID.scrollLocktime;
-      DataID.verticalThreshold; DataID.horizontalThreshold;
-      DataID.verticalScrollSpeed; DataID.horizontalScrollSpeed;
-      DataID.wheelDelta; DataID.vWheelMove; DataID.hWheelMove;
-      DataID.firstMinThreshold; DataID.switchingThreshold;
-      DataID.notchSoundVolume; DataID.inertialScrollStrength; DataID.dragThreshold|]
-
-let private BooleanNames: string[] =
-    [|DataID.realWheelMode; DataID.cursorChange;
-     DataID.horizontalScroll; DataID.reverseScroll; DataID.reverseHorizontalScroll;
-     DataID.quickFirst; DataID.quickTurn;
-     DataID.accelTable; DataID.customAccelTable;
-     DataID.draggedLock; DataID.swapScroll;
-     DataID.sendMiddleClick; DataID.keyboardHook;
-     DataID.vhAdjusterMode; DataID.firstPreferVertical;
-     DataID.adminCheck; DataID.notchSound; DataID.inertialScroll;
-     DataID.ignoreDragWithShift; DataID.ignoreDragWithCtrl;
-     DataID.ignoreDragWithAlt; DataID.ignoreDragWithWin;
-     DataID.reinstallHooks|]
-
 let private isCreatedMenuItems (): bool =
     notifyIcon.ContextMenuStrip <> null
 
@@ -1371,214 +1348,60 @@ let private setUILanguage lang =
         retextSettingsDialog()
         retextDeviceDialog()
 
-let private prop = Properties.Properties()
+// What some default values depend on (Settings)
+let private machine: Settings.Machine =
+    { language = Locale.getLanguage ()
+      windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows) }
 
-// The settings before the first load (the default values), written as in a properties file
-let private defaultProp = Properties.Properties()
+// The selected profile in the document of the settings, None if it is not there: with its default values
+// (Default, before its first change)
+let private selectedProfile (): JsonObject option =
+    Settings.getProfile (Settings.getDocument ()) (getSelectedProperties())
 
-// The custom table of the properties as read, or as set in the settings dialog (setCustomTable):
-// shown there, and why it is not used
-type private CustomTableState =
-    | CustomNotWritten
-    | CustomInvalid of string  // why (an English text)
-    | CustomLoaded of int[] * double[]
+// The value of a setting as it runs
+let private runningValue (item: Settings.Item): Settings.Value =
+    match item.name, item.rule with
+    | DataID.firstTrigger, _ -> Settings.Value.Text(getFirstTrigger().Name)
+    | DataID.accelMultiplier, _ -> Settings.Value.Text Accel.Multiplier.Name
+    | DataID.processPriority, _ -> Settings.Value.Text(getProcessPriority().Name)
+    | DataID.targetVKCode, _ -> Settings.Value.Text(Keyboard.getName (getTargetVKCode()))
+    | DataID.vhAdjusterMethod, _ -> Settings.Value.Text(getVhAdjusterMethod().Name)
+    | DataID.uiLanguage, _ -> Settings.Value.Text(getUILanguage())
+    | DataID.notchSoundType, _ -> Settings.Value.Text(NotchSound.getKind().Name)
+    | name, Settings.OnOff -> Settings.Value.Bool(getBooleanOfName name)
+    | name, Settings.Range _ -> Settings.Value.Int(getNumberOfName name)
+    | name, Settings.Choice _ -> raise (ArgumentException name)
 
-let mutable private customTableState = CustomNotWritten
+let private applyValue (item: Settings.Item) (value: Settings.Value): unit =
+    match item.name, value with
+    | DataID.firstTrigger, Settings.Value.Text s -> setTrigger s
+    | DataID.accelMultiplier, Settings.Value.Text s -> setAccelMultiplier s
+    | DataID.processPriority, Settings.Value.Text s -> setPriority s
+    | DataID.targetVKCode, Settings.Value.Text s -> setTargetVKCode s
+    | DataID.vhAdjusterMethod, Settings.Value.Text s -> setVhAdjusterMethod s
+    | DataID.uiLanguage, Settings.Value.Text s -> setUILanguage s
+    | DataID.notchSoundType, Settings.Value.Text s -> setNotchSoundType s
+    | name, Settings.Value.Bool b -> setBooleanOfName name b
+    | name, Settings.Value.Int n -> setNumberOfName name n
+    | name, Settings.Value.Text _ -> raise (ArgumentException name)
 
-// The keys of the custom table in the properties
-let private CustomTableKeys = [DataID.customAccelThreshold; DataID.customAccelMultiplier]
-// reverseScroll was of both directions before reverseHorizontalScroll: a file without the horizontal
-// one has it as the vertical one (setReverseHorizontalOfProperty)
-let private ReverseKeys = [DataID.reverseScroll; DataID.reverseHorizontalScroll]
-
-// Why a custom table cannot be used, as its lines are checked: the thresholds are looked up in
-// ascending order (Windows.getNearestIndex), and a multiplier that is not a number (NaN, Infinity:
-// parsed without error) would make the delta invalid
-type internal CustomTableError =
-    | LengthsDiffer
-    | ThresholdsInvalid
-    | MultipliersInvalid
-
-let internal checkCustomTable (thresholds: int[]) (multipliers: double[]): CustomTableError option =
-    let isAscending = thresholds |> Array.pairwise |> Array.forall (fun (a, b) -> a < b)
-    if thresholds.Length <> multipliers.Length then Some LengthsDiffer
-    elif not (thresholds |> Array.forall (fun n -> n >= 0) && isAscending) then Some ThresholdsInvalid
-    elif not (multipliers |> Array.forall (fun d -> Double.IsFinite(d) && d >= 0.0)) then Some MultipliersInvalid
-    else None
-
-// The custom table as written in the file: invariant numbers separated by ", " (as in the Readme),
-// a multiplier as the settings dialog shows it (SettingsForm.multiplierText)
-let internal formatCustomTable (thresholds: int[]) (multipliers: double[]): string * string =
-    let inv = Globalization.CultureInfo.InvariantCulture
-    String.Join(", ", thresholds |> Array.map (fun n -> n.ToString(inv))),
-    String.Join(", ", multipliers |> Array.map SettingsForm.multiplierText)
-
-// Write the settings to p. The custom accel table too, if it is valid: its lines as they were read
-// are not written again (the same numbers, as at the load: storedSettings), only when it is set
-// (setCustomTable). Not valid or not written: the lines of the file stay as they are.
-let private setSettings (p: Properties.Properties) =
-    let set = fun key value -> p.[key] <- value
-
-    set DataID.firstTrigger (getFirstTrigger().Name)
-    set DataID.accelMultiplier (Accel.Multiplier.Name)
-    set DataID.processPriority (getProcessPriority().Name)
-    set DataID.targetVKCode (Keyboard.getName (getTargetVKCode()))
-    set DataID.vhAdjusterMethod (getVhAdjusterMethod().Name)
-    set DataID.uiLanguage (getUILanguage())
-    set DataID.notchSoundType (NotchSound.getKind().Name)
-
-    BooleanNames |> Array.iter (fun n -> p.SetBool(n, (getBooleanOfName n)))
-    NumberNames |> Array.iter (fun n -> p.SetInt(n, (getNumberOfName n)))
-
-    match customTableState with
-    | CustomLoaded(t, m) ->
-        let ts, ms = formatCustomTable t m
-        set DataID.customAccelThreshold ts
-        set DataID.customAccelMultiplier ms
-    | _ -> ()
-
-let private isInvalidValue (e: exn) =
-    e :? KeyNotFoundException || e :? FormatException || e :? OverflowException || e :? ArgumentException
-
-// Applies the value of name in prop. If it is missing or invalid, the default value is
-// applied instead: otherwise the value of the previous file would be kept (Reload,
-// switching properties).
-let private setOrDefault (name: string) (apply: Properties.Properties -> unit) =
-    try
-        apply prop
-    with
-        | e when isInvalidValue e ->
-            Debug.WriteLine(sprintf "Invalid value: %s (%s): use default" name e.Message)
-            apply defaultProp
-
-let private setStringOfProperty name setFunc =
-    setOrDefault name (fun p -> setFunc(p.GetString(name)))
-
-let private setTriggerOfProperty (): unit =
-    setStringOfProperty DataID.firstTrigger setTrigger
-
-let private setAccelOfProperty (): unit =
-    setStringOfProperty DataID.accelMultiplier setAccelMultiplier
-
-let private setCustomAccelOfProperty (): unit =
-    // What the file has (shown in the settings dialog), checked here
-    customTableState <- CustomNotWritten
-
-    try
-        let cat = prop.GetIntArray(DataID.customAccelThreshold)
-        let cam = prop.GetDoubleArray(DataID.customAccelMultiplier)
-
-        match checkCustomTable cat cam with
-        | _ when cat.Length = 0 && cam.Length = 0 ->
-            // Written without values (e.g. customAccelThreshold=): shown as not written (the state
-            // set above), not as numbers that differ
-            ()
-        | Some LengthsDiffer ->
-            customTableState <- CustomInvalid "Not used: the numbers of thresholds and multipliers differ"
-        | Some ThresholdsInvalid ->
-            customTableState <- CustomInvalid "Not used: the thresholds must be ascending numbers of 0 or more"
-        | Some MultipliersInvalid ->
-            customTableState <- CustomInvalid "Not used: the multipliers must be numbers of 0 or more"
-        | None ->
-            Debug.WriteLine(sprintf "customAccelThreshold: %A" cat)
-            Debug.WriteLine(sprintf "customAccelMultiplier: %A" cam)
-            customTableState <- CustomLoaded(cat, cam)
-    with
-        | :? KeyNotFoundException as e ->
-            Debug.WriteLine("Not found: " + e.Message)
-            // One of the two only
-            if prop.GetPropertyOption(DataID.customAccelThreshold).IsSome ||
-               prop.GetPropertyOption(DataID.customAccelMultiplier).IsSome then
-                customTableState <- CustomInvalid "Not used: customAccelThreshold and customAccelMultiplier are both needed"
-        | :? FormatException as e ->
-            Debug.WriteLine("Parse error: " + e.Message)
-            customTableState <- CustomInvalid "Not used: a value is not a number"
-        | :? OverflowException as e ->
-            Debug.WriteLine("Overflow: " + e.Message)
-            customTableState <- CustomInvalid "Not used: a value is not a number"
-
-    // The table set as one step on the input thread (InputThread): its thresholds and multipliers are
-    // read together there (Windows.initAccelTable), never of two tables (of other lengths). Disabled
-    // without a valid one in this file: the table of the previous file is not kept.
+// The custom table of the selected profile set as one step on the input thread (InputThread): its
+// thresholds and multipliers are read together there (Windows.initAccelTable), never of two tables (of
+// other lengths). Disabled without a valid one: the table of the previous profile is not kept.
+let private applyCustomTable (): unit =
+    let table = Settings.getCustomTable (selectedProfile ())
     InputThread.invoke (fun () ->
-        match customTableState with
-        | CustomLoaded(cat, cam) ->
-            Accel.CustomThreshold <- cat
-            Accel.CustomMultiplier <- cam
+        match table with
+        | Settings.Table(thresholds, multipliers) ->
+            Accel.CustomThreshold <- thresholds
+            Accel.CustomMultiplier <- multipliers
             Accel.CustomDisabled <- false
         | _ -> Accel.CustomDisabled <- true)
 
-// The custom table set in the settings dialog (valid: checked there), in prop as its lines are read,
-// and applied as a load applies them: then stored with the settings (setSettings)
-let private setCustomTable (thresholds: int[]) (multipliers: double[]) =
-    let ts, ms = formatCustomTable thresholds multipliers
-    prop.[DataID.customAccelThreshold] <- ts
-    prop.[DataID.customAccelMultiplier] <- ms
-    setCustomAccelOfProperty ()
-
-let private setPriorityOfProperty (): unit =
-    setStringOfProperty DataID.processPriority setPriority
-
-let private setVKCodeOfProperty (): unit =
-    setStringOfProperty DataID.targetVKCode setTargetVKCode
-
-let private setVhAdjusterMethodOfProperty (): unit =
-    setStringOfProperty DataID.vhAdjusterMethod setVhAdjusterMethod
-
-let private setNotchSoundTypeOfProperty (): unit =
-    setStringOfProperty DataID.notchSoundType setNotchSoundType
-
-let private setUILanguageOfProperty (): unit =
-    setStringOfProperty DataID.uiLanguage (fun lang ->
-        // Only the languages of the Language menu
-        if lang <> DataID.English && lang <> DataID.Japanese then
-            raise (ArgumentException("Unknown language: " + lang))
-
-        setUILanguage lang)
-
-let private setBooleanOfProperty (name: string): unit =
-    setOrDefault name (fun p -> setBooleanOfName name (p.GetBool name))
-
-// Missing or invalid: as reverseScroll, set before (ReverseKeys)
-let private setReverseHorizontalOfProperty (): unit =
-    let name = DataID.reverseHorizontalScroll
-    let b =
-        try prop.GetBool name
-        with e when isInvalidValue e -> isReverseVerticalScroll ()
-    setBooleanOfName name b
-
-let private setNumberOfProperty (name:string) (low:int) (up:int) =
-    setOrDefault name (fun p ->
-        let n = p.GetInt name
-        Debug.WriteLine(sprintf "setNumberOfProperty: %s: %d" name n)
-        if n < low || n > up then
-            raise (ArgumentOutOfRangeException(name, "Number out of bounds"))
-
-        setNumberOfName name n)
-
-let private getSelectedPropertiesPath () =
-    Properties.getPath (getSelectedProperties())
-
-// What is known of a file of the properties (the settings, or their excluded programs): whether it
-// has been read (loaded: its changes are stored), and why it could not be read, or written, the
-// last time. Not one of loaded or not: a Reload that fails leaves the properties loaded (still
-// stored) with its error, and the excluded programs not read at a Reload keep their store's error.
-type private FileState =
-    { mutable loaded: bool
-      mutable loadError: exn option
-      mutable storeError: exn option }
-
-    // Why its changes are not stored: the store's error, else the load's
-    member self.UnstoredReason = self.storeError |> Option.orElse self.loadError
-
-// The properties file: not loaded if it could not be read (e.g. locked), then its settings are not
-// stored. Its errors are told in the settings dialog, and cleared by a load that succeeds.
-let private propertiesFile = { loaded = false; loadError = None; storeError = None }
-
-let private currentSettings () =
-    let p = Properties.Properties()
-    setSettings p
-    p
+// The custom table set in the settings dialog (valid: checked there)
+let private setCustomTable (thresholds: int[]) (multipliers: double[]): unit =
+    Settings.setCustomTable (Settings.getDocument ()) (getSelectedProperties()) thresholds multipliers
+    applyCustomTable ()
 
 // Installs the hooks again, to be first in the chain again (the newest hook is called first): after
 // a resume or an unlock (SessionEvents), when mouse software can install its hook again (e.g.
@@ -1644,111 +1467,59 @@ onPauseSet <- (fun b ->
     else
         reinstallKeyboardHook ())
 
-// The default values are kept (defaultProp) once, before the first load: not after a load that
-// failed (not loaded again), the settings are not the default values then
-let mutable private defaultSaved = false
+let private migrate = OldSettings.migrate machine
 
-// Read again after a restart as administrator (Program.checkDoubleLaunch): cleared first, or the
-// keys removed from the file since the first read would stay
-let loadPropertiesFileOnly (): unit =
-    prop.Clear()
-    try
-        prop.Load(getSelectedPropertiesPath(), true)
-    with
-        | _ -> ()
+let private storedValue (root: JsonObject) (profile: string) (name: string): Settings.Value =
+    Settings.items |> Array.find (fun i -> i.name = name) |> Settings.valueOf machine (Settings.getProfile root profile)
 
-let private languageWithProp () =
-    prop.GetPropertyOption(DataID.uiLanguage) |> Option.defaultValue (getUILanguage())
+// The language of the messages at startup, before the settings are applied (applySettings)
+let mutable private startupLanguage = machine.language
 
-let convLangWithProp (msg: string) =
-    let lang = languageWithProp ()
-    Debug.WriteLine((sprintf "convLangWithProp: lang:[%s], msg:[%s]" lang msg))
-    Locale.convLang lang msg
+let private setStartupLanguage (root: JsonObject) (profile: string): unit =
+    match storedValue root profile DataID.uiLanguage with
+    | Settings.Value.Text lang -> startupLanguage <- lang
+    | _ -> ()
 
-let openReadmeWithProp () =
-    Dialog.shellOpen (Locale.readmeUrl (languageWithProp ()))
+// Before the lock (Program.checkDoubleLaunch): only the language read, nothing written. profile: the
+// argument, None without one.
+let peekLanguage (profile: string option): unit =
+    match Settings.peek migrate with
+    | Ok root ->
+        profile |> Option.bind (Settings.findProfile root) |> Option.defaultValue Settings.DEFAULT_PROFILE
+        |> setStartupLanguage root
+    | Error _ -> ()
 
-// Before loadProperties (from loadPropertiesFileOnly): whether to ask at startup to restart as
-// administrator. True if missing or invalid (the default).
-let isAdminCheckWithProp () =
-    match prop.GetPropertyOption(DataID.adminCheck) with
-    | Some s ->
-        match Boolean.TryParse(s) with
-        | true, b -> b
-        | _ -> true
-    | None -> true
+// At startup, after the lock (another W10Wheel exiting stores its settings until then): the settings file
+// read, or made of the files of an older version, and the profile of the argument selected (its case may
+// differ): Default without one, or if there is none of this name, false then. If the file could not be
+// read, there is no telling: selected all the same, if it can be the name of one, with the default values.
+let readSettings (profile: string option): bool =
+    Settings.load migrate |> ignore
+    let root = Settings.getDocument ()
+    let found =
+        match profile with
+        | None -> Some Settings.DEFAULT_PROFILE
+        | Some name ->
+            Settings.findProfile root name
+            |> Option.orElseWith (fun () ->
+                if not (Settings.isEverLoaded ()) && Settings.isProfileName name then Some name else None)
+    let name = Option.defaultValue Settings.DEFAULT_PROFILE found
+    setSelectedProperties name
+    setStartupLanguage root name
+    found.IsSome
 
-// Do not ask again (at startup, before loadProperties): adminCheck false written in the file of the
-// selected properties at once, its other lines kept as storeProperties keeps them (which would
-// write the default values of the other settings, not loaded yet). A new file of Default has all the
-// settings, as at a first store (no file to load: their default values, those running). That of other
-// properties, deleted during the question, is not written again (see storeProperties). Read by the
-// load after. If it could not be written (e.g. a read-only file), it is asked again at the next startup.
-let storeNoAdminCheck () =
-    try
-        let path = getSelectedPropertiesPath()
-        if File.Exists(path) then
-            let file = Properties.Properties()
-            file.SetBool(DataID.adminCheck, false)
-            file.Update(path, [DataID.adminCheck])
-        elif getSelectedProperties() = Properties.DEFAULT_DEF then
-            let file = currentSettings ()
-            file.SetBool(DataID.adminCheck, false)
-            file.Store(path)
-    with
-        | e -> Debug.WriteLine("storeNoAdminCheck: " + e.Message)
+let convStartupLang (msg: string) = Locale.convLang startupLanguage msg
 
-// Applies the settings in prop (a load, or a reset to the default values). The error of the keyboard
-// hook if it could not be installed, not shown here (tryKeyboardHookOf): nothing else is handled on
-// this thread until all is applied, no message box is shown in between.
-let private applyProperties (): string option =
-    setTriggerOfProperty()
-    setAccelOfProperty()
-    setCustomAccelOfProperty()
-    setPriorityOfProperty()
-    setVKCodeOfProperty()
-    setVhAdjusterMethodOfProperty()
-    setUILanguageOfProperty()
-    setNotchSoundTypeOfProperty()
+let openStartupReadme () = Dialog.shellOpen (Locale.readmeUrl startupLanguage)
 
-    BooleanNames |> Array.filter (fun n -> n <> DataID.reverseHorizontalScroll) |> Array.iter setBooleanOfProperty
-    setReverseHorizontalOfProperty()
-    let hookError = tryKeyboardHookOf (Volatile.Read(&keyboardHook.contents))
+// Whether to ask at startup to restart as administrator (after readSettings, before applySettings)
+let isAdminCheckStored (): bool =
+    storedValue (Settings.getDocument ()) (getSelectedProperties()) DataID.adminCheck = Settings.Value.Bool true
 
-    Debug.WriteLine("setNumberOfProperties")
-    let setNum = setNumberOfProperty
-    setNum DataID.pollTimeout 50 500
-    setNum DataID.scrollLocktime 150 500
-    setNum DataID.verticalThreshold 0 500
-    setNum DataID.horizontalThreshold 0 500
-    setNum DataID.verticalScrollSpeed ProgramSettings.SPEED_LOW ProgramSettings.SPEED_UP
-    setNum DataID.horizontalScrollSpeed ProgramSettings.SPEED_LOW ProgramSettings.SPEED_UP
-
-    setNum DataID.wheelDelta 10 500
-    setNum DataID.vWheelMove 10 500
-    setNum DataID.hWheelMove 10 500
-
-    setNum DataID.firstMinThreshold 1 10
-    setNum DataID.switchingThreshold 10 500
-
-    setNum DataID.notchSoundVolume 1 100
-    setNum DataID.inertialScrollStrength 1 10
-    setNum DataID.dragThreshold 0 500
-
-    // The scroll settings are read when scroll mode starts (Windows.initScroll): a scroll in
-    // progress (Reload, switching properties) ends once they are set, so that the new ones
-    // apply from the next (also one started meanwhile, on the input thread). Not if the file could
-    // not be read: the settings have not changed. The mouse triggers' has ended already if the
-    // trigger changed (changeTrigger), and the keyboard trigger's if its key changed or its hook was
-    // turned off or lost (tryKeyboardHookOf). Their trigger's up (and the trigger key's repeats) are
-    // still suppressed.
-    exitScrollMode()
-    hookError
-
-let private saveDefaults () =
-    if not defaultSaved then
-        setSettings defaultProp
-        defaultSaved <- true
+// Do not ask again: stored at once. If it cannot be, it is asked again at the next startup.
+let storeNoAdminCheck (): unit =
+    Settings.setValue (Settings.getDocument ()) (getSelectedProperties()) DataID.adminCheck (Settings.Value.Bool false)
+    Settings.store ()
 
 // Set by EventWaiter (setOfferEW): a double trigger's wait for a down at a point excluded now
 // ends, its down resent (EventWaiter.endIfExcluded)
@@ -1759,181 +1530,91 @@ let setEndWaitIfExcluded f = endWaitIfExcluded <- f
 let mutable private endWait: unit -> unit = ignore
 let setEndWait f = endWait <- f
 
-// The settings of the devices (DeviceSettings), common to all the properties: at startup only, not by a
-// load of the properties
-let loadDevices (): unit =
-    DeviceSettings.load ()
-    InputThread.invoke Remap.devicesChanged
-
 // The devices connected read again, after a resume or an unlock (SessionEvents)
 let refreshDevices (): unit = InputThread.invoke Devices.refresh
 
-// A change of the settings of the devices by their dialog. Scroll mode and the double trigger's wait
-// end: they were started with the devices as they were.
-let private changeDevices (change: unit -> unit): unit =
+// Scroll mode and the double trigger's wait ended, then a change of the settings of the devices made, on
+// the input thread: they were started with the devices as they were
+let private changeDevicesWith (change: unit -> unit): unit =
     InputThread.invoke (fun () ->
         endWait ()
         exitScrollMode ()
-        change ()
+        change ())
+
+// The mappings of the buttons and the settings of the devices, common to all the profiles, as they are in
+// the document (at startup, a Reload): always applied as changed
+let private applyDevices (): unit =
+    changeDevicesWith (Remap.load (Settings.getDocument ()))
+
+// A change of the settings of the devices by their dialog
+let private changeDevices (devices: DeviceSettings.Device[]): unit =
+    changeDevicesWith (fun () ->
+        DeviceSettings.apply devices
         // The trigger takes the button of a device or not any more: its mapping may stop or work again
         // (the dialog is told: Devices.setChanged)
         Remap.devicesChanged ())
 
 // Whether the device of an ID is used for scrolling
-let private setDeviceScroll (id: string) (b: bool): unit = changeDevices (fun () -> DeviceSettings.setScroll id b)
+let private setDeviceScroll (id: string) (b: bool): unit =
+    let root = Settings.getDocument ()
+    Settings.setScroll root id b
+    changeDevices (DeviceSettings.read root)
 
-// A list of programs of the properties (ProgramList, or ProgramSettingsList), in a file of its own
-// (Properties.getListPath with ext), as it was read from it, or last stored: written when they
-// differ (storeList). Its file not found: the defaults. If the file could not be read (not loaded,
-// e.g. locked by another program): none (kept at a Reload, see loadList), and its changes are not
-// stored (they would replace the file), which the settings dialog tells (notRead, notSaved).
-type private ProgramListFile =
-    { // The lines of the file for the list as it runs, and the list set from lines
-      get: unit -> string[]
-      set: string[] -> unit
-      ext: string
-      defaults: string[]
-      // Run on the input thread with the list set by a load (or by Reset to defaults), in the same step
-      onLoad: unit -> unit
-      notRead: string
-      notSaved: string
-      file: FileState
-      mutable stored: string[]
-      // Set by Reset to defaults: the file is written (deleted) even if the list is as it was read,
-      // as the properties file is: it may have been edited or made outside W10Wheel since. Reset
-      // when it has been, or when other properties are loaded.
-      mutable rewrite: bool
-      // The properties whose list runs (loadList), None before the first load
-      mutable name: string option }
+// The lists of programs of the selected profile set as one step on the input thread, with the double
+// trigger's wait ended where excluded now, and scroll mode left: a trigger pressed since applyProfile has
+// left it was handled with the lists running then. Its scroll would go on, or its wait start one, in a
+// program excluded now, or with the settings the program had.
+let private applyLists (): unit =
+    let profile = selectedProfile ()
+    let excluded = Settings.getEntries machine profile Settings.EXCLUSIONS
+    let hScroll = Settings.getEntries machine profile Settings.HSCROLL
+    let programs = Settings.getPrograms machine profile
+    InputThread.invoke (fun () ->
+        setExcludedPrograms excluded
+        setHScrollPrograms hScroll
+        programSettings.SetPrograms programs
+        endWaitIfExcluded ()
+        exitScrollMode ())
 
-    member self.Path (name: string) = Properties.getListPath self.ext name
-
-    // Its changes are not stored yet (or could not be)
-    member self.Unstored = self.rewrite || self.get () <> self.stored
-
-    // Set by a load, or by Reset to defaults
-    member self.Load (lines: string[]) =
-        InputThread.invoke (fun () ->
-            self.set lines
-            self.onLoad ())
-
-let private newListFile get set ext defaults onLoad notRead notSaved =
-    { get = get; set = set; ext = ext; defaults = defaults; onLoad = onLoad; notRead = notRead; notSaved = notSaved
-      file = { loaded = false; loadError = None; storeError = None }
-      stored = [||]; rewrite = false; name = None }
-
-// The excluded programs: none by default. Set by a load with the double trigger's wait ended where
-// excluded now and scroll mode left, as one step on the input thread. applyProperties has left
-// scroll mode, but a trigger pressed since (the input thread runs between the steps of a load) was
-// handled with the list running then: its scroll would go on, and its wait start one, in a program
-// excluded now.
-let private exclusionsFile =
-    newListFile getExcludedPrograms setExcludedPrograms Properties.EXCLUSIONS_EXT [||]
-                (fun () -> endWaitIfExcluded (); exitScrollMode ())
-                "The exclusions file could not be read: changes are not saved"
-                "The changes could not be saved to the exclusions file"
-
-// The programs sent the horizontal scroll as WM_HSCROLL: Explorer by default (its file not found).
-// An empty list is written (an empty file), not deleted: Explorer removed stays removed. Set as it
-// is: the window scrolled is found when scroll mode starts (Windows.initHScroll).
-let private hScrollFile =
-    newListFile getHScrollPrograms setHScrollPrograms Properties.HSCROLL_EXT
-                [| Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe") |]
-                ignore
-                "The H-Scroll Compatibility file could not be read: changes are not saved"
-                "The changes could not be saved to the H-Scroll Compatibility file"
-
-// The settings of the programs: none by default. Set by a load with scroll mode left, as the excluded
-// programs are: a scroll started since applyProperties has left it would keep the settings of the
-// list running then until it ends.
-let private programSettingsFile =
-    newListFile (fun () -> ProgramSettings.toLines programSettings.Programs)
-                (fun lines -> programSettings.SetPrograms (ProgramSettings.parse lines))
-                Properties.PROGRAMS_EXT [||]
-                (fun () -> exitScrollMode ())
-                "The program settings file could not be read: changes are not saved"
-                "The changes could not be saved to the program settings file"
-
-// The lists of the properties, in this order (e.g. the lists written by addProperties)
-let private programListFiles = [ exclusionsFile; hScrollFile; programSettingsFile ]
-
-// With the properties of name (applyLoaded: they are loaded). If the file cannot be read (e.g.
-// being written by an editor, or scanned), at a Reload (the same properties): the list running is
-// kept, as Reload keeps the settings when the properties file cannot be read (they were in the
-// list until then), and its changes are not stored until the file is read again (as stored: the
-// same). Else none (startup, a switch: those running are of other properties).
-// written: the list just written in the file (addProperties), taken as it is, not read again.
-let private loadList (f: ProgramListFile) (name: string) (written: string[] option) =
-    // Read first, here (the UI thread): the input thread goes on meanwhile, with the list running
-    let read =
-        try
-            Ok(match written with
-               | Some ps -> ps
-               | None -> Properties.readList (f.Path name) f.defaults)
-        with e ->
-            Error e
-    match read with
-    | Ok paths ->
-        f.file.storeError <- None
-        f.rewrite <- false
-        f.Load paths
-        f.file.loaded <- true
-        f.file.loadError <- None
-        // As they run (e.g. the duplicates dropped): not written again until changed
-        f.stored <- f.get ()
-    | Error e ->
-        Debug.WriteLine(sprintf "loadList (%s): %s" f.ext e.Message)
-        f.file.loaded <- false
-        f.file.loadError <- Some e
-        if f.name <> Some name then
-            f.file.storeError <- None
-            f.rewrite <- false
-            f.Load [||]
-            f.stored <- [||]
-    f.name <- Some name
-
-// With the settings (storeProperties), for the properties of name: only if they have been loaded and
-// have changed. The whole file written, or deleted if the list is the defaults.
-let private storeList (f: ProgramListFile) (name: string) =
-    let current = f.get ()
-    if f.file.loaded && f.Unstored then
-        try
-            Properties.writeList (f.Path name) f.defaults current
-            f.stored <- current
-            f.rewrite <- false
-            f.file.storeError <- None
-        with
-            | e ->
-                f.file.storeError <- Some e
-                Debug.WriteLine(sprintf "storeList (%s): %s" f.ext (e.ToString()))
-    elif f.file.loaded then
-        // As stored (e.g. a change that could not be stored, undone): nothing is left not stored
-        f.file.storeError <- None
-
-// The changes of a list are not stored yet (or could not be)
-let private listsUnstored () =
-    programListFiles |> List.exists (fun f -> f.Unstored)
-
-let private loadLists (name: string) (writtenLists: string[] list option) =
-    programListFiles |> List.iteri (fun i f ->
-        loadList f name (writtenLists |> Option.map (fun ls -> List.item i ls)))
-
-// The settings of prop applied, and loaded: stored from now on (those changed since, see
-// storeProperties), the errors cleared. The lists of programs of the properties read too
-// (writtenLists: those just written, in the order of programListFiles). The error of the keyboard
-// hook, to be shown (applyProperties).
-let private applyLoaded (writtenLists: string[] list option): string option =
-    propertiesFile.loaded <- true
-    propertiesFile.loadError <- None
-    propertiesFile.storeError <- None
-    Debug.WriteLine("Start load")
-    let hookError = applyProperties ()
-    storedSettings <- currentSettings ()
-    loadLists (getSelectedProperties()) writtenLists
+// The selected profile applied (a load, a switch, Reset to defaults). The error of the keyboard hook if it
+// could not be installed, not shown here (tryKeyboardHookOf): nothing else is handled on this thread
+// until all is applied, no message box is shown in between.
+let private applyProfile (): string option =
+    let profile = selectedProfile ()
+    applyCustomTable ()
+    for item in Settings.items do
+        // One that fails does not keep the others from being applied: they would run as in the profile
+        // before, and be stored in this one (writeChanges)
+        try applyValue item (Settings.valueOf machine profile item)
+        with e -> Debug.WriteLine(sprintf "applyProfile: %s: %O" item.name e)
+    let hookError = tryKeyboardHookOf (isKeyboardHook ())
+    // The scroll settings are read when scroll mode starts (Windows.initScroll): a scroll in
+    // progress (Reload, a switch of the profile) ends once they are set, so that the new ones
+    // apply from the next (also one started meanwhile, on the input thread). The mouse triggers' has
+    // ended already if the trigger changed (changeTrigger), and the keyboard trigger's if its key changed
+    // or its hook was turned off or lost (tryKeyboardHookOf). Their trigger's up (and the trigger key's
+    // repeats) are still suppressed.
+    exitScrollMode ()
+    applyLists ()
     hookError
 
-// The switches of the properties under way, and the errors of a load being shown (or to be: the
-// keyboard hook, the file not read at startup): the properties are not switched from outside the
+// The settings and the lists changed since they were applied written in the document: only those, what is
+// not valid or not known in it stays. Not the keyboard hook turned off as it could not be installed.
+let private writeChanges (): unit =
+    let root, name = Settings.getDocument (), getSelectedProperties()
+    let profile = selectedProfile ()
+    for item in Settings.items do
+        let value = runningValue item
+        if value <> Settings.valueOf machine profile item
+           && not (item.name = DataID.keyboardHook && keyboardHookFailed) then
+            Settings.setValue root name item.name value
+    let setEntries = Settings.setEntries machine root name
+    setEntries Settings.EXCLUSIONS (getExcludedPrograms ())
+    setEntries Settings.HSCROLL (getHScrollPrograms ())
+    Settings.setPrograms machine root name programSettings.Programs
+
+// The switches of the profile under way, and the errors of a load being shown (or to be: the
+// keyboard hook, the file not read at startup): the profile is not switched from outside the
 // settings dialog meanwhile (isSwitchBlocked). Counted: they may overlap (e.g. the errors of two
 // loads). On the UI thread.
 let mutable private switchHolds = 0
@@ -1966,167 +1647,62 @@ let private showLoadErrorWith (show: (unit -> unit) -> unit) (showError: unit ->
 // The error of the keyboard hook of the load at startup, shown by showStartupLoadError
 let mutable private startupHookError: string option = None
 
-// The properties of name read: Error if they cannot be (e.g. locked by another program). Default may
-// have no file yet: empty (all the settings have their default values, see setOrDefault). The others
-// must exist (e.g. deleted outside W10Wheel, still in the list of the settings dialog, also while
-// they are read): they would be loaded with the default values, and written again with them.
-let private readProperties (name: string): Result<Properties.Properties, exn> =
-    let p = Properties.Properties()
-    let path = Properties.getPath name
-    try
-        p.Load(path, true)
-        Ok p
-    with
-        | :? FileNotFoundException when name = Properties.DEFAULT_DEF -> Ok p
-        | :? FileNotFoundException ->
-            Error(FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path))
-        | e -> Error e
+// At startup, after readSettings: the default values if the settings file could not be read
+let applySettings (): unit =
+    applyDevices ()
+    startupHookError <- applyProfile ()
 
-// At startup: the file of the selected properties read in prop (again after loadPropertiesFileOnly:
-// it may have been edited while the question of the administrator was shown) and applied. Not loaded
-// if it could not be read (e.g. locked, or deleted then, see readProperties): the settings (the default values) are not stored until a
-// load succeeds, or they would overwrite the file; their changes are not stored (see
-// switchProperties). The lists of programs are loaded all the same, and stored: they have files of
-// their own (the programs excluded stay so). Reload and a switch load only what they could read
-// (tryLoadProperties).
-let loadProperties (): unit =
-    saveDefaults ()
-    propertiesFile.loaded <- false
-    startupHookError <- None
-    prop.Clear()
-    match readProperties (getSelectedProperties()) with
-    | Ok p ->
-        prop.CopyFrom(p)
-        try
-            startupHookError <- applyLoaded None
-        with
-            | e -> Debug.WriteLine("load: " + (e.ToString()))
-    | Error e ->
-        propertiesFile.loadError <- Some e
-        // The settings running: those changed from now on are not stored
-        storedSettings <- currentSettings ()
-        loadLists (getSelectedProperties()) None
-        Debug.WriteLine("load: " + (e.ToString()))
-
-// The properties of name selected and loaded from what has been read of them (p): in prop (the
-// keys of the previous file not kept, they would be stored in this file), applied. The error of the
-// keyboard hook is shown at the end, once the settings dialog is refreshed: shown before, a number
-// being typed in it would be set (its box loses the focus) and stored in the properties loaded.
-let private loadReadWith (name: string) (p: Properties.Properties) (writtenLists: string[] list option) =
-    Debug.WriteLine("loadRead: " + name)
-    saveDefaults ()
+// A profile of the document selected and applied. The error of the keyboard hook is shown at the end,
+// once the settings dialog is refreshed: shown before, a number being typed in it would be set (its box
+// loses the focus) and stored in this profile.
+let private loadProfile (name: string): unit =
+    Debug.WriteLine("loadProfile: " + name)
     setSelectedProperties name
-    prop.CopyFrom(p)
-    let hookError =
-        try
-            applyLoaded writtenLists
-        with
-            | e ->
-                Debug.WriteLine("load: " + (e.ToString()))
-                None
-    // The tip of the tray icon has the name of the properties
+    let hookError = applyProfile ()
+    // The tip of the tray icon has the name of the profile
     notifyIcon.Text <- getTrayText Pause.Mode
     match hookError with
     | Some err -> showLoadErrorWith refreshSettingsDialogThen (fun () -> showKeyboardHookError err)
     | None -> refreshSettingsDialog()
 
-let private loadRead (name: string) (p: Properties.Properties) =
-    loadReadWith name p None
-
-// The properties of name selected and loaded if they can be read. Else nothing changes (the
-// selected properties, their settings, their changes not stored) and why is returned.
-let private tryLoadProperties (name: string): exn option =
-    match readProperties name with
-    | Ok p -> loadRead name p; None
-    | Error e -> Some e
-
-// The settings changed since they were loaded or stored (current: as running). Some together, also
-// if only one has changed: the thresholds and the multipliers of the custom table, one written alone
-// could be of another length than the other in the file (e.g. a row added there, and the multipliers
-// changed in W10Wheel); the two reverse scrolls, the vertical one written alone would change the
-// horizontal one too in a file without it.
-let private changedSettings (current: Properties.Properties) =
-    let changed = current.Keys |> List.filter (fun k -> current.GetPropertyOption k <> storedSettings.GetPropertyOption k)
-    let others =
-        [ CustomTableKeys; ReverseKeys ]
-        |> List.filter (List.exists (fun k -> List.contains k changed))
-        |> List.concat
-        |> List.filter (fun k -> not (List.contains k changed) && (current.GetPropertyOption k).IsSome)
-    changed @ others
-
-// Only the settings changed since they were loaded (or stored) are written, in the file as it is
-// now: what was edited in it meanwhile (other settings too), its other keys (e.g.
-// customAccelThreshold), its comments and the order of its lines are kept. A setting changed in
-// both is written. The file of Default not found is written with all the settings once one has
-// changed (the first store), not before (e.g. switched to other properties, nothing changed).
-// Other properties exist when they are loaded (see tryLoadProperties): their file not
-// found has been renamed or deleted outside W10Wheel since. It is not written again (it would
-// come back under the old name, without the comments and the custom table): if settings have
-// changed, they are not stored, which is told (switching and restarting as administrator ask). Not
-// stored if the properties could not be loaded (the settings would be those of other properties, or
-// defaults). The lists of programs are stored too, in their files (storeList), whether the
-// settings could be loaded and written or not; not for other properties whose file is not found
-// (their lists would remain without them). The settings of the devices too, common to all.
+// The changes stored in the settings file: if they cannot be, they stay in the document, and are with the
+// next change (Settings.store). The dialog of the devices tells it too, and that a mapping of it could not
+// be, until the file is written.
 let storeProperties () =
-    let wasUnstored = (DeviceSettings.getStoreError ()).IsSome
-    DeviceSettings.store ()
-    if wasUnstored then refreshDeviceDialog ()
-    try
-        let name = getSelectedProperties()
-        let path = Properties.getPath name
-        let exists = File.Exists(path)
-        if exists || name = Properties.DEFAULT_DEF then
-            for f in programListFiles do storeList f name
-        if not propertiesFile.loaded then
-            Debug.WriteLine("Not loaded properties")
-        else
-            let current = currentSettings ()
-            let changed = changedSettings current
-            if not exists && name <> Properties.DEFAULT_DEF then
-                let notFound () = FileNotFoundException(sprintf "%s: %s" (convLang "Properties does not exist") name, path)
-                // The lists changed are not stored either (not for these properties): told as their
-                // error, also if only they have changed (none if they are as stored)
-                for f in programListFiles do
-                    f.file.storeError <- if f.Unstored then Some(notFound ()) else None
-                if not changed.IsEmpty then
-                    raise (notFound ())
-            if changed.IsEmpty then
-                Debug.WriteLine("Not changed properties")
-            elif exists then
-                current.Update(path, changed)
-            else
-                Debug.WriteLine("First write properties")
-                current.Store(path)
-            storedSettings <- current
-            propertiesFile.storeError <- None
-    with
-        | e ->
-            propertiesFile.storeError <- Some e
-            Debug.WriteLine("store: " + (e.ToString()))
+    let state () = Settings.getWrites (), (Settings.getStoreError ()).IsSome
+    let before = state ()
+    writeChanges ()
+    Settings.store ()
+    if state () <> before then refreshDeviceDialog ()
 
-// Reload, --sendReloadProp: the file of the selected properties read again. If it cannot be (e.g.
-// locked), nothing changes: the settings stay as they are (still stored, if they were loaded), with
-// a number being typed and a change waiting to be stored, and why is returned. The settings dialog
-// tells it at its bottom; only Reload shows it (--sendReloadProp: nothing has changed).
-let private tryReloadProperties (): exn option =
-    let error = tryLoadProperties (getSelectedProperties())
-    if error.IsSome then
-        propertiesFile.loadError <- error
+// Reload, --sendReloadProp: the settings file read again, the selected profile looked up in it (Default if
+// it is not there any more), and the dialog of the devices showing what was read. If it cannot be read, the
+// settings stay as they are, with a number being typed, a change waiting to be stored, and what was not
+// applied in the dialog of the devices, and nothing is stored until it can (Settings.load): why is
+// returned. The dialogs tell it at their bottom; only Reload shows it (--sendReloadProp: nothing has
+// changed).
+let private tryReloadProperties (): Settings.LoadError option =
+    match Settings.load migrate with
+    | Ok () ->
+        applyDevices ()
+        // Before the profile: a change of its language sets the texts of what is shown
+        deviceDialog |> Option.iter (fun d -> d.ShowLoaded())
+        Settings.findProfile (Settings.getDocument ()) (getSelectedProperties())
+        |> Option.defaultValue Settings.DEFAULT_PROFILE |> loadProfile
+        None
+    | Error e ->
         refreshSettingsLater ()
-    error
-
-let reloadProperties () =
-    tryReloadProperties () |> ignore
+        refreshDeviceDialog ()
+        Some e
 
 let private openPropertiesDir () =
-    Dialog.shellOpen Properties.USER_DIR
+    Dialog.shellOpen Settings.USER_DIR
 
-let private DEFAULT_DEF = Properties.DEFAULT_DEF
+let private DEFAULT_DEF = Settings.DEFAULT_PROFILE
 
-// Why a name cannot be a part of a file name (see Properties.getPath), None if it can: one reason,
-// on one line under the box of askText. Not Default whatever its case (a name only differing in
-// case would be confused with it), nor a command (--). An empty name too (askText does not show it).
-let private whyNotFileName (name: string): string option =
+// Why a name cannot be that of a profile (Settings.isProfileName), None if it can: one reason, on one line
+// under the box of askText. An empty name too (askText does not show it).
+let private whyNotProfileName (name: string): string option =
     if String.IsNullOrWhiteSpace(name) || name.Trim() <> name then
         Some "Spaces at either end cannot be used"
     elif name.StartsWith("--") then
@@ -2134,18 +1710,17 @@ let private whyNotFileName (name: string): string option =
     elif String.Equals(name, DEFAULT_DEF, StringComparison.OrdinalIgnoreCase) then
         Some "Default cannot be used"
     elif name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 then
-        Some "Contains characters not allowed in file names"
+        Some "Contains characters that cannot be used"
+    elif name.Length > Settings.NAME_MAX then
+        Some "The name is too long"
     else
         None
 
-let private isValidPropertiesName (name: string) =
-    (whyNotFileName name).IsNone
-
-// Why a name cannot be used for new properties, checked as it is typed (and again after OK)
+// Why a name cannot be used for a new profile, checked as it is typed (and again after OK)
 let private whyInvalidPropertiesName (name: string) =
-    match whyNotFileName name with
+    match whyNotProfileName name with
     | Some why -> Some why
-    | None when Properties.exists name -> Some "Properties of this name already exist"
+    | None when (Settings.findProfile (Settings.getDocument ()) name).IsSome -> Some "A profile of this name already exists"
     | None -> None
 
 // A message of an action of the settings dialog, modal to and centered on it (owner: null if it is
@@ -2158,67 +1733,21 @@ let private showMessage (icon: TaskDialogIcon) (owner: IWin32Window) (heading: s
 let private showError (owner: IWin32Window) (heading: string) (e: exn) =
     showMessage TaskDialogIcon.Error owner heading e.Message
 
-// The new properties are a copy of the selected ones (see below), and selected. ask: their name, None
-// if canceled.
-let private addPropertiesWith (ask: unit -> string option) =
-    let res = ask ()
-
-    try
-        res |> Option.iter (fun name ->
-            if isValidPropertiesName name then
-                storeProperties()
-                // A copy of the file (its comments, its other keys) with the settings running, those
-                // shown: also those not stored (e.g. a read-only file, properties not loaded), or
-                // edited in the file and not reloaded (the file's would be copied); all the settings
-                // if the selected properties have no file (e.g. Default not stored yet). Complete
-                // before the new file is made, which is held until the Add is done (see
-                // Properties.NewFile): made by another program since the name was checked, it is not
-                // replaced, and the Add fails as for a name that exists. Then loaded as by a switch:
-                // the same settings, and the other keys of the file (e.g. the custom table) applied.
-                let path = Properties.getPath name
-                let current = currentSettings ()
-                let lines =
-                    let src =
-                        try Some(File.ReadAllLines(getSelectedPropertiesPath()))
-                        with :? FileNotFoundException | :? DirectoryNotFoundException -> None
-                    match src with
-                    | Some l -> current.UpdatedLines(l, current.Keys)
-                    | None -> current.StoreLines()
-                let newFile =
-                    try
-                        Properties.NewFile.Create(path, lines)
-                    with
-                        | Properties.FileExists _ ->
-                            raise (IOException(sprintf "%s: %s" (convLang "Properties of this name already exist") name))
-                let lists = programListFiles |> List.map (fun f -> f.get ())
-                try
-                    // The lists of programs running too (the defaults: the file of earlier
-                    // properties of this name, deleted outside W10Wheel, is deleted)
-                    List.iter2 (fun (f: ProgramListFile) l -> Properties.writeList (f.Path name) f.defaults l)
-                               programListFiles lists
-                with
-                    | _ ->
-                        // Not left half made (e.g. a list could not be written): the properties
-                        // file made by this Add is deleted (that file, held since: nothing else can
-                        // be at its path), they can be added again. A list written is left: it is
-                        // replaced if properties of this name are added again.
-                        newFile.Discard()
-                        reraise ()
-                newFile.Dispose()
-                // Loaded from what was written, not read again from the files (released now: another
-                // program could have them open meanwhile, e.g. scanning the exclusions file)
-                let p = Properties.Properties()
-                p.LoadLines(lines)
-                loadReadWith name p (Some lists)
-            else
-                Dialog.errorMessage (sprintf "%s: %s" (convLang "Invalid Name") name) (convLang "Name Error")
-        )
-    with
-        | e -> Dialog.errorMessageE e
+// The new profile is a copy of the selected one in the document (also what could not be stored, or applied),
+// and selected. Nothing changes if it cannot be stored. ask: its name, None if canceled.
+let private addPropertiesWith (owner: IWin32Window) (ask: unit -> string option) =
+    ask () |> Option.iter (fun name ->
+        match whyInvalidPropertiesName name with
+        | Some why -> Dialog.errorMessage (sprintf "%s: %s" (convLang why) name) (convLang "Name Error")
+        | None ->
+            storeProperties()
+            match Settings.tryStore (fun root -> Settings.addProfile root (getSelectedProperties()) name) with
+            | Ok () -> loadProfile name
+            | Error e -> showError owner (convLang "The changes could not be saved") e)
 
 let private addProperties (owner: IWin32Window) =
-    addPropertiesWith (fun () ->
-        SettingsForm.askText owner convLang (convLang "Add Properties") (convLang "Properties Name")
+    addPropertiesWith owner (fun () ->
+        SettingsForm.askText owner convLang (convLang "Add Profile") (convLang "Profile Name")
                              whyInvalidPropertiesName)
 
 // The confirmation of an action that cannot be undone, modal to and centered on owner (the settings
@@ -2236,93 +1765,77 @@ let private confirmWith (icon: TaskDialogIcon) (owner: IWin32Window) (heading: s
 
 let private confirm = confirmWith TaskDialogIcon.Warning
 
-// The name of properties as shown: only Default is translated
+// The name of a profile as shown: only Default is translated
 let private shownPropertiesName name =
     if name = DEFAULT_DEF then convLang name else name
 
-// The names of the properties to choose from (the settings dialog, the tray menu), Default first.
-// Only it and the selected ones if the folder cannot be read. Not the selected ones if their file
-// has been deleted outside W10Wheel.
+// The names of the profiles to choose from (the settings dialog, the tray menu), Default first. Only the
+// selected one if the settings file has not been read yet: it cannot be told which there are, and those of
+// a switch would run with the default values too.
 let private propertiesNames (): string list =
-    DEFAULT_DEF ::
-        (try
-            Properties.getPropFiles () |> Array.map Properties.getUserDefName |> List.ofArray
-         with
-            | e ->
-                Debug.WriteLine("propertiesNames: " + e.Message)
-                [ getSelectedProperties() ] |> List.filter (fun name -> name <> DEFAULT_DEF))
+    if Settings.isEverLoaded () then Settings.profileNames (Settings.getDocument ()) |> List.ofArray
+    else [ getSelectedProperties() ]
 
-// At startup, once the hooks are installed (Program.main): the error of the properties that could not
-// be read (loadProperties), shown from the message loop. W10Wheel runs with the default settings
+// The name of a profile that can be switched to, as it is in the settings file (its case may differ), for
+// a name got from another program (--sendLoadProp)
+let findProperties (name: string): string option =
+    if Settings.isEverLoaded () then Settings.findProfile (Settings.getDocument ()) name else None
+
+// The settings file could not be read: what is told, and why
+let private loadErrorTexts (error: Settings.LoadError): string * string =
+    match error with
+    | Settings.NewerVersion -> convLang "The settings file is of a newer version", Settings.getPath ()
+    | Settings.NotRead(path, e) ->
+        convLang "The settings file could not be read",
+        // An error of the file system has the path already
+        (if e.Message.Contains path then e.Message else path + "\n" + e.Message)
+
+// At startup, once the hooks are installed (Program.main): the error of the settings file that could not
+// be read (readSettings), shown from the message loop. W10Wheel runs with the default settings
 // then, and does not store them: nothing else would tell it until the settings dialog is opened. Not
 // if Exit has been asked meanwhile (e.g. by the Restart Manager): the exit would wait for its answer.
-// The error of the keyboard hook too, if they could be read.
+// The error of the keyboard hook too, if it could be read.
 let showStartupLoadError () =
     let show = showLoadErrorWith InputThread.postUI
     startupHookError |> Option.iter (fun err -> show (fun () -> showKeyboardHookError err))
     startupHookError <- None
-    propertiesFile.loadError |> Option.iter (fun e ->
+    Settings.getLoadError () |> Option.iter (fun e ->
         show (fun () ->
-            showErrorInFront (sprintf "%s: %s\n\n%s" (convLang "The properties file could not be read")
-                                      (shownPropertiesName (getSelectedProperties())) e.Message)))
-
-// The files of the lists of programs, whose errors are told: those whose changes are left first
-// (not one only not read, unchanged), each in its order
-let private listFilesUnstoredFirst () =
-    programListFiles |> List.sortBy (fun f -> not f.Unstored)
-
-// Why the changes left are not stored: of the settings first if some are left (settingsUnstored),
-// else of the lists of programs (an error of the properties file may be older, e.g. a Reload that
-// failed). The store's error of a file, else its load's.
-let private unstoredReason (settingsUnstored: bool): exn option =
-    let ofSettings = propertiesFile.UnstoredReason
-    let ofLists = listFilesUnstoredFirst () |> List.tryPick (fun f -> f.file.UnstoredReason)
-    if settingsUnstored then ofSettings |> Option.orElse ofLists else ofLists |> Option.orElse ofSettings
-
-// The warning of a list of programs: its file could not be read, or written
-let private listStatus (f: ProgramListFile): string option =
-    if not f.file.loaded then Some f.notRead
-    elif f.file.storeError.IsSome then Some f.notSaved
-    else None
+            let heading, why = loadErrorTexts e
+            showErrorInFront (heading + "\n\n" + why)))
 
 // What the settings dialog tells (a warning, in English) instead of the hint that the changes are
-// stored: the properties could not be read (Reload again), or written (e.g. a read-only file: tried
+// stored: the settings file could not be read (Reload again), or written (e.g. a read-only file: tried
 // again at the next change). None if all is stored.
 let private storeStatus (): string option =
-    let ofLists = listFilesUnstoredFirst () |> List.tryPick listStatus
-    if not propertiesFile.loaded then
-        Some "The properties file could not be read: changes are not saved"
-    // Before a Reload that failed: the changes made after it are not stored
-    elif propertiesFile.storeError.IsSome then
-        Some "The changes could not be saved to the properties file"
-    // The files of the lists of programs: also seen from the other pages (e.g. Reset to defaults).
-    // Before a Reload that failed too: their changes are not stored.
-    elif ofLists.IsSome then
-        ofLists
-    elif propertiesFile.loadError.IsSome then
-        // Reload: the settings are those before, still stored
-        Some "The properties file could not be read"
+    match Settings.getLoadError () with
+    | Some Settings.NewerVersion -> Some "The settings file is of a newer version: changes are not saved"
+    | Some(Settings.NotRead _) -> Some "The settings file could not be read: changes are not saved"
+    | None when (Settings.getStoreError ()).IsSome -> Some "The changes could not be saved to the settings file"
+    | None -> None
+
+// Why the changes left are not stored
+let private unstoredReason (): string option =
+    if Settings.isUnstored () then
+        match Settings.getLoadError () with
+        | Some e -> Some(snd (loadErrorTexts e))
+        | None -> Settings.getStoreError () |> Option.map (fun e -> e.Message)
     else
         None
 
-// After storeProperties, before leaving the selected properties: true if no setting changed in them
-// is left not stored, else whether to go on and lose them (e.g. a read-only file, or properties not
-// loaded), asked with why they could not be stored. withDevices: also the settings of the devices (not
-// those of the properties: kept by a switch of them). lossText: what is lost, actionText: the button
-// of the action; modal to owner (the settings dialog).
-let private confirmUnstoredLoss (owner: IWin32Window) (withDevices: bool) (lossText: string) (actionText: string) =
-    let settingsUnstored = not (changedSettings (currentSettings ())).IsEmpty
-    let ofProperties = settingsUnstored || listsUnstored ()
-    if not ofProperties && not (withDevices && DeviceSettings.isUnstored ()) then
+// After storeProperties, before restarting: true if no change is left not stored, else whether to go on and
+// lose them (e.g. a read-only file, or one that could not be read), asked with why they could not be stored. Modal to owner (a dialog of W10Wheel).
+let private confirmUnstoredLoss (owner: IWin32Window) =
+    if not (Settings.isUnstored ()) then
         true
     else
-        let reason = if ofProperties then unstoredReason settingsUnstored else DeviceSettings.getStoreError ()
-        let why = reason |> Option.map (fun e -> e.Message + "\n")
+        let why = unstoredReason () |> Option.map (fun text -> text + "\n")
         confirm owner (convLang "The changes could not be saved")
-                ((Option.defaultValue "" why) + convLang lossText) (convLang actionText)
+                ((Option.defaultValue "" why) + convLang "Restarting loses the changes that could not be saved.")
+                (convLang "Restart as administrator")
 
 // From the settings dialog (owner): W10Wheel started as administrator, then this one exits as by
-// Exit (the hooks removed, the lock released: the new one waits for it; the properties are stored
+// Exit (the hooks removed, the lock released: the new one waits for it; the settings are stored
 // before, see below). UAC is waited for on another thread: the UI thread goes on meanwhile (the tray
 // menu, the dialogs painted), the hooks run on the input thread anyway.
 // Set while UAC is answered (on the UI thread): pressed again meanwhile, the button would start a
@@ -2335,12 +1848,11 @@ let private restartAsAdminWith (owner: IWin32Window) (openArg: string option) =
         // The button grayed until the answer (nothing is loaded: a number being typed is kept)
         refreshSettingsLater()
         refreshDeviceAdmin()
-        // Stored first: the new instance reads them (again when this one has exited, which does not
-        // store them). If some could not be (e.g. a read-only file), the new one would load the file
-        // without them: asked as when switching.
+        // Stored first: the new instance reads them once this one has exited, which does not store
+        // them. If some could not be (e.g. a read-only file), the new one would load the file without
+        // them: asked.
         storeProperties()
-        if not (confirmUnstoredLoss owner true "Restarting loses the changes that could not be saved."
-                                    "Restart as administrator") then
+        if not (confirmUnstoredLoss owner) then
             restarting <- false
             refreshSettingsLater()
             refreshDeviceAdmin()
@@ -2530,62 +2042,28 @@ let private turnAutoStart (owner: IWin32Window) (on: bool) =
         readAutoStartStatus ()
         refreshSettingsLater ()
 
-// The selected properties (not Default), then Default is selected
+// The selected profile (not Default), then Default is selected
 let private deleteProperties (owner: IWin32Window) =
     let name = getSelectedProperties()
-    try
-        if confirm owner (convLang "Delete these properties?")
-                   (sprintf "%s: %s" (convLang "Properties") name) (convLang "Delete") then
-            // Default read first: if it cannot be (e.g. locked), these properties are not deleted
-            // (their settings would run as Default, and be written again as these properties)
-            match readProperties DEFAULT_DEF with
-            | Error e -> showError owner (convLang "The properties file could not be read") e
-            | Ok p ->
-                Properties.delete name
-                // Not an error if one cannot be: a list left without its properties is replaced if
-                // properties of this name are added again (addProperties)
-                for f in programListFiles do
-                    try File.Delete(f.Path name) with e -> Debug.WriteLine(sprintf "delete %s: %s" f.ext e.Message)
-                loadRead DEFAULT_DEF p
-    with
-        | e -> Dialog.errorMessageE e
+    if confirm owner (convLang "Delete this profile?")
+               (sprintf "%s: %s" (convLang "Profile") name) (convLang "Delete") then
+        match Settings.tryStore (fun root -> Settings.removeProfile root name) with
+        | Ok () -> loadProfile DEFAULT_DEF
+        | Error e -> showError owner (convLang "The changes could not be saved") e
 
-// The settings of the selected properties back to their default values (defaultProp), except the
-// language: written into prop (the keys that are not settings stay, e.g. the custom accel table),
-// applied as a load does, and stored. The lists of programs back to their defaults too.
+// The settings and the lists of programs of the selected profile back to their default values, except the
+// language and the custom table (Settings.resetProfile), applied as a load does, and stored
 let private resetToDefaults () =
-    // prop has the values of the last load (storeProperties writes a copy of the file): the
-    // current settings first, or the language changed since would be set back
-    setSettings prop
-    let keys =
-        [DataID.firstTrigger; DataID.accelMultiplier; DataID.processPriority;
-         DataID.targetVKCode; DataID.vhAdjusterMethod; DataID.notchSoundType]
-        @ List.ofArray BooleanNames @ List.ofArray NumberNames
-    keys |> List.iter (fun key -> prop.[key] <- defaultProp.GetProperty key)
-
-    try
-        // No error of the keyboard hook: it is off by default, only removed
-        applyProperties () |> ignore
-    with
-        | e -> Debug.WriteLine("reset: " + (e.ToString()))
-    // The lists of programs back to their defaults (no program excluded): their files deleted,
-    // also if a list was as its defaults (the file may have been made since it was read)
-    for f in programListFiles do
-        f.Load f.defaults
-        f.rewrite <- true
-    // All the settings written (not only those changed in W10Wheel: one edited in the file and
-    // not reloaded would stay), the other lines of the file kept. Not the custom table, which is
-    // kept (not a setting reset): written only if it has been set since it was stored, else the
-    // lines of the file stay (e.g. edited there and not reloaded).
-    let stored = Properties.Properties()
-    for k in CustomTableKeys do
-        storedSettings.GetPropertyOption k |> Option.iter (fun v -> stored.[k] <- v)
-    storedSettings <- stored
+    // Those kept as they run
+    writeChanges ()
+    Settings.resetProfile (Settings.getDocument ()) (getSelectedProperties())
+    // No error of the keyboard hook: it is off by default, only removed
+    applyProfile () |> ignore
     storeProperties()
     refreshSettingsDialog()
 
 let private resetSettings (owner: IWin32Window) =
-    let text = sprintf "%s\n%s: %s" (convLang "The language and the custom table are kept.") (convLang "Properties")
+    let text = sprintf "%s\n%s: %s" (convLang "The language and the custom table are kept.") (convLang "Profile")
                                     (shownPropertiesName (getSelectedProperties()))
     if confirm owner (convLang "Reset all the settings to their defaults?") text (convLang "Reset to defaults") then
         resetToDefaults ()
@@ -2619,32 +2097,22 @@ let private askPrograms (title: string) (owner: IWin32Window) (): string[] =
 let private askWindows (title: string) (owner: IWin32Window) (): string[] =
     SettingsForm.askWindows owner convLang (convLang title) Apps.openWindows
 
-// Modal to owner (the settings dialog, null if it is not shown). The settings of the selected
-// properties are stored first, with a number being typed in the dialog and the changes waiting in it
-// (after the switch they would go to the other properties): if some could not be (e.g. a read-only
-// file, or properties not loaded: then none), switching loses them, which is asked. The properties
-// switched to are loaded only if they can be read (also if they become locked while it is asked):
-// else nothing changes (the selected properties, their settings, their changes not stored), and why
-// is shown. Not switched if the exit is asked during the question.
-let private switchProperties (owner: IWin32Window) name =
+// The settings of the selected profile are stored first, with a number being typed in the settings dialog and
+// the changes waiting in it (after the switch they would go to the other profile). Those that cannot be
+// stay in the document, and are stored with the next change. Only to a profile that is there: the settings
+// file may have been read again since the names were listed.
+let private switchProperties name =
     let release = holdSwitch ()
     try
         commitSettingsDialog ()
         storeProperties()
-        if not (confirmUnstoredLoss owner false "Switching loses the changes that could not be saved." "Switch")
-           || isExitRequested () then
-            // The current properties selected again in the list
-            refreshSettingsDialog()
-        else
-            match tryLoadProperties name with
-            | Some e ->
-                refreshSettingsDialog()
-                showError owner (convLang "The properties file could not be read") e
-            | None -> ()
+        if List.contains name (propertiesNames ()) then loadProfile name
+        // The current one selected again in the list
+        else refreshSettingsDialog()
     finally
         release ()
 
-// Whether the properties cannot be switched from outside the settings dialog now (the tray menu,
+// Whether the profile cannot be switched from outside the settings dialog now (the tray menu,
 // --sendLoadProp): something is being done with the selected ones, which would go on with the others
 // (e.g. the question of Reset to defaults, the drag of a slider). While they are switched, while the
 // error of a load is shown (switchHolds), and while UAC is answered: the new instance is started
@@ -2652,11 +2120,25 @@ let private switchProperties (owner: IWin32Window) name =
 let isSwitchBlocked () =
     switchHolds > 0 || restarting || isSettingsDialogBusy ()
 
-// The properties switched from outside the settings dialog, to a name of the list (findListed). Not
-// the selected ones: their file is not read again (Reload does).
+// The profile switched from outside the settings dialog, to a name of the list (propertiesNames)
 let switchPropertiesTo (name: string) =
     if not (isExitRequested ()) && not (isSwitchBlocked ()) && name <> getSelectedProperties() then
-        switchProperties (settingsDialogIfShown ()) name
+        switchProperties name
+
+// Whether the settings file cannot be read again now (--sendReloadProp): as a switch, nor while something is
+// being done in the dialog of the devices, whose settings are read again too
+let isReloadBlocked () =
+    isSwitchBlocked () || isDeviceDialogBusy ()
+
+// The same for the button Reload of the settings dialog, which holds the mouse itself while it is clicked:
+// what is open over the dialog of the devices is brought to the front then
+let private canReloadFromDialog (): bool =
+    let isBlocked = switchHolds > 0 || restarting || isDeviceDialogBusy ()
+    if isBlocked then deviceDialog |> Option.iter (fun d -> d.ShowPopup())
+    not isBlocked
+
+let reloadProperties () =
+    if not (isExitRequested ()) && not (isReloadBlocked ()) then tryReloadProperties () |> ignore
 
 // Not None: it is Mouse unchecked in the settings dialog
 let private triggerItems =
@@ -2675,7 +2157,7 @@ let private getShownMouseTrigger () =
     if t.IsNone then lastMouseTrigger else t
 
 // Not None: Keyboard unchecked turns the keyboard trigger off. (None, no trigger key, is still
-// read from the properties: the dialog then shows no key, and the keyboard hook is not installed.)
+// read from the settings: the dialog then shows no key, and the keyboard hook is not installed.)
 let private keyboardItems =
     [DataID.VK_TAB, " (Tab)"; DataID.VK_PAUSE, " (Pause)"; DataID.VK_CAPITAL, " (Caps Lock)";
      DataID.VK_CONVERT, " (Henkan)"; DataID.VK_NONCONVERT, " (Muhenkan)";
@@ -2696,28 +2178,35 @@ let private accelItems =
 // The ID of the custom table among the choices of the table (not a value of accelMultiplier)
 let private CustomTableItem = "Custom"
 
+// Why the custom table of the settings file is not used
+let private whyCustomInvalid (error: Settings.CustomTableError): string =
+    match error with
+    | Settings.OneMissing -> "Not used: customAccelThreshold and customAccelMultiplier are both needed"
+    | Settings.NotNumbers -> "Not used: a value is not a number"
+    | Settings.LengthsDiffer -> "Not used: the numbers of thresholds and multipliers differ"
+    | Settings.ThresholdsInvalid -> "Not used: the thresholds must be ascending numbers of 0 or more"
+    | Settings.MultipliersInvalid -> "Not used: the multipliers must be numbers of 0 or more"
+
 // The custom table edited in a dialog over the settings dialog: started from the table of the
-// properties (its numbers as they are in the file if it is not valid, to be fixed), else from the
+// profile (its numbers as they are in the file if it is not valid, to be fixed), else from the
 // table chosen. Set by OK, chosen (it is made to be used), and stored as the other settings.
 let private editCustomTable (dialog: SettingsForm.SettingsDialog) =
     let inv = Globalization.CultureInfo.InvariantCulture
     let texts (t: int[]) (m: double[]) =
         t |> Array.map (fun n -> n.ToString(inv)), m |> Array.map SettingsForm.multiplierText
     let initial =
-        match customTableState with
-        | CustomLoaded(t, m) -> texts t m
-        | CustomInvalid _ ->
-            let raw key = try prop.GetArray(key) with :? KeyNotFoundException -> [||]
-            raw DataID.customAccelThreshold, raw DataID.customAccelMultiplier
-        | CustomNotWritten -> texts DefaultAccelThreshold Accel.Multiplier.DArray
+        match Settings.getCustomTable (selectedProfile ()) with
+        | Settings.Table(t, m) -> texts t m
+        | Settings.Invalid _ -> Settings.getCustomTexts (selectedProfile ())
+        | Settings.NotWritten -> texts DefaultAccelThreshold Accel.Multiplier.DArray
     let tables = accelItems |> List.map (fun (id, text) -> text, DefaultAccelThreshold, (getAccelMultiplierOfName id).DArray)
-    // As the file is checked (setCustomAccelOfProperty): the rows have both numbers
+    // As the file is checked: the rows have both numbers
     let validate t m =
-        match checkCustomTable t m with
-        | Some ThresholdsInvalid -> Some "The thresholds must be ascending numbers of 0 or more"
-        | Some MultipliersInvalid -> Some "The multipliers must be numbers of 0 or more"
-        | Some LengthsDiffer -> Some "Not used: the numbers of thresholds and multipliers differ"
-        | None -> None
+        Settings.checkCustomTable t m |> Option.map (fun error ->
+            match error with
+            | Settings.ThresholdsInvalid -> "The thresholds must be ascending numbers of 0 or more"
+            | Settings.MultipliersInvalid -> "The multipliers must be numbers of 0 or more"
+            | _ -> whyCustomInvalid error)
     match SettingsForm.askCustomTable dialog.Owner convLang (convLang "Custom Table") initial tables validate with
     | Some(t, m) ->
         setCustomTable t m
@@ -2747,8 +2236,7 @@ let addUpdateCheck (dialog: SettingsForm.SettingsDialog) (page: SettingsForm.Set
     dialog.OnClosed <- checker.Clear
 
 // The settings dialog. A change is applied and stored at once. Not for Pause (in the tray
-// menu): it is not stored, and storing would overwrite the file edited outside W10Wheel and not
-// reloaded yet.
+// menu): it is not stored.
 let private AboutPage = "About"
 
 let private createSettingsDialog () =
@@ -2758,7 +2246,7 @@ let private createSettingsDialog () =
     dialog.Changed <- storeProperties
 
     // tip: the explanation of the setting (from the Readme), converted as the other texts; the name
-    // of the setting in the properties file (id) is shown after it
+    // of the setting in the settings file (id) is shown after it
     let addBool (page: SettingsForm.SettingsPage) engText id tip =
         page.AddCheck(engText, (fun () -> getBooleanOfName id), setBooleanOfName id, tip = tip, key = id)
     // A setting without a use (see Windows.initScroll): not shown if it depends on a setting of its
@@ -2768,7 +2256,7 @@ let private createSettingsDialog () =
     let addBoolIf (page: SettingsForm.SettingsPage) engText id shownIf tip =
         page.AddCheck(engText, (fun () -> getBooleanOfName id), setBooleanOfName id, shownIf = shownIf,
                       tip = tip, key = id)
-    // The labels of the numbers (their names in the properties file are in the tooltips)
+    // The labels of the numbers (their names in the settings file are in the tooltips)
     let numberLabel id =
         match id with
         | DataID.pollTimeout -> "Simultaneous press time"
@@ -2786,7 +2274,7 @@ let private createSettingsDialog () =
         | DataID.dragThreshold -> "Drag threshold"
         | _ -> id
     let always () = true
-    // The ranges of loadProperties
+    // The ranges of Settings.items
     let addNumberIf (page: SettingsForm.SettingsPage) id low up shownIf enabled tip =
         page.AddNumber(numberLabel id, low, up, (fun () -> getNumberOfName id), setNumberOfName id,
                        enabled = enabled, shownIf = shownIf, tip = tip, key = id)
@@ -2794,23 +2282,25 @@ let private createSettingsDialog () =
         page.AddNumber(numberLabel id, low, up, (fun () -> getNumberOfName id), setNumberOfName id,
                        shownIf = shownIf, unit = "ms", tip = tip, key = id)
 
-    dialog.AddPropertiesLabel "Properties"
+    dialog.AddPropertiesLabel "Profile"
     dialog.AddPropertiesComboBox(
         (fun () -> propertiesNames () |> List.map (fun name -> name, shownPropertiesName name)),
         (fun name -> name = getSelectedProperties()),
-        switchProperties dialog.Owner)
-    dialog.AddPropertiesButton("Add", (fun () -> addProperties dialog.Owner))
-    dialog.AddPropertiesButton("Delete", (fun () -> deleteProperties dialog.Owner), enabled = (fun () -> getSelectedProperties() <> DEFAULT_DEF))
+        switchProperties)
+    // Nothing can be stored while the settings file cannot be read (Status tells it)
+    let isRead () = (Settings.getLoadError ()).IsNone
+    dialog.AddPropertiesButton("Add", (fun () -> addProperties dialog.Owner), enabled = isRead)
+    dialog.AddPropertiesButton("Delete", (fun () -> deleteProperties dialog.Owner),
+                               enabled = (fun () -> isRead () && getSelectedProperties() <> DEFAULT_DEF))
     dialog.AddPropertiesButton("Open Dir", openPropertiesDir)
-    // The change waiting to be stored is dropped, and waits again if nothing could be loaded: not
-    // stored at once (the file may still be locked), and nothing stored if no change was waiting
-    // (e.g. the file deleted outside W10Wheel is not written again)
+    // The change waiting to be stored is dropped, and waits again if nothing could be loaded
     dialog.AddPropertiesButton("Reload",
                                (fun () ->
                                    tryReloadProperties () |> Option.iter (fun e ->
                                        dialog.RestorePending ()
-                                       showError dialog.Owner (convLang "The properties file could not be read") e)),
-                               dropPending = true)
+                                       let heading, why = loadErrorTexts e
+                                       showMessage TaskDialogIcon.Error dialog.Owner heading why)),
+                               dropPendingIf = canReloadFromDialog)
     dialog.AddBottomButton("Reset to defaults", (fun () -> resetSettings dialog.Owner))
     // Instead of the hint that the changes are stored (storeStatus)
     dialog.Status <- (fun () ->
@@ -2871,7 +2361,7 @@ let private createSettingsDialog () =
                       tip = "A Drag trigger pressed with a key checked is not a trigger: the button works as it is (e.g. Alt + right drag of another tool)",
                       key = "ignoreDragWithShift, ignoreDragWithCtrl, ignoreDragWithAlt, ignoreDragWithWin")
     trigger.AddCheckComboBox("Keyboard", isKeyboardTrigger, (fun b ->
-                                 // Without a key (None, from the properties of 2.8.x and before:
+                                 // Without a key (None, from the settings of 2.8.x and before:
                                  // not in the list), the default key: Keyboard checked would do nothing
                                  if b && isNoneTriggerKey() then setTargetVKCode DataID.VK_NONCONVERT
                                  setBooleanOfName DataID.keyboardHook b
@@ -2987,14 +2477,14 @@ let private createSettingsDialog () =
                               if id = CustomTableItem then
                                   Some("The table made with Edit... (only when it is valid)", "customAccelTable")
                               else None))
-    // The custom table as read from the properties or set: why it cannot be chosen (a warning if it
+    // The custom table as read from the settings or set: why it cannot be chosen (a warning if it
     // is not valid, else a plain text: the info icon is for the note of the page), or its range (the
     // multipliers as the tables show them: 1.0)
     accel.AddStatus((fun () ->
-        match customTableState with
-        | CustomNotWritten -> Some(DialogParts.NoteKind.Plain, convLang "Not made yet")
-        | CustomInvalid why -> Some(DialogParts.NoteKind.Warning, convLang why)
-        | CustomLoaded(t, m) ->
+        match Settings.getCustomTable (selectedProfile ()) with
+        | Settings.NotWritten -> Some(DialogParts.NoteKind.Plain, convLang "Not made yet")
+        | Settings.Invalid error -> Some(DialogParts.NoteKind.Warning, convLang (whyCustomInvalid error))
+        | Settings.Table(t, m) ->
             let num = SettingsForm.multiplierText
             Some(DialogParts.NoteKind.Plain,
                  String.Format(convLang "Loaded: {0} steps (thresholds {1} ... {2}, multipliers {3} ... {4})",
@@ -3181,10 +2671,12 @@ let private removeDevice (owner: IWin32Window) (id: string): bool =
     let remove () =
         InputThread.invoke (fun () ->
             let canRemove = not (Devices.mayBeConnected id)
-            if canRemove then changeDevices (fun () -> DeviceSettings.remove id)
+            if canRemove then
+                changeDevices (DeviceSettings.getDevices () |> Array.filter (fun d -> not (DeviceSettings.sameId d.id id)))
             canRemove)
     if confirm owner (convLang "Delete the settings of this device?") shown (convLang "Delete") && remove () then
-        DeviceSettings.store ()
+        Settings.removeDevice (Settings.getDocument ()) id
+        Settings.store ()
         refreshSettingsLater ()
         true
     else false
@@ -3196,7 +2688,7 @@ let private createDeviceDialog () =
         // Stored at once, and the settings dialog tells if the trigger stops a mapping now
         setScroll = (fun id b ->
             setDeviceScroll id b
-            DeviceSettings.store ()
+            Settings.store ()
             refreshSettingsLater ()),
         onApplied = refreshSettingsLater,
         removeDevice = removeDevice)
@@ -3229,7 +2721,7 @@ let mutable private windowsColorMode: unit -> SystemColorMode = DialogParts.wind
 // A change of the mode of Windows, dark or light, followed: before a dialog or the menu is opened. The
 // controls already made keep some of the colors of the mode before (a mix of both, hard to read): the
 // dialogs, hidden, are disposed and made again when they are opened. Not while one is shown (all in
-// the same mode): followed once they are all closed. Nor while the properties are switched or UAC is
+// the same mode): followed once they are all closed. Nor while the profile is switched or UAC is
 // answered (isSwitchBlocked): what ends it may be posted to a dialog (refreshSettingsDialogThen), and
 // would be lost with it.
 let private followColorMode () =
@@ -3286,13 +2778,13 @@ let private createDevicesMenuItem () =
     let item = createMenuItem_NonID "Device Settings..."
     addClick item (fun _ -> showDeviceDialog ())
 
-// The submenu of the properties, those selected checked
+// The submenu of the profiles, the selected one checked
 let private createPropertiesMenuItem () =
-    let item = createMenuItem_NonID "Properties"
+    let item = createMenuItem_NonID "Profile"
     MenuStyle.applyToSubmenu item
     item
 
-// Its items made again, each time the menu opens: the files may have been added or deleted. Not shown
+// Its items made again, each time the menu opens: some may have been added or deleted. Not shown
 // while there is only Default to choose. The names are the user's: not translated with the language
 // (no Tag, see resetMenuText; Default is, being made again), and their & shown as it is (it would
 // underline the next character).
@@ -3519,13 +3011,16 @@ module internal ForTests =
     let resetTriggers () = resetState { RESET_INIT_STATE with buttons = ButtonsReset.Reset }
     // Toggles Pause without touching tray menu items or reinstalling Windows hooks
     let setPaused (b: bool) = Pause.SetModeCore b
-    // The properties files (in Properties.USER_DIR)
+    // The settings file (in Settings.USER_DIR)
     let reloadProperties () = (tryReloadProperties ()).IsNone
+    let canReloadFromDialog () = canReloadFromDialog ()
+    // Only the mappings and the settings of the devices of the settings file, read as at a start
+    let loadDevices () =
+        Settings.load migrate |> ignore
+        applyDevices ()
     let setDeviceScroll (id: string) (b: bool) = setDeviceScroll id b
-    // The settings of the programs set as by a load, or by Reset to defaults
-    let loadProgramSettings (lines: string[]) = programSettingsFile.Load lines
-    // Add with a name, and Delete of the selected properties (its confirmation: Host.showTaskDialog)
-    let addProperties (name: string) = addPropertiesWith (fun () -> Some name)
+    // Add with a name, and Delete of the selected profile (its confirmation: Host.showTaskDialog)
+    let addProperties (name: string) = addPropertiesWith null (fun () -> Some name)
     let deleteProperties () = deleteProperties null
     // Reset to defaults, without its confirmation
     let resetToDefaults () = resetToDefaults ()
@@ -3556,11 +3051,11 @@ module internal ForTests =
     let setWindowsColorMode (mode: SystemColorMode) = windowsColorMode <- (fun () -> mode)
     let storeStatus () = storeStatus ()
     let splitPrograms (files: string[]) = splitPrograms files
-    let unstoredReason (settingsUnstored: bool) = unstoredReason settingsUnstored
-    // The default values kept as at startup, before any setting is changed (the first load would keep
-    // the settings as they are then)
-    let saveDefaults () = saveDefaults ()
-    let defaultSetting (key: string) = defaultProp.GetPropertyOption key
+    let unstoredReason () = unstoredReason ()
+    let defaultSetting (key: string) = storedValue (Settings.newDocument ()) Settings.DEFAULT_PROFILE key
+    // As it runs
+    let currentSetting (item: Settings.Item) = runningValue item
+    let isCustomTableDisabled () = Accel.CustomDisabled
     // The custom table set as by the settings dialog
     let setCustomTable (thresholds: int[]) (multipliers: double[]) = setCustomTable thresholds multipliers
     // The mouse triggers of the settings dialog (value, text shown), in their order

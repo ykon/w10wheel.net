@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "customAccelThreshold": [
+          1,
+          2,
+          3
+        ],
+        "customAccelMultiplier": [
+          1,
+          1.3,
+          1.7
+        ]
+      }
+    },
+    "digits": {
+      "settings": {
+        "customAccelThreshold": [
+          0,
+          2147483647
+        ],
+        "customAccelMultiplier": [
+          0,
+          9.222222222222221
+        ]
+      }
+    },
+    "empty": {
+      "settings": {
+        "customAccelThreshold": [],
+        "customAccelMultiplier": []
+      }
+    },
+    "none": {
+      "settings": {}
+    }
+  }
+}

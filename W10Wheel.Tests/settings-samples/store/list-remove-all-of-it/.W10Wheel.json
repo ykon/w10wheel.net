@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "exclusions": [
+        "C:\\Games\\game.exe",
+        5,
+        "C:\\Apps\\app.exe",
+        "c:\\games\\game.exe"
+      ]
+    }
+  }
+}

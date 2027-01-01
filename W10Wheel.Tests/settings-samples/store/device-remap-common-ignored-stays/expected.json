@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "devices": [
+    {
+      "id": "A"
+    },
+    {
+      "id": "A",
+      "future": 1
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {}
+    }
+  },
+  "devices": [
+    {
+      "id": "a",
+      "scroll": false,
+      "remap": "common"
+    }
+  ]
+}

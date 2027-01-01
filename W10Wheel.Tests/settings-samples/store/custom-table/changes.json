@@ -1,0 +1,14 @@
+[
+  {
+    "change": "customTable",
+    "profile": "Default",
+    "thresholds": [
+      1,
+      2
+    ],
+    "multipliers": [
+      1,
+      9.222222222222221
+    ]
+  }
+]

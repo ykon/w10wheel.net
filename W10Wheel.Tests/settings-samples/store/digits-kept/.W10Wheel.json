@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "customAccelMultiplier": [
+          9.222222222222221,
+          1.1
+        ]
+      }
+    }
+  }
+}

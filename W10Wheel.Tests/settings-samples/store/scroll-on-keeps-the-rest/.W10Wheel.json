@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "devices": [
+    {
+      "id": "A",
+      "scroll": false,
+      "future": null,
+      "remap": "x",
+      "x1": null
+    }
+  ]
+}

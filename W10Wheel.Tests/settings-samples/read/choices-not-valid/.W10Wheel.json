@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "firstTrigger": "lr",
+        "accelMultiplier": "m9",
+        "processPriority": "high",
+        "targetVKCode": "vk_tab",
+        "vhAdjusterMethod": "fixed",
+        "uiLanguage": "JA",
+        "notchSoundType": "click"
+      }
+    },
+    "a": {
+      "settings": {
+        "firstTrigger": " LR ",
+        "accelMultiplier": 9,
+        "processPriority": null,
+        "targetVKCode": "",
+        "vhAdjusterMethod": [
+          "Fixed"
+        ],
+        "uiLanguage": "fr",
+        "notchSoundType": {}
+      }
+    }
+  }
+}

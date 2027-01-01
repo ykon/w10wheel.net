@@ -1,0 +1,13 @@
+[
+  {
+    "change": "addProfile",
+    "from": "Default",
+    "profile": "a"
+  },
+  {
+    "change": "setting",
+    "profile": "a",
+    "name": "pollTimeout",
+    "value": 400
+  }
+]

@@ -189,29 +189,19 @@ let ``each reverse scroll is of its own direction, that of the scroll when they 
                     Assert.True((signs v = [ if vertical then turned else -turned ]), case)
                     Assert.True((signs h = [ if horizontal then -turned else turned ]), case)
 
-// The settings: the Default properties of the folder of the tests emptied (see StoreTests)
-
-let private loadEmpty () =
-    reset DataID.Middle DataID.None
-    for f in IO.Directory.GetFiles(Properties.USER_DIR) do
-        IO.File.SetAttributes(f, IO.FileAttributes.Normal)
-        IO.File.Delete(f)
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
-
 let private reloadLines (lines: string list) =
-    IO.File.WriteAllText(Properties.getPath Properties.DEFAULT_DEF, String.Join("\r\n", lines) + "\r\n")
+    writeProfile DEFAULT lines
     Assert.True(Ctx.ForTests.reloadProperties ())
 
-let private fileText () = IO.File.ReadAllText(Properties.getPath Properties.DEFAULT_DEF)
+let private start' () =
+    reset DataID.Middle DataID.None
+    loadEmpty ()
 
 let private speeds () = Ctx.getVerticalScrollSpeed (), Ctx.getHorizontalScrollSpeed ()
 
 [<Fact>]
 let ``the speeds are loaded, an invalid one is its default, and Reset sets them back`` () =
-    loadEmpty ()
-    for id in [ DataID.verticalScrollSpeed; DataID.horizontalScrollSpeed ] do
-        Assert.Equal(Some "100", Ctx.ForTests.defaultSetting id)
+    start' ()
     Assert.Equal((100, 100), speeds ())
 
     // Not only the tens of the slider
@@ -225,8 +215,7 @@ let ``the speeds are loaded, an invalid one is its default, and Reset sets them 
     // Stored as set, read back
     setSpeeds 40 150
     Ctx.storeProperties ()
-    Assert.Contains("verticalScrollSpeed=40", fileText ())
-    Assert.Contains("horizontalScrollSpeed=150", fileText ())
+    Assert.Equal<string list>([ "verticalScrollSpeed=40"; "horizontalScrollSpeed=150" ], storedSettings DEFAULT)
     Assert.True(Ctx.ForTests.reloadProperties ())
     Assert.Equal((40, 150), speeds ())
 
@@ -236,48 +225,30 @@ let ``the speeds are loaded, an invalid one is its default, and Reset sets them 
 let private reverses () = Ctx.isReverseVerticalScroll (), Ctx.isReverseHorizontalScroll ()
 
 [<Fact>]
-let ``a file with reverseScroll only reverses both, as before there were two`` () =
-    loadEmpty ()
-    for id in [ DataID.reverseScroll; DataID.reverseHorizontalScroll ] do
-        Assert.Equal(Some "False", Ctx.ForTests.defaultSetting id)
+let ``the reverse scrolls are each their own setting`` () =
+    start' ()
     Assert.Equal((false, false), reverses ())
-
+    // Without the other one, or with one not valid: not reversed (OldSettings has made it as the vertical
+    // one of a file of before there were two)
+    for lines, expected in [ [ "reverseScroll=true" ], (true, false)
+                             [ "reverseHorizontalScroll=true" ], (false, true)
+                             [ "reverseHorizontalScroll=yes"; "reverseScroll=true" ], (true, false)
+                             [ "reverseHorizontalScroll=true"; "reverseScroll=true" ], (true, true) ] do
+        reloadLines lines
+        Assert.Equal(expected, reverses ())
+    // Only the one changed is written
     reloadLines [ "reverseScroll=true" ]
+    setReverse true true
+    Ctx.storeProperties ()
+    Assert.Equal<string list>([ "reverseScroll=true"; "reverseHorizontalScroll=true" ], storedSettings DEFAULT)
+    setReverse false false
+    Assert.True(Ctx.ForTests.reloadProperties ())
     Assert.Equal((true, true), reverses ())
-    // An invalid one too
-    reloadLines [ "reverseHorizontalScroll=yes"; "reverseScroll=true" ]
-    Assert.Equal((true, true), reverses ())
-    reloadLines [ "reverseHorizontalScroll=" ]
-    Assert.Equal((false, false), reverses ())
-    // Whatever their order
-    reloadLines [ "reverseHorizontalScroll=false"; "reverseScroll=true" ]
-    Assert.Equal((true, false), reverses ())
-    reloadLines [ "reverseHorizontalScroll=true" ]
-    Assert.Equal((false, true), reverses ())
 
 [<Fact>]
-let ``one of them changed in a file with reverseScroll only stays so when it is read again`` () =
-    for before in [ true; false ] do
-        for vertical, horizontal in [ not before, before; before, not before; not before, not before ] do
-            loadEmpty ()
-            reloadLines [ "# mine"; sprintf "reverseScroll=%b # both" before ]
-            // Nothing written for the one not in the file as long as they are not changed
-            Ctx.storeProperties ()
-            Assert.DoesNotContain("reverseHorizontalScroll", fileText ())
-
-            setReverse vertical horizontal
-            Ctx.storeProperties ()
-            Assert.Contains(sprintf "reverseScroll=%O # both" vertical, fileText ())
-            Assert.Contains(sprintf "reverseHorizontalScroll=%O" horizontal, fileText ())
-            // Set to others meanwhile: read from the file
-            setReverse (not vertical) (not horizontal)
-            Assert.True(Ctx.ForTests.reloadProperties ())
-            Assert.Equal((vertical, horizontal), reverses ())
-
-[<Fact>]
-let ``Reset sets back both reverse scrolls of a file with reverseScroll only`` () =
-    loadEmpty ()
-    reloadLines [ "reverseScroll=true" ]
+let ``Reset sets back both reverse scrolls`` () =
+    start' ()
+    reloadLines [ "reverseScroll=true"; "reverseHorizontalScroll=true" ]
     Ctx.ForTests.resetToDefaults ()
     Assert.Equal((false, false), reverses ())
     Assert.True(Ctx.ForTests.reloadProperties ())

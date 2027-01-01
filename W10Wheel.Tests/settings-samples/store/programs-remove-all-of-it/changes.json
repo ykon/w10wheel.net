@@ -1,0 +1,8 @@
+[
+  {
+    "change": "removeProgram",
+    "profile": "Default",
+    "list": "programs",
+    "program": "C:\\Apps\\app.exe"
+  }
+]

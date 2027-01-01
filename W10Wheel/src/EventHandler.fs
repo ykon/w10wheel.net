@@ -653,9 +653,7 @@ let private handlersOfTrigger () =
     Debug.WriteLine("set the handlers of the trigger")
     Array.init Remap.BUTTON_COUNT handlersOf
 
-// Those of the default trigger at first: also used if the properties cannot be read at startup
-// (nothing is applied then, see Ctx.loadProperties), then set by changeTrigger (the whole table
-// at once)
+// Those of the default trigger at first, then set by changeTrigger (the whole table at once)
 let private handlers = ref (handlersOfTrigger ())
 
 // Before the handlers of the trigger (see canceledDowns)

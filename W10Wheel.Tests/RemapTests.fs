@@ -40,12 +40,6 @@ let private mkTargets (pairs: (int * Remap.Target) list) =
 let private setRemap (enabled: bool) (pairs: (int * Remap.Target) list) =
     Remap.ForTests.setConfig { enabled = enabled; targets = mkTargets pairs }
 
-let private cleanRemapFile () =
-    let path = Remap.getFilePath ()
-    if File.Exists(path) then
-        File.SetAttributes(path, FileAttributes.Normal)
-        File.Delete(path)
-
 [<Fact>]
 let ``remap target texts do not translate the trigger names`` () =
     // The Middle trigger's name stays English in the trigger list
@@ -92,71 +86,58 @@ let ``validation requires Left and Right buttons to be assigned`` () =
     Assert.Equal(Some "No Left or Right button", Remap.validateConfig { disabledBoth with enabled = true })
 
 [<Fact>]
-let ``persistence loads defaults, round-trips valid files, handles errors, and stays independent of properties`` () =
+let ``persistence loads defaults, round-trips valid settings, handles errors, and stays independent of the profile`` () =
     reset DataID.RightDrag DataID.None
-    cleanRemapFile ()
-
-    // Missing file: default disabled config, no error, file not created
-    Remap.load ()
+    // Missing file: default disabled config, not invalid, file not created
+    loadEmpty ()
     Assert.False(Remap.isActive ())
-    Assert.Equal(None, Remap.getLoadError ())
-    Assert.False(File.Exists(Remap.getFilePath ()))
+    Assert.False(Remap.isConfigInvalid ())
+    Assert.False(File.Exists(settingsPath ()))
 
     // Save and reload round-trip
     let cfg: Remap.Config =
         { enabled = true
           targets = mkTargets [ 1, Remap.Target.Button 2; 2, Remap.Target.Button 1; 3, Remap.Target.Disabled ] }
     Assert.True((Remap.ForTests.applyAndSave cfg).IsOk)
-    Assert.True(File.Exists(Remap.getFilePath ()))
+    Assert.Equal<string list>([ "enabled=true"; "left=NoChange"; "right=Middle"; "middle=Right"; "x1=Disabled"; "x2=NoChange" ],
+                              storedRemap ())
     Remap.ForTests.reset ()
-    Remap.load ()
+    loadProfile DEFAULT
     let loaded = Remap.getConfig ()
     Assert.True(loaded.enabled)
     Assert.Equal<Remap.Target[]>(cfg.targets, loaded.targets)
     Assert.True(Remap.isActive ())
-    Assert.Equal(None, Remap.getLoadError ())
+    Assert.False(Remap.isConfigInvalid ())
 
-    // Independence from properties load/reload/store. Without the file another test may have left:
-    // its trigger could be in conflict with the remap.
-    File.Delete(Properties.getPath Properties.DEFAULT_DEF)
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
-    Assert.True(Ctx.ForTests.reloadProperties ())
+    // Independence from the profile: its store, its reset
+    Ctx.ForTests.setNumber DataID.pollTimeout 300
     Ctx.storeProperties ()
+    Ctx.ForTests.resetToDefaults ()
     Assert.Equal<Remap.Target[]>(cfg.targets, (Remap.getConfig ()).targets)
     Assert.True((Remap.getConfig ()).enabled)
+    Assert.Contains("right=Middle", storedRemap ())
 
-    // Invalid value in file -> disabled + InvalidFile
-    File.WriteAllText(Remap.getFilePath (), "enabled=true\nright=Middle\n")
-    Remap.load ()
-    Assert.False(Remap.isActive ())
-    match Remap.getLoadError () with
-    | Some(Remap.InvalidFile _) -> ()
-    | other -> failwithf "expected InvalidFile, got %A" other
-
-    File.WriteAllText(Remap.getFilePath (), "enabled=true\nleft=Unknown\n")
-    Remap.load ()
-    Assert.False(Remap.isActive ())
-    match Remap.getLoadError () with
-    | Some(Remap.InvalidFile _) -> ()
-    | other -> failwithf "expected InvalidFile, got %A" other
-
-    // Locked file -> disabled + ReadError
-    do
-        use _fs = new FileStream(Remap.getFilePath (), FileMode.Open, FileAccess.Read, FileShare.None)
-        Remap.load ()
+    // Invalid value in file -> disabled, and told
+    for lines in [ [ "enabled=true"; "right=Middle" ]; [ "enabled=true"; "left=Unknown" ]; [ "enabled=yes" ] ] do
+        writeRemap lines
+        Assert.True(Ctx.ForTests.reloadProperties ())
         Assert.False(Remap.isActive ())
-        match Remap.getLoadError () with
-        | Some(Remap.ReadError _) -> ()
-        | other -> failwithf "expected ReadError, got %A" other
+        Assert.True(Remap.isConfigInvalid ())
+        // Kept by a change of another setting
+        Ctx.ForTests.setNumber DataID.pollTimeout 310
+        Ctx.storeProperties ()
+        Assert.Equal<string list>(lines, storedRemap ())
 
     // Read-only file -> applyAndSave returns Error
-    File.SetAttributes(Remap.getFilePath (), FileAttributes.ReadOnly)
+    setSettingsReadOnly true
     try
-        let res = Remap.ForTests.applyAndSave cfg
-        Assert.True(res.IsError)
+        Assert.True((Remap.ForTests.applyAndSave cfg).IsError)
+        Assert.False(Remap.isActive ())
     finally
-        cleanRemapFile ()
+        setSettingsReadOnly false
+    Assert.True((Remap.ForTests.applyAndSave cfg).IsOk)
+    Assert.False(Remap.isConfigInvalid ())
+    loadEmpty ()
 
 [<Fact>]
 let ``direct remapping swaps, disables, and avoids loops`` () =
@@ -615,7 +596,8 @@ let ``the dialog of the devices opens and retexts cleanly for non-admin and admi
 [<Fact>]
 let ``single scroll trigger conflict blocks save, suspends remap on trigger switch or reload, and resumes when resolved`` () =
     reset DataID.Middle DataID.None
-    cleanRemapFile ()
+    loadEmpty ()
+    Ctx.ForTests.setTrigger DataID.Middle
     try
         let conflictCfg: Remap.Config =
             { enabled = true
@@ -631,8 +613,8 @@ let ``single scroll trigger conflict blocks save, suspends remap on trigger swit
         Assert.False(Remap.isSuspendedByTriggerConflict ())
         Remap.ForTests.reset ()
         Ctx.ForTests.setTrigger DataID.Middle
-        Remap.load ()
-        Assert.Equal(None, Remap.getLoadError ())
+        Ctx.ForTests.loadDevices ()
+        Assert.False(Remap.isConfigInvalid ())
         Assert.False((Remap.getConfig ()).enabled)
         Assert.Equal(Remap.Target.Disabled, (Remap.getConfig ()).targets.[0])
         Assert.Equal(Remap.Target.Button 0, (Remap.getConfig ()).targets.[2])
@@ -657,8 +639,8 @@ let ``single scroll trigger conflict blocks save, suspends remap on trigger swit
         // Reloading under MiddleTrigger preserves config, keeps no load error, and stays suspended
         Remap.ForTests.reset ()
         Ctx.ForTests.setTrigger DataID.Middle
-        Remap.load ()
-        Assert.Equal(None, Remap.getLoadError ())
+        Ctx.ForTests.loadDevices ()
+        Assert.False(Remap.isConfigInvalid ())
         Assert.True((Remap.getConfig ()).enabled)
         Assert.Equal(Remap.Target.Disabled, (Remap.getConfig ()).targets.[0])
         Assert.Equal(Remap.Target.Button 0, (Remap.getConfig ()).targets.[2])
@@ -671,7 +653,7 @@ let ``single scroll trigger conflict blocks save, suspends remap on trigger swit
         Assert.False(Remap.isSuspendedByTriggerConflict ())
         Assert.Equal(None, Remap.getPausedMessage ())
     finally
-        cleanRemapFile ()
+        loadEmpty ()
 
 [<Fact>]
 let ``LR trigger resent remapped button is released on inputLost, exit, and when still queued`` () =
@@ -964,9 +946,10 @@ let ``after Pause, the LR trigger's button held as another button is released an
     Assert.True(noneSent 50)
 
 [<Fact>]
-let ``a Reload updates the open remap dialog: the trigger's conflict and the language, the edits kept`` () =
+let ``a Reload updates the open remap dialog: what was read and the language, the edits dropped`` () =
     // As --sendReloadProp: the properties file changed (the trigger and the language) and read again
-    // while the remap dialog of the menu is open with an edit that conflicts with the trigger
+    // while the remap dialog of the menu is open with an edit that conflicts with the trigger. The edit is
+    // dropped: compared with what is read, what was not touched would look edited.
     let runOnSta (action: unit -> unit) =
         let mutable err: exn option = None
         let t = new Thread(fun () ->
@@ -980,16 +963,14 @@ let ``a Reload updates the open remap dialog: the trigger's conflict and the lan
         | None -> ()
 
     reset DataID.Middle DataID.None
-    cleanRemapFile ()
-    let propertiesPath = Properties.getPath Properties.DEFAULT_DEF
+    deleteFiles ()
     let language = Ctx.getUILanguage ()
     let writeProperties (trigger: string) (lang: string) =
-        File.WriteAllLines(propertiesPath, [| "firstTrigger=" + trigger; "uiLanguage=" + lang |])
+        writeProfile DEFAULT [ "firstTrigger=" + trigger; "uiLanguage=" + lang ]
     writeProperties "MiddleTrigger" DataID.English
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
     // Enabled, nothing mapped: the edit below is the dialog's only
-    setRemap true []
+    writeRemap [ "enabled=true" ]
+    loadProfile DEFAULT
     DeviceForm.showHiddenForTests <- true
     try
         runOnSta (fun () ->
@@ -1005,16 +986,17 @@ let ``a Reload updates the open remap dialog: the trigger's conflict and the lan
                 Assert.Equal(Remap.conflictMessage 2, dlg.StatusText ())
 
                 writeProperties "RightDragTrigger" DataID.Japanese
+                writeRemap [ "enabled=true"; "x1=Right" ]
                 Assert.True(Ctx.ForTests.reloadProperties ())
                 Application.DoEvents ()
 
-                // No conflict any more: Apply enabled, the status in Japanese, the edit kept
-                Assert.True(dlg.ApplyEnabled ())
+                // What was read, nothing to apply, the texts in Japanese
+                Assert.False(dlg.IsDirty ())
+                Assert.False(dlg.ApplyEnabled ())
                 Assert.Equal("「適用」を押すと設定を保存して反映します", dlg.StatusText ())
                 let texts = dlg.ComboBoxBoundsAndTexts () |> Array.map (fun (t, _, _, _, _) -> t)
                 let ja (t: Remap.Target) = Locale.convRemapTarget DataID.Japanese (Remap.targetLabel t)
-                Assert.Equal(ja Remap.Target.Disabled, texts.[0])
-                Assert.Equal(ja (Remap.Target.Button 0), texts.[2])
+                Assert.Equal<string[]>([| ""; ""; ""; ja (Remap.Target.Button 1); "" |], texts)
             finally
                 (dlg :> IDisposable).Dispose())
     finally
@@ -1022,5 +1004,4 @@ let ``a Reload updates the open remap dialog: the trigger's conflict and the lan
         // The language as before for the other tests, and no file left
         writeProperties "RightDragTrigger" language
         Ctx.ForTests.reloadProperties () |> ignore
-        File.Delete(propertiesPath)
-        cleanRemapFile ()
+        loadEmpty ()

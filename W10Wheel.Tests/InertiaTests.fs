@@ -383,27 +383,16 @@ let ``what goes on is the speed just before the ball stopped, not an older one a
     let slower = total [ 10, 33; 20, 30 ]
     Assert.True(short = long && short = slower, sprintf "short %d, long %d, slower %d" short long slower)
 
-// The settings: the Default properties of the folder of the tests emptied (see StoreTests)
-
-let private loadEmpty () =
-    reset DataID.Middle DataID.None
-    for f in IO.Directory.GetFiles(Properties.USER_DIR) do
-        IO.File.SetAttributes(f, IO.FileAttributes.Normal)
-        IO.File.Delete(f)
-    Ctx.setSelectedProperties Properties.DEFAULT_DEF
-    Ctx.loadProperties ()
-
 let private reloadLines (lines: string list) =
-    IO.File.WriteAllText(Properties.getPath Properties.DEFAULT_DEF, String.Join("\r\n", lines) + "\r\n")
+    writeProfile DEFAULT lines
     Assert.True(Ctx.ForTests.reloadProperties ())
 
 let private settings () = Inertia.isEnabled (), Inertia.getStrength ()
 
 [<Fact>]
 let ``the settings are loaded, an invalid one is its default, and Reset sets them back`` () =
+    reset DataID.Middle DataID.None
     loadEmpty ()
-    Assert.Equal(Some "False", Ctx.ForTests.defaultSetting DataID.inertialScroll)
-    Assert.Equal(Some "5", Ctx.ForTests.defaultSetting DataID.inertialScrollStrength)
     Assert.Equal((false, 5), settings ())
 
     for s in [ 1; 10 ] do
@@ -417,9 +406,9 @@ let ``the settings are loaded, an invalid one is its default, and Reset sets the
     Ctx.ForTests.setBoolean DataID.inertialScroll true
     Ctx.ForTests.setNumber DataID.inertialScrollStrength 2
     Ctx.storeProperties ()
-    let text = IO.File.ReadAllText(Properties.getPath Properties.DEFAULT_DEF)
-    Assert.Contains("inertialScroll=True", text)
-    Assert.Contains("inertialScrollStrength=2", text)
+    let stored = storedSettings DEFAULT
+    Assert.Contains("inertialScroll=true", stored)
+    Assert.Contains("inertialScrollStrength=2", stored)
     Assert.True(Ctx.ForTests.reloadProperties ())
     Assert.Equal((true, 2), settings ())
 

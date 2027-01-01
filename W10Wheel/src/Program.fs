@@ -11,9 +11,9 @@ open System.Windows.Forms
 let private convLang msg =
     Ctx.convLang msg
 
-// Before loadProperties()
+// Before Ctx.applySettings
 let private convLangP msg =
-    Ctx.convLangWithProp msg
+    Ctx.convStartupLang msg
 
 let private messageDoubleLaunch () =
     MessageBox.Show(convLangP "W10Wheel is already running. This instance will exit.", convLangP "Error", MessageBoxButtons.OK, MessageBoxIcon.Error) |> ignore
@@ -24,9 +24,11 @@ let mutable private waitForLock = false
 let mutable private openSettings = false
 // Restarted from the remapping in the dialog of the devices (Ctx.OPEN_REMAPPING_ARG): it is opened again once running
 let mutable private openRemapping = false
+// The name of the profile given as the argument
+let mutable private profileArg: string option = None
 
 // The lock of the old instance is waited for after a restart (30 s at most): it is released when
-// the old one has exited (it stored the properties before starting this one, Ctx.restartAsAdminWith)
+// the old one has exited (it stored the settings before starting this one, Ctx.restartAsAdminWith)
 let private checkDoubleLaunch () =
     let rec tryLock (left: int) =
         PreventMultiInstance.tryLock() || (left > 0 && (Thread.Sleep(100); tryLock (left - 1)))
@@ -40,19 +42,22 @@ let private checkDoubleLaunch () =
     if not locked then
         messageDoubleLaunch()
         Environment.Exit(1)
-    elif waitForLock then
-        // Read again: the old instance may have stored a change after they were read (e.g. a number
-        // of the settings dialog, stored 300 ms after it)
-        Ctx.loadPropertiesFileOnly ()
+
+// Read after the lock: the old instance may have stored a change until then (e.g. a number of the
+// settings dialog, stored 300 ms after it), and one of an older version is not running any more when its
+// files are read
+let private readSettings () =
+    if not (Ctx.readSettings profileArg) then
+        Dialog.errorMessage (sprintf "%s: %s" (convLangP "The profile does not exist") profileArg.Value) (convLangP "Error")
 
 // Whether to restart as administrator (see MessageForm.askRestartAsAdmin: a dialog of its own, dark
 // as the settings dialog)
 let private askRestartAsAdmin (): bool =
-    let restart, dontAsk = MessageForm.askRestartAsAdmin convLangP Ctx.openReadmeWithProp
+    let restart, dontAsk = MessageForm.askRestartAsAdmin convLangP Ctx.openStartupReadme
     if dontAsk then Ctx.storeNoAdminCheck ()
     restart
 
-// Starts this program as administrator (UAC) with the selected properties (procArgv has checked
+// Starts this program as administrator (UAC) with the selected profile (readSettings has checked
 // the argument: Default if it does not exist, and the commands have exited). Before the hooks and
 // the tray icon: this instance exits at once if it has been started, and the new one waits for its
 // lock (see checkDoubleLaunch). Nothing to undo if not.
@@ -65,7 +70,7 @@ let private restartAsAdmin (): bool =
         false
 
 let private checkAdmin () =
-    if not (Ctx.isAdmin ()) && Ctx.isAdminCheckWithProp () && askRestartAsAdmin () && restartAsAdmin () then
+    if not (Ctx.isAdmin ()) && Ctx.isAdminCheckStored () && askRestartAsAdmin () && restartAsAdmin () then
         Environment.Exit(0)
 
 let private closeAll () =
@@ -118,25 +123,16 @@ let private getBool (sl: string list): bool =
             Environment.Exit(1)
             false
 
-// The errors of the arguments are shown in the language of the properties (Default: no other
-// is selected then)
-let private setSelectedProperties name =
-    // Selected by the name of their file (the case may differ)
-    match Properties.findName name with
-    | Some n -> Ctx.setSelectedProperties n
-    | None ->
-        Ctx.loadPropertiesFileOnly ()
-        Dialog.errorMessage (sprintf "%s: %s" (convLangP "Properties does not exist") name) (convLangP "Error")
-
+// The errors of the commands are shown in the language of Default
 let private unknownCommand name =
-    Ctx.loadPropertiesFileOnly ()
+    Ctx.peekLanguage None
     Dialog.errorMessage (sprintf "%s: %s" (convLangP "Unknown Command") name) (convLangP "Command Error")
     Environment.Exit(1)
 
 // --sendLoadProp without a name: not taken for Default (an argument forgotten would not be noticed)
 let private noPropertiesName () =
-    Ctx.loadPropertiesFileOnly ()
-    Dialog.errorMessage (convLangP "Specify the name of the properties") (convLangP "Command Error")
+    Ctx.peekLanguage None
+    Dialog.errorMessage (convLangP "Specify the name of the profile") (convLangP "Command Error")
     Environment.Exit(1)
 
 let private procArgv (argv: string[]) =
@@ -167,10 +163,10 @@ let private procArgv (argv: string[]) =
                     openRemapping <- true
                     r
                 | r -> r
-            rest |> List.tryHead |> Option.iter setSelectedProperties
+            profileArg <- List.tryHead rest
             None
         | name :: _ when name.StartsWith("--") -> unknownCommand name; None
-        | name :: _ -> setSelectedProperties name; None
+        | name :: _ -> profileArg <- Some name; None
         | _ -> None
 
     sent |> Option.iter (fun ok -> Environment.Exit(if ok then 0 else 1))
@@ -215,23 +211,22 @@ let main argv =
     Application.SetHighDpiMode(HighDpiMode.PerMonitorV2) |> ignore
     procArgv argv
 
-    Ctx.loadPropertiesFileOnly ()
+    Ctx.peekLanguage profileArg
     checkDoubleLaunch ()
+    readSettings ()
     checkAdmin ()
 
     initSetFunctions ()
 
-    // The input thread first: the hooks are installed on it (the load installs the keyboard hook),
+    // The input thread first: the hooks are installed on it (applySettings installs the keyboard hook),
     // with the window of RawInput (InputThread)
     InputThread.start (fun () -> RawInput.createWindow ())
 
-    Ctx.loadProperties ()
-    Remap.load ()
-    Ctx.loadDevices ()
+    Ctx.applySettings ()
     Ctx.setSystemTray ()
     match InputThread.invoke WinHook.setMouseHook with
     | Some(err) ->
-        // The keyboard hook (the load installed it) is removed before the error is shown: the trigger
+        // The keyboard hook (applySettings installed it) is removed before the error is shown: the trigger
         // key would be suppressed until it is closed
         InputThread.invoke WinHook.unhook
         Ctx.hideSystemTray ()

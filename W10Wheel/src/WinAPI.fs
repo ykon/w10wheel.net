@@ -356,6 +356,13 @@ extern nativeint GetAncestor(nativeint hWnd, uint32 gaFlags)
 [<DllImport("user32.dll")>]
 extern [<MarshalAs(UnmanagedType.Bool)>] bool IsWindowEnabled(nativeint hWnd)
 
+// The last active of a window and those it owns (e.g. a question over it)
+[<DllImport("user32.dll")>]
+extern nativeint GetLastActivePopup(nativeint hWnd)
+
+[<DllImport("user32.dll")>]
+extern [<MarshalAs(UnmanagedType.Bool)>] bool SetForegroundWindow(nativeint hWnd)
+
 // The window of this thread that has captured the mouse, 0 if none
 [<DllImport("user32.dll")>]
 extern nativeint GetCapture()
@@ -505,25 +512,12 @@ extern [<MarshalAs(UnmanagedType.Bool)>] bool DestroyIcon(nativeint hIcon)
 [<DllImport("user32.dll")>]
 extern nativeint SendMessage(nativeint hWnd, uint32 msg, nativeint wParam, nativeint lParam)
 
-// The file of new properties (Properties.NewFile)
-let GENERIC_WRITE = 0x40000000u
-let DELETE = 0x00010000u
-let CREATE_NEW = 1u
 let OPEN_EXISTING = 3u
 let FILE_SHARE_READ_WRITE = 3u
-let FILE_ATTRIBUTE_NORMAL = 0x80u
-let ERROR_FILE_EXISTS = 80
-let ERROR_ALREADY_EXISTS = 183
-let FILE_DISPOSITION_INFO_CLASS = 4
 
 // https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-createfilew
 [<DllImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, CharSet = CharSet.Unicode)>]
 extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string lpFileName, uint32 dwDesiredAccess, uint32 dwShareMode, nativeint lpSecurityAttributes, uint32 dwCreationDisposition, uint32 dwFlagsAndAttributes, nativeint hTemplateFile)
-
-// https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle
-// FILE_DISPOSITION_INFO: a BOOLEAN (DeleteFile)
-[<DllImport("kernel32.dll", SetLastError = true)>]
-extern [<MarshalAs(UnmanagedType.Bool)>] bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle hFile, int32 FileInformationClass, byte& lpFileInformation, uint32 dwBufferSize)
 
 // The resume and the unlock (SessionEvents)
 let DEVICE_NOTIFY_WINDOW_HANDLE = 0u

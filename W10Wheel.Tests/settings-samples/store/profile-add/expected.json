@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "pollTimeout": null,
+        "future": 1
+      },
+      "future": [
+        1
+      ],
+      "exclusions": [
+        5,
+        "C:\\Games\\game.exe"
+      ],
+      "hscroll": []
+    },
+    "テスト": {
+      "settings": {
+        "pollTimeout": null,
+        "future": 1
+      },
+      "future": [
+        1
+      ],
+      "exclusions": [
+        5,
+        "C:\\Games\\game.exe"
+      ],
+      "hscroll": []
+    }
+  }
+}

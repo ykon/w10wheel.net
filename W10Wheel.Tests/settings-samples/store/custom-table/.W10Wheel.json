@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "customAccelThreshold": "x",
+        "future": 1
+      }
+    }
+  }
+}

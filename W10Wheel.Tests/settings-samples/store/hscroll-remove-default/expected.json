@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {},
+      "hscroll": []
+    }
+  }
+}

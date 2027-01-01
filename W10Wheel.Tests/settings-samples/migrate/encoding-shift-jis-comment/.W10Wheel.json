@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "profiles": {
+    "Default": {
+      "settings": {
+        "pollTimeout": 300
+      }
+    }
+  }
+}

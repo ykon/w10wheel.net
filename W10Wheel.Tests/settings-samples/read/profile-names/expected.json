@@ -1,0 +1,57 @@
+{
+  "profiles": {
+    "Default": {
+      "settings": {}
+    },
+    "A": {
+      "settings": {}
+    },
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "settings": {}
+    },
+    "a.b": {
+      "settings": {}
+    },
+    "b": {
+      "settings": {
+        "pollTimeout": 300
+      }
+    },
+    "Test": {
+      "settings": {
+        "pollTimeout": 320
+      }
+    },
+    "test": {
+      "settings": {
+        "pollTimeout": 310
+      }
+    },
+    "テスト": {
+      "settings": {}
+    }
+  },
+  "names": [
+    "Default",
+    "A",
+    "a.b",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "b",
+    "Test",
+    "test",
+    "テスト"
+  ],
+  "find": {
+    "default": "Default",
+    "DEFAULT": "Default",
+    "test": "test",
+    "Test": "Test",
+    "TEST": "Test",
+    "B": "b",
+    "none": null,
+    "--x": null,
+    "a/b": null,
+    " ": null,
+    "": null
+  }
+}

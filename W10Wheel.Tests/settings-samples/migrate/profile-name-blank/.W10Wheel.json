@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "profiles": {
+    "Game": {
+      "settings": {
+        "pollTimeout": 400
+      }
+    }
+  }
+}

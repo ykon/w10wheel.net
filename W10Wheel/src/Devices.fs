@@ -290,7 +290,7 @@ type Info =
 // file), to be changed: e.g. its mapping can keep remapping from being turned on.
 let private isHidden (id: string) =
     DeviceSettings.sameId id "ROOT\\RDP_MOU"
-    && not (DeviceSettings.getEntries () |> Array.exists (fun e -> DeviceSettings.sameId e.id id))
+    && not (DeviceSettings.getDevices () |> Array.exists (fun d -> DeviceSettings.sameId d.id id))
 
 // The devices connected whose ID is known (those of the same ID as one), then those set and not
 // connected, in the order of their IDs
@@ -305,7 +305,7 @@ let list (): Info[] =
                 { id = id; path = Some path; isLastUsed = same |> Seq.exists (fun (_, h, _) -> h = lastUsed) })
             |> Array.ofSeq
         let others =
-            DeviceSettings.getEntries () |> Array.map (fun e -> e.id)
+            DeviceSettings.getDevices () |> Array.map (fun d -> d.id)
             |> Array.filter (fun id -> not (connected |> Array.exists (fun d -> DeviceSettings.sameId d.id id)))
             |> Array.map (fun id -> { id = id; path = None; isLastUsed = false })
         let byId = Array.sortWith (fun a b -> StringComparer.OrdinalIgnoreCase.Compare(a.id, b.id))

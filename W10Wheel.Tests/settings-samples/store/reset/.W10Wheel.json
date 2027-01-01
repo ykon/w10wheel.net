@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "remap": {
+    "enabled": true
+  },
+  "profiles": {
+    "Default": {
+      "future": 1,
+      "settings": {
+        "pollTimeout": 300,
+        "cursorChange": null,
+        "uiLanguage": "ja",
+        "customAccelTable": true,
+        "customAccelThreshold": [
+          1
+        ],
+        "customAccelMultiplier": [
+          2
+        ],
+        "future": 1
+      },
+      "programs": [
+        {
+          "program": "C:\\Apps\\app.exe"
+        },
+        5
+      ],
+      "exclusions": [
+        null,
+        "C:\\Games\\game.exe"
+      ],
+      "hscroll": []
+    },
+    "a": {
+      "settings": {
+        "pollTimeout": 300
+      }
+    }
+  }
+}

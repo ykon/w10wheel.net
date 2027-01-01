@@ -58,25 +58,25 @@ let private JapaneseMessage =
 
         "Failed mouse hook install", "マウスフックのインストールに失敗しました";
         "Failed keyboard hook install", "キーボードフックのインストールに失敗しました";
-        "Properties does not exist", "設定ファイルが存在しません";
+        "The profile does not exist", "プロファイルが存在しません";
         "Unknown Command", "不明なコマンド";
         "Command Error", "コマンドのエラー";
-        "Specify the name of the properties", "設定ファイル名を指定してください";
+        "Specify the name of the profile", "プロファイル名を指定してください";
 
         "Error", "エラー";
         "Stopped", "停止中";
         "Runnable", "実行中";
 
-        "Properties Name", "設定ファイル名";
-        "Add Properties", "設定ファイル追加";
-        "Contains characters not allowed in file names", "ファイル名に使えない文字が含まれています";
+        "Profile Name", "プロファイル名";
+        "Add Profile", "プロファイル追加";
+        "Contains characters that cannot be used", "使えない文字が含まれています";
         "Spaces at either end cannot be used", "前後に空白は使えません";
         "Cannot start with --", "先頭に -- は使えません";
         "Default cannot be used", "Default は使えません";
-        "Properties of this name already exist", "この名前の設定ファイルは既に存在します";
+        "The name is too long", "名前が長すぎます";
+        "A profile of this name already exists", "この名前のプロファイルは既に存在します";
         "OK", "OK";
         "Cancel", "キャンセル";
-        "Invalid Name", "無効な名前";
         "Name Error", "名前のエラー";
 
         "Settings...", "設定...";
@@ -118,15 +118,10 @@ let private JapaneseMessage =
         "Own mapping", "専用のリマップ";
         "No remapping", "リマップしない";
         "Last used device: {0}", "最後に使ったデバイス: {0}";
-        "The devices file contains invalid settings: this device is not remapped", "デバイスの設定のファイルに不正な値があります (このデバイスはリマップされません)";
-        "The devices file could not be read: only the common mapping can be changed", "デバイスの設定のファイルを読み込めませんでした (変更できるのは共通のリマップだけです)";
+        "The settings file contains invalid settings: this device is not remapped", "設定ファイルに不正な値があります (このデバイスはリマップされません)";
         "Nothing was applied.", "変更は何も反映されていません。";
-        "The mappings of the devices were saved and applied, but not the common mapping nor whether remapping is enabled.",
-            "デバイス別のリマップは保存して反映しました。共通のリマップと「リマップを有効にする」の変更は反映されていません。";
         "Click Apply to save and activate changes", "「適用」を押すと設定を保存して反映します";
-        "The changes could not be saved to the remap file", "リマップ設定ファイルに保存できませんでした";
-        "The remap file could not be read: remapping is disabled", "リマップ設定ファイルを読み込めませんでした (リマップは無効です)";
-        "The remap file contains invalid settings: remapping is disabled", "リマップ設定ファイルに不正な値があります (リマップは無効です)";
+        "Invalid remapping in the settings file: remapping is disabled", "設定ファイルのリマップに不正な値があります (リマップは無効です)";
         "Do you want to save your changes?", "設定した内容を保存しますか？";
         "Discard changes and close?", "変更を破棄して閉じますか？";
         "This configuration cannot be saved. Your changes will be lost.", "この設定は保存できないため、変更内容は失われます。";
@@ -136,13 +131,13 @@ let private JapaneseMessage =
         "Mouse trigger", "マウスのトリガー";
         "Enabled", "有効";
         "Changes are applied and saved at once", "変更はすぐに反映・保存されます";
-        "The properties file could not be read: changes are not saved", "設定ファイルを読み込めませんでした (変更は保存されません)";
-        "The changes could not be saved to the properties file", "設定ファイルに保存できませんでした";
+        "The settings file could not be read: changes are not saved", "設定ファイルを読み込めませんでした (変更は保存されません)";
+        "The changes could not be saved to the settings file", "設定ファイルに保存できませんでした";
         "The changes could not be saved", "変更を保存できませんでした";
-        "Switching loses the changes that could not be saved.", "切り替えると、保存できなかった変更は失われます。";
-        "Switch", "切り替える";
         "Restarting loses the changes that could not be saved.", "再起動すると、保存できなかった変更は失われます。";
-        "The properties file could not be read", "設定ファイルを読み込めませんでした";
+        "The settings file could not be read", "設定ファイルを読み込めませんでした";
+        "The settings file is of a newer version", "新しいバージョンの設定ファイルです";
+        "The settings file is of a newer version: changes are not saved", "新しいバージョンの設定ファイルです (変更は保存されません)";
         "Close", "閉じる";
         "Reset to defaults", "既定値に戻す";
         "Not used while Real Wheel Mode is enabled", "リアルホイールモードが有効な場合は使われません";
@@ -214,7 +209,7 @@ let private JapaneseMessage =
         "A move above this switches the direction (Switching)", "この値を超える移動で方向を切り替えます (切り替え)";
 
         "Trigger", "トリガー";
-        // The names of the mouse triggers stay English, as in the Readme and the properties
+        // The names of the mouse triggers stay English, as in the Readme and the settings file
         // (LRTrigger...): only what is in parentheses is translated
         "LR (Left <<-->> Right)", "LR (左 <<-->> 右)";
         "Left (Left -->> Right)", "Left (左 -->> 右)";
@@ -303,8 +298,8 @@ let private JapaneseMessage =
         "Not connected", "未接続";
         "Delete the settings of this device?", "このデバイスの設定を削除しますか？";
         "Devices of the same model are shown as one", "同じ機種のデバイスは1つにまとめて表示されます";
-        "The devices file could not be read: the devices cannot be changed", "デバイスの設定のファイルを読み込めませんでした (変更できません)";
-        "The changes could not be saved to the devices file", "デバイスの設定のファイルに保存できませんでした";
+        "The settings file could not be read: the devices cannot be changed", "設定ファイルを読み込めませんでした (変更できません)";
+        "The settings file is of a newer version: the devices cannot be changed", "新しいバージョンの設定ファイルです (変更できません)";
 
         "Program Settings", "プログラムごとの設定";
         "Settings by Program", "プログラムごとのスクロール設定";
@@ -319,8 +314,6 @@ let private JapaneseMessage =
         "Off", "オフ";
         "Custom", "指定する";
         "Speed", "速度";
-        "The program settings file could not be read: changes are not saved", "プログラムごとの設定のファイルを読み込めませんでした (変更は保存されません)";
-        "The changes could not be saved to the program settings file", "プログラムごとの設定のファイルに保存できませんでした";
 
         "Excluded Programs", "除外リスト";
         "Scrolling Disabled", "スクロール無効";
@@ -344,8 +337,6 @@ let private JapaneseMessage =
         "Programs", "プログラム";
         "These files are not programs (.exe): they were not added", "次のファイルはプログラム (.exe) ではないため、追加しませんでした";
         "... and {0} more", "... ほか {0} 件";
-        "The exclusions file could not be read: changes are not saved", "除外リストのファイルを読み込めませんでした (変更は保存されません)";
-        "The changes could not be saved to the exclusions file", "除外リストのファイルに保存できませんでした";
 
         "H-Scroll Compatibility", "横スクロール互換";
         "Horizontal Scroll by Scroll Bar", "スクロールバーで横スクロール";
@@ -353,10 +344,8 @@ let private JapaneseMessage =
         "Select programs for H-Scroll Compatibility", "横スクロール互換にするプログラムの選択";
         "The programs that do not scroll horizontally with the horizontal wheel (e.g. Explorer)\nThe horizontal scroll is sent to their scroll bars (WM_HSCROLL)",
             "横ホイールで横スクロールしないプログラムです (エクスプローラーなど)\n横スクロールをスクロールバーの操作 (WM_HSCROLL) として送ります";
-        "The H-Scroll Compatibility file could not be read: changes are not saved", "横スクロール互換のファイルを読み込めませんでした (変更は保存されません)";
-        "The changes could not be saved to the H-Scroll Compatibility file", "横スクロール互換のファイルに保存できませんでした";
 
-        "Properties", "設定ファイル";
+        "Profile", "プロファイル";
         "Reload", "再読み込み";
         "Open Dir", "フォルダを開く";
         "Add", "追加";
@@ -387,7 +376,7 @@ let private JapaneseMessage =
         "Could not check for updates", "更新を確認できませんでした";
         "Release page", "リリースのページ";
 
-        "Delete these properties?", "この設定ファイルを削除しますか？";
+        "Delete this profile?", "このプロファイルを削除しますか？";
         "Reset all the settings to their defaults?", "すべての設定を既定値に戻しますか？";
         "The language and the custom table are kept.", "言語とカスタムテーブルの内容は変わりません。";
 
