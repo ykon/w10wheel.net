@@ -519,7 +519,7 @@ let ``a reload releases the buttons held as remapped, also with nothing changed`
         assertSent [])
 
 [<Fact>]
-let ``a reload ends the wait of a double trigger, its device not used for scrolling any more`` () =
+let ``a reload ends the wait of a double trigger, its device turned off`` () =
     withReload DataID.LR [] [] (fun () ->
         eq Suppress (downBy BALL Left 10 10 1000)
         Assert.True(waitTimerRunning ())

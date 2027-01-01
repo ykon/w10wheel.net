@@ -206,7 +206,8 @@ type private Maps =
       suspendedBy: int option
       devices: DeviceMap[]
       byId: Dictionary<string, DeviceMap>
-      // The devices that W10Wheel is not used with (DeviceSettings.isExcluded): no mapping works on them
+      // The devices that W10Wheel is not used with (DeviceSettings.isExcluded), in upper case (idsOf): no
+      // mapping works on them
       excluded: Set<string>
       isAnyActive: bool }
 
@@ -351,7 +352,7 @@ let getDeviceStoppedMessage (first: string option): string option =
         let reasonOf (d: DeviceMap) =
             match d.stopped with
             | None -> None
-            | _ when DeviceSettings.isExcluded d.id -> None
+            | _ when maps.excluded.Contains(d.id.ToUpperInvariant()) -> None
             | Some(Stopped.ByTrigger b) -> Some(devicePausedFor (conflictMessage b))
             | Some(Stopped.NoButton msg) -> Some(devicePausedFor msg)
             | Some Stopped.InvalidFile -> Some(devicePausedFor "The settings file contains invalid settings")

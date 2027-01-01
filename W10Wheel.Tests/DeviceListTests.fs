@@ -5,7 +5,7 @@
  * Licensed under the MIT License.
  *)
 
-// The list of the devices used for scrolling in the dialog of the devices (DeviceForm), shown hidden and
+// The list of the devices turned on and off in the dialog of the devices (DeviceForm), shown hidden and
 // never activated (DeviceForm.showHiddenForTests)
 
 open System

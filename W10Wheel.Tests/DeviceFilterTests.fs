@@ -19,7 +19,7 @@ let private MOUSE_ID = @"HID\VID_0002&PID_0002&REV_0100"
 let private MIDDLE = "MiddleTrigger"
 let private LR = "LRTrigger"
 
-// Both connected, the mouse not used for scrolling
+// Both connected, the mouse turned off
 let private setup (trigger: string) =
     reset trigger DataID.None
     connect BALL BALL_ID
@@ -63,7 +63,7 @@ let ``with no device set, RawInput is registered in scroll mode only, and the ho
     Assert.Equal(0, rawTaken)
 
 [<Fact>]
-let ``RawInput is received always while a device is not used, not while paused`` () =
+let ``RawInput is received always while a device is turned off, not while paused`` () =
     setup MIDDLE
     Assert.Equal(always, rawRegistered)
     // Scroll mode does not change it
@@ -132,7 +132,7 @@ let ``the trigger works on the trackball, and is a button of the mouse, one afte
                                        takeAppLog () |> List.filter (fun (b, _) -> b = Middle))
 
 [<Fact>]
-let ``a device not known is used for scrolling`` () =
+let ``a device not known is taken to be turned on`` () =
     setup MIDDLE
     // Its ID cannot be read, or its input has no device (a touchpad)
     connectNamed (nativeint 303) None ""
@@ -593,7 +593,7 @@ let ``a down dropped has its up dropped with no device told apart any more`` () 
 // The devices
 
 [<Fact>]
-let ``the ID of a device is looked up on another thread, the device used for scrolling until then`` () =
+let ``the ID of a device is looked up on another thread, the device taken to be turned on until then`` () =
     reset MIDDLE DataID.None
     keepApart <- true
     connect MOUSE MOUSE_ID

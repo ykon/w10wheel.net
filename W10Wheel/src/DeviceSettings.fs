@@ -5,9 +5,10 @@
  * Licensed under the MIT License.
  *)
 
-// The settings of the devices (mice, trackballs...), common to all the profiles: which ones W10Wheel is
-// not used with (neither their triggers nor their mappings work), and their mappings (Remap). Those in
-// use, made of the settings file (Settings.getDevices: only the devices with some settings are in it).
+// The settings of the devices (mice, trackballs...), common to all the profiles: which ones are turned
+// off, W10Wheel not used with them (neither their triggers nor their mappings work), and their mappings
+// (Remap). Those in use, made of the settings file (Settings.getDevices: only the devices with some settings
+// are in it).
 
 open System
 open System.Collections.Generic

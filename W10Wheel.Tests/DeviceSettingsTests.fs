@@ -19,7 +19,7 @@ let private read (devices: string) =
     DeviceSettings.read (JsonNode.Parse(sprintf """{ "version": 1, "devices": %s }""" devices).AsObject())
 
 [<Fact>]
-let ``a device is used for scrolling unless its scroll is false`` () =
+let ``a device is turned on unless its scroll is false`` () =
     let isScroll (value: string) = (Assert.Single(read (sprintf """[ { "id": "A", "scroll": %s } ]""" value))).isScroll
     Assert.False(isScroll "false")
     for value in [ "true"; "null"; "0"; "\"false\""; "[]" ] do Assert.True(isScroll value, value)
@@ -33,7 +33,7 @@ let ``only the texts of the mapping that are set are kept, any value as a text``
     Assert.Equal<DeviceSettings.Device[]>(expected, devices)
 
 [<Fact>]
-let ``the devices not used for scrolling are found by their ID in any case`` () =
+let ``the devices turned off are found by their ID in any case`` () =
     reset DataID.Middle DataID.None
     Assert.False(DeviceSettings.hasExcluded ())
     setDevices [ "[" + A + "]"; "scroll=false"; "[" + B + "]"; "remap=none" ]

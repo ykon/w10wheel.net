@@ -874,5 +874,5 @@ let setDevices (lines: string list) =
     InputThread.invoke (fun () ->
         DeviceSettings.apply (DeviceSettings.read (Settings.getDocument ()))
         Remap.devicesChanged ())
-// The devices not used for scrolling
+// The devices turned off
 let setExcluded (ids: string list) = setDevices (ids |> List.collect (fun id -> [ sprintf "[%s]" id; "scroll=false" ]))

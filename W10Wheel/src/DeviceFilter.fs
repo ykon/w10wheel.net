@@ -99,7 +99,7 @@ let private up (button: int) (device: nativeint): Action =
         | Dropped _ -> Action.Drop
         | _ -> Action.Pass
 
-// Also with no device told apart any more, while a button of one that was not used is pressed
+// Also with no device told apart any more, while a button of one turned off is pressed
 let actionOfButton (button: int) (isDown: bool) (info: HookInfo) (device: nativeint): Action =
     let isPressedByOthers () = ofOthers |> Array.exists (fun p -> p <> NotPressed)
     if isInjected info then
