@@ -29,10 +29,12 @@ type Config =
 type Choice = Common | Own | Off
 
 // Why the mapping of a device does not work: the trigger takes one of its buttons (it works again with
-// another trigger), or what is in the file is not valid (until it is applied again)
+// another trigger), it leaves no left or right button (applied while it was not checked, or changed in the
+// file: the message of validate), or a value of it in the file is not valid (both until it is applied again)
 [<RequireQualifiedAccess>]
 type Stopped =
     | ByTrigger of button: int
+    | NoButton of string
     | InvalidFile
 
 // A device that does not use the common mapping (DeviceSettings), by its hardware ID
@@ -126,12 +128,18 @@ let triggerButtons = [| 2; 3; 4 |]
 let conflictMessage (button: int): string =
     sprintf "%s conflicts with the trigger" (buttonLabel button)
 
-let pausedMessage (button: int): string =
-    sprintf "Remapping is paused: %s" (conflictMessage button)
+let private pausedFor (reason: string): string = sprintf "Remapping is paused: %s" reason
+let pausedMessage (button: int): string = pausedFor (conflictMessage button)
 
-// The same for the mapping of a device
-let devicePausedMessage (button: int): string =
-    sprintf "The mapping of a device is paused: %s" (conflictMessage button)
+// The same for the mapping of a device, not that of which
+let private devicePausedFor (reason: string): string = sprintf "The mapping of a device is paused: %s" reason
+
+// Why the mapping of the device shown does not work
+let stoppedMessage (stopped: Stopped): string =
+    match stopped with
+    | Stopped.ByTrigger button -> pausedMessage button
+    | Stopped.NoButton msg -> pausedFor msg
+    | Stopped.InvalidFile -> "The settings file contains invalid settings: this device is not remapped"
 
 let rec private validateWithConsumed (consumed: int option) (targets: Target[]): string option =
     if isNull targets || targets.Length <> BUTTON_COUNT then
@@ -245,22 +253,21 @@ let setMapsChanged (f: unit -> unit) = mapsChanged <- f
 
 let private hasMapping (targets: Target[]) = Array.exists ((<>) Target.NoChange) targets
 
-// Left and Right are looked for only while remapping is on, as in the file of the common mapping
-let private isInvalidMapping (enabled: bool) (targets: Target[]) (hasInvalidValue: bool): bool =
-    hasInvalidValue || (enabled && (validateWithConsumed None targets).IsSome)
-
-// That of a device that W10Wheel is not used with is kept, but does not work: the trigger does not stop it
+// That of a device that W10Wheel is not used with is kept, but does not work. Left and Right are looked for
+// only while remapping is on, and W10Wheel is used with the device.
 let internal deviceMapOf (enabled: bool) (d: DeviceSettings.Device): DeviceMap option =
     let struct (choice, targets, hasInvalidValue) = readDevice d
     if choice = Choice.Common then
         None
     else
-        let isInvalid = isInvalidMapping enabled targets hasInvalidValue
-        let consumed = currentConsumed ()
         let stopped =
-            if isInvalid then Some Stopped.InvalidFile
-            elif enabled && d.isScroll && (validateWithConsumed consumed targets).IsSome then Some(Stopped.ByTrigger consumed.Value)
-            else None
+            if hasInvalidValue then Some Stopped.InvalidFile
+            elif not (enabled && d.isScroll) then None
+            else
+                match validateWithConsumed None targets, currentConsumed () with
+                | Some msg, _ -> Some(Stopped.NoButton msg)
+                | None, Some button when (validate targets).IsSome -> Some(Stopped.ByTrigger button)
+                | _ -> None
         Some { id = d.id; choice = choice; targets = targets; hasInvalidValue = hasInvalidValue; stopped = stopped
                isActive = enabled && d.isScroll && stopped.IsNone && hasMapping targets }
 
@@ -332,8 +339,21 @@ let getPausedMessage (): string option =
 let getDevicePausedMessage (): string option =
     State.Maps.devices |> Array.tryPick (fun d ->
         match d.stopped with
-        | Some(Stopped.ByTrigger b) -> Some(devicePausedMessage b)
+        | Some(Stopped.ByTrigger b) -> Some(devicePausedFor (conflictMessage b))
         | _ -> None)
+
+// The same for whatever stops one of them, while remapping is on and W10Wheel is used with the device
+let getDeviceStoppedMessage (): string option =
+    let maps = State.Maps
+    if not maps.common.enabled then None
+    else
+        maps.devices |> Array.tryPick (fun d ->
+            match d.stopped with
+            | None -> None
+            | _ when DeviceSettings.isExcluded d.id -> None
+            | Some(Stopped.ByTrigger b) -> Some(devicePausedFor (conflictMessage b))
+            | Some(Stopped.NoButton msg) -> Some(devicePausedFor msg)
+            | Some Stopped.InvalidFile -> Some(devicePausedFor "The settings file contains invalid settings"))
 
 // Fast path for the hook thread: no allocation when inactive or non-admin. Any of the mappings.
 let isActive (): bool =

@@ -562,6 +562,54 @@ let ``an error of a device turned off does not hold back the changes of the othe
             Assert.False(d.ApplyEnabled ())))
 
 [<Fact>]
+let ``why the mapping of a device turned on does not work is told on both tabs`` () =
+    let HINT = "Changes are applied and saved at once"
+    let check (common: string list) (lines: string list) (apply: DeviceForm.DeviceDialog -> unit) (inList: string) (inRemap: string) =
+        withFiles DataID.LR common (section BALL_ID :: lines) (fun () ->
+            withDialog (fun d ->
+                select d 1
+                let turn (isOn: bool) =
+                    Ctx.ForTests.setDeviceScroll BALL_ID isOn
+                    pump ()
+                turn false
+                apply d
+                Assert.Equal(TURNED_OFF, d.StatusText ())
+                Assert.Equal(HINT, d.ListStatusText ())
+                turn true
+                for text in [ inList; inRemap ] do Assert.NotEqual<string>(text, Locale.convLang DataID.Japanese text)
+                Assert.Equal(inRemap, d.StatusText ())
+                Assert.Equal(inList, d.ListStatusText ())
+                turn false
+                Assert.Equal(HINT, d.ListStatusText ())))
+    // Applied while it is off
+    withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+        withDialog (fun d ->
+            select d 1
+            choose d OWN
+            d.SelectTarget left (Remap.Target.Button right)
+            Ctx.ForTests.setDeviceScroll BALL_ID false
+            pump ()
+            Assert.True(d.TryApply ())
+            Ctx.ForTests.setDeviceScroll BALL_ID true
+            pump ()
+            Assert.Equal("The mapping of a device is paused: No Left button", d.ListStatusText ())
+            Assert.Equal("Remapping is paused: No Left button", d.StatusText ())))
+    let enable (d: DeviceForm.DeviceDialog) =
+        d.EnabledCheck.Checked <- true
+        Assert.True(d.TryApply ())
+        pump ()
+    for target, missing in [ "left=Right", "No Left button"; "right=Left", "No Right button" ] do
+        check [ "enabled=false" ] [ "remap=own"; target ] enable
+              (sprintf "The mapping of a device is paused: %s" missing) (sprintf "Remapping is paused: %s" missing)
+    check [ "enabled=true" ] [ "remap=own"; "left=Disabled"; "right=Disabled" ] ignore
+          "The mapping of a device is paused: No Left or Right button" "Remapping is paused: No Left or Right button"
+    check [ "enabled=true" ] [ "remap=own"; "right=Midle" ] ignore
+          "The mapping of a device is paused: The settings file contains invalid settings"
+          "The settings file contains invalid settings: this device is not remapped"
+    // Nothing is remapped
+    check [ "enabled=false" ] [ "remap=own"; "left=Right" ] ignore HINT APPLY_TEXT
+
+[<Fact>]
 let ``the texts are changed with the language, the dialog as wide whatever is shown`` () =
     withFiles DataID.LR [ "enabled=true" ] ballOwn (fun () ->
         withDialogIn DataID.Japanese (fun d ->

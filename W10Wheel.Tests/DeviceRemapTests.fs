@@ -356,7 +356,7 @@ let ``a device whose settings are not valid is not remapped, the common mapping 
           section "ID3"; "remap=own"; "left=Right" ] (fun () ->
         Assert.Equal(Some Remap.Stopped.InvalidFile, stopped BALL_ID)
         Assert.True((deviceMap BALL_ID).hasInvalidValue)
-        Assert.Equal(Some Remap.Stopped.InvalidFile, stopped "ID3")
+        Assert.Equal(Some(Remap.Stopped.NoButton "No Left button"), stopped "ID3")
         Assert.False((deviceMap "ID3").hasInvalidValue)
         // The choice not valid: as if not set
         Assert.Equal(2, (Remap.getDevices ()).Length)

@@ -353,9 +353,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             | Some id when shownChoice () <> Remap.Choice.Common ->
                 if isChanged id then None
                 else
-                    appliedOf id |> Option.bind (fun d -> d.stopped) |> Option.map (function
-                        | Remap.Stopped.ByTrigger b -> Remap.pausedMessage b
-                        | Remap.Stopped.InvalidFile -> "The settings file contains invalid settings: this device is not remapped")
+                    appliedOf id |> Option.bind (fun d -> d.stopped) |> Option.map Remap.stoppedMessage
             | _ -> if isCommonDirty () then None else Remap.getPausedMessage ()
 
     // An error is that of the mapping shown first, else with the name of its device: as shown, and whole
@@ -413,8 +411,8 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         let warning =
             if not (isChangeable ()) then loadErrorText ()
             elif (Settings.getStoreError ()).IsSome then Some NOT_SAVED
-            // A device turned on again: the trigger takes a button of its mapping
-            elif isAdmin () then Remap.getDevicePausedMessage ()
+            // A device turned on again: its mapping does not work (e.g. the trigger takes a button of it)
+            elif isAdmin () then Remap.getDeviceStoppedMessage ()
             else None
         match warning with
         | Some text -> showNote listStatusIcon listStatusLabel setListStatusIcon NoteKind.Warning (conv text)
