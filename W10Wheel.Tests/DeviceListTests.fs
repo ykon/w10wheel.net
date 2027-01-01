@@ -510,6 +510,33 @@ let ``the mapping of a device stopped by the trigger is told where it was stoppe
         Assert.Equal<string list>(own, storedDevices ()))
 
 [<Fact>]
+let ``with several mappings stopped, that of the device turned on last is told`` () =
+    let HINT = "Changes are applied and saved at once"
+    let told (reason: string) = "The mapping of a device is paused: " + reason
+    let CONFLICT, NO_RIGHT = told "Middle Button conflicts with the trigger", told "No Right button"
+    // The ball is stopped by the trigger, the mouse is turned off
+    withDialog (fun () ->
+                    both ()
+                    writeRemap [ "enabled=true" ]
+                    writeDevices [ sprintf "[%s]" BALL_ID; "remap=own"; "left=Middle"; "middle=Left"
+                                   sprintf "[%s]" MOUSE_ID; "remap=own"; "right=Left"; "scroll=false" ]) (fun d ->
+        let flip (index: int) (expected: string) =
+            flip d index
+            pumpList ()
+            Assert.Equal(expected, d.ListStatusText ())
+        pumpList ()
+        Assert.Equal(CONFLICT, d.ListStatusText ())
+        flip 1 NO_RIGHT
+        flip 0 NO_RIGHT
+        flip 0 CONFLICT
+        // The one turned on last does not hide the other once it is turned off
+        flip 0 NO_RIGHT
+        flip 1 HINT
+        flip 0 CONFLICT
+        flip 1 NO_RIGHT
+        flip 1 CONFLICT)
+
+[<Fact>]
 let ``the devices are not among the settings of the properties`` () =
     withDialog both (fun d ->
         let settings = Ctx.ForTests.settingsDialog ()

@@ -219,7 +219,12 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
     // A row of the list whose button was pressed (set below)
     let mutable removeRow: string -> unit = ignore
-    let deviceList = DeviceList.DeviceList(setScroll, (fun id -> removeRow id), fonts.SetSmall, cardColor)
+    // The device turned on last, since the dialog was opened: if its mapping is stopped, that is told first
+    let mutable turnedOn: string option = None
+    let turn (id: string) (isOn: bool) =
+        if isOn then turnedOn <- Some id
+        setScroll id isOn
+    let deviceList = DeviceList.DeviceList(turn, (fun id -> removeRow id), fonts.SetSmall, cardColor)
 
     let withRefreshing f =
         refreshing <- true
@@ -412,7 +417,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
             if not (isChangeable ()) then loadErrorText ()
             elif (Settings.getStoreError ()).IsSome then Some NOT_SAVED
             // A device turned on again: its mapping does not work (e.g. the trigger takes a button of it)
-            elif isAdmin () then Remap.getDeviceStoppedMessage ()
+            elif isAdmin () then Remap.getDeviceStoppedMessage turnedOn
             else None
         match warning with
         | Some text -> showNote listStatusIcon listStatusLabel setListStatusIcon NoteKind.Warning (conv text)
@@ -570,6 +575,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     let setOpen (b: bool) =
         isOpen <- b
         if b then
+            turnedOn <- None
             DeviceNames.askAgain ()
             Devices.setChanged (Some(fun () ->
                 InputThread.postUI (fun () -> if not form.IsDisposed && form.Visible && not later.Enabled then later.Start())))

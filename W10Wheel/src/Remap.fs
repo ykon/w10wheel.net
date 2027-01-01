@@ -342,18 +342,22 @@ let getDevicePausedMessage (): string option =
         | Some(Stopped.ByTrigger b) -> Some(devicePausedFor (conflictMessage b))
         | _ -> None)
 
-// The same for whatever stops one of them, while remapping is on and W10Wheel is used with the device
-let getDeviceStoppedMessage (): string option =
+// The same for whatever stops one of them, while remapping is on and W10Wheel is used with the device. With
+// several stopped, that of the device of an ID first.
+let getDeviceStoppedMessage (first: string option): string option =
     let maps = State.Maps
     if not maps.common.enabled then None
     else
-        maps.devices |> Array.tryPick (fun d ->
+        let reasonOf (d: DeviceMap) =
             match d.stopped with
             | None -> None
             | _ when DeviceSettings.isExcluded d.id -> None
             | Some(Stopped.ByTrigger b) -> Some(devicePausedFor (conflictMessage b))
             | Some(Stopped.NoButton msg) -> Some(devicePausedFor msg)
-            | Some Stopped.InvalidFile -> Some(devicePausedFor "The settings file contains invalid settings"))
+            | Some Stopped.InvalidFile -> Some(devicePausedFor "The settings file contains invalid settings")
+        let isFirst (d: DeviceMap) = first |> Option.exists (DeviceSettings.sameId d.id)
+        maps.devices |> Array.tryFind isFirst |> Option.bind reasonOf
+        |> Option.orElseWith (fun () -> Array.tryPick reasonOf maps.devices)
 
 // Fast path for the hook thread: no allocation when inactive or non-admin. Any of the mappings.
 let isActive (): bool =
