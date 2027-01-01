@@ -768,7 +768,7 @@ let move (info: HookInfo) =
 // While the devices are told apart (Devices.isFiltering), the moves of scroll mode and of the double
 // trigger's wait are held back in the hook (holdMove), suppressed: whose they are is known only at the
 // WM_INPUT of the next move, which comes after the hook. Decided then, all at once (judgeHeldMoves):
-// those of a device used for scrolling do what move does, the others nothing. Not one by one: several
+// those of a device turned on do what move does, the others nothing. Not one by one: several
 // moves can come as one WM_INPUT. Kept: whether there are some, their distances from the start point
 // (addDragMove), and the scroll mode or the wait they were in: they are dropped once it has ended.
 let mutable private isMoveHeld = false
@@ -794,7 +794,7 @@ let holdMove (info: HookInfo) =
         heldX <- heldX + x
         heldY <- heldY + y
 
-// scrolls: they are of a device used for scrolling
+// scrolls: they are of a device turned on
 let judgeHeldMoves (scrolls: bool) =
     if isMoveHeld then
         let distance = struct (heldX, heldY)

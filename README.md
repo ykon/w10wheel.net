@@ -175,7 +175,7 @@ With **Send MiddleClick** on, pressing the trigger Middle, X1 or X2 while holdin
 
 ### Choosing the devices
 
-If you use more than one mouse, trackball or other pointing device, you can choose which ones scroll. Choose **Device Settings...** in the tray menu, and on the **Target Devices** tab, turn off the device that you do not want to scroll with: its buttons are no longer triggers and work as usual.
+If you use more than one mouse, trackball or other pointing device, you can choose which ones to use with W10Wheel. Choose **Device Settings...** in the tray menu, and on the **Target Devices** tab, turn off the others. Triggers and remapping do not work on a device that is turned off: its buttons work as usual.
 
 - Move a device to find it in the list: it is marked **In use**. Wireless ones are often shown by the name of their receiver.
 - A device with settings stays in the list as **Not connected** after you unplug it. If you no longer use it, **Delete** removes its settings, including its button remapping.
@@ -249,6 +249,7 @@ All the devices use the **Common mapping** at first. To change this for a device
 **Apply** saves the changes for all the devices at once. To remap one device only, leave the common mapping blank and choose **Own mapping** for that device.
 
 - Each device needs its own Left and Right. Do not assign them only to buttons that the device does not have: you would not be able to click with it.
+- A device turned off in [Target Devices](#choosing-the-devices) is not remapped. Its mapping is kept, and works again when you turn the device on.
 - If the trigger takes the Left or Right of a device's own mapping, only the remapping of that device is paused.
 - See [Choosing the devices](#choosing-the-devices) for how to find a device in the list. Devices of the same model cannot be set separately.
 

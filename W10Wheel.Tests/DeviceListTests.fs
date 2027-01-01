@@ -5,7 +5,7 @@
  * Licensed under the MIT License.
  *)
 
-// The list of the devices used for scrolling in the dialog of the devices (DeviceForm), shown hidden and
+// The list of the devices turned on and off in the dialog of the devices (DeviceForm), shown hidden and
 // never activated (DeviceForm.showHiddenForTests)
 
 open System
@@ -491,7 +491,7 @@ let ``the mapping of a device stopped by the trigger is told where it was stoppe
         let isTold () =
             pumpList ()
             all settings.Form |> Seq.exists (fun c -> c :? Label && c.Visible && c.Text.Replace("\n", " ") = PAUSED)
-        // Not used for scrolling: the trigger does not take its button
+        // Turned off: its mapping does not work, it is not told as paused
         Assert.NotEqual(PAUSED, d.ListStatusText ())
         Assert.False(isTold ())
         flip d 1
@@ -508,6 +508,33 @@ let ``the mapping of a device stopped by the trigger is told where it was stoppe
         Assert.NotEqual(PAUSED, d.ListStatusText ())
         Assert.False(isTold ())
         Assert.Equal<string list>(own, storedDevices ()))
+
+[<Fact>]
+let ``with several mappings stopped, that of the device turned on last is told`` () =
+    let HINT = "Changes are applied and saved at once"
+    let told (reason: string) = "The mapping of a device is paused: " + reason
+    let CONFLICT, NO_RIGHT = told "Middle Button conflicts with the trigger", told "No Right button"
+    // The ball is stopped by the trigger, the mouse is turned off
+    withDialog (fun () ->
+                    both ()
+                    writeRemap [ "enabled=true" ]
+                    writeDevices [ sprintf "[%s]" BALL_ID; "remap=own"; "left=Middle"; "middle=Left"
+                                   sprintf "[%s]" MOUSE_ID; "remap=own"; "right=Left"; "scroll=false" ]) (fun d ->
+        let flip (index: int) (expected: string) =
+            flip d index
+            pumpList ()
+            Assert.Equal(expected, d.ListStatusText ())
+        pumpList ()
+        Assert.Equal(CONFLICT, d.ListStatusText ())
+        flip 1 NO_RIGHT
+        flip 0 NO_RIGHT
+        flip 0 CONFLICT
+        // The one turned on last does not hide the other once it is turned off
+        flip 0 NO_RIGHT
+        flip 1 HINT
+        flip 0 CONFLICT
+        flip 1 NO_RIGHT
+        flip 1 CONFLICT)
 
 [<Fact>]
 let ``the devices are not among the settings of the properties`` () =

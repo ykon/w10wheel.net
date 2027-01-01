@@ -112,6 +112,14 @@ let private JapaneseMessage =
         "The mapping of a device is paused: Middle Button conflicts with the trigger", "専用のリマップを停止中: 中ボタンはトリガーと競合しています";
         "The mapping of a device is paused: X1 Button conflicts with the trigger", "専用のリマップを停止中: X1 ボタンはトリガーと競合しています";
         "The mapping of a device is paused: X2 Button conflicts with the trigger", "専用のリマップを停止中: X2 ボタンはトリガーと競合しています";
+        // Remap.stoppedMessage and Remap.getDeviceStoppedMessage
+        "Remapping is paused: No Left or Right button", "リマップ停止中: 左/右ボタンが存在しません";
+        "Remapping is paused: No Left button", "リマップ停止中: 左ボタンが存在しません";
+        "Remapping is paused: No Right button", "リマップ停止中: 右ボタンが存在しません";
+        "The mapping of a device is paused: No Left or Right button", "専用のリマップを停止中: 左/右ボタンが存在しません";
+        "The mapping of a device is paused: No Left button", "専用のリマップを停止中: 左ボタンが存在しません";
+        "The mapping of a device is paused: No Right button", "専用のリマップを停止中: 右ボタンが存在しません";
+        "The mapping of a device is paused: The settings file contains invalid settings", "専用のリマップを停止中: 設定ファイルに不正な値があります";
         "Device", "デバイス";
         "Remapping", "リマップ";
         "Common mapping", "共通のリマップ";
@@ -291,9 +299,10 @@ let private JapaneseMessage =
         "Switching threshold", "切り替え閾値";
         
         "Target Devices", "対象のデバイス";
-        "Devices Used for Scrolling", "スクロールに使うデバイス";
-        "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers",
-            "マウスやトラックボールなどのデバイスです\nオフのデバイスのボタンはトリガーになりません";
+        "Devices Used with W10Wheel", "W10Wheel を使うデバイス";
+        "Mice, trackballs and other pointing devices\nTriggers and remapping do not work on a device turned off",
+            "マウスやトラックボールなどのデバイスです\nオフのデバイスでは、トリガーもリマップも働きません";
+        "Turned off in Target Devices", "「対象のデバイス」でオフになっています";
         "In use", "使用中";
         "Not connected", "未接続";
         "Delete the settings of this device?", "このデバイスの設定を削除しますか？";

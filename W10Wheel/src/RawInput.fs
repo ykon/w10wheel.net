@@ -14,7 +14,7 @@ let setSendWheelRaw f =
     sendWheelRaw <- f
 
 // Told of each mouse input (its time) before its move is used: whether it is (DeviceFilter: not that of
-// a device not used for scrolling)
+// a device turned off)
 let mutable private received: uint32 -> Host.RawMouse -> bool = (fun _ _ -> true)
 
 let setReceived f =

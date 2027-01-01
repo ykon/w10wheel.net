@@ -188,7 +188,7 @@ let ``the values used are those of the samples`` (sample: string) =
                 let remap, targets =
                     match Remap.deviceMapOf isOn device with
                     | None -> "common", []
-                    | Some { stopped = Some Remap.Stopped.InvalidFile } -> "invalid", []
+                    | Some { stopped = Some(Remap.Stopped.InvalidFile | Remap.Stopped.NoButton _) } -> "invalid", []
                     | Some { choice = Remap.Choice.Off } -> "none", []
                     | Some d -> "own", targetsNode d.targets
                 yield obj' ([ "id", str device.id; "scroll", (JsonValue.Create device.isScroll :> JsonNode); "remap", str remap ] @ targets) |]

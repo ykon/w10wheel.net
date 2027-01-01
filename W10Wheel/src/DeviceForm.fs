@@ -115,7 +115,7 @@ type private Tabs() as this =
 type Tab = Devices = 0 | Remapping = 1
 
 // convTarget: the texts of the remap targets (Locale.convRemapTarget), apart from conv; setScroll:
-// whether the device of an ID is used for scrolling, set by the user; onApplied: a remapping applied;
+// whether W10Wheel is used with the device of an ID, set by the user; onApplied: a remapping applied;
 // removeDevice: the settings of a device not connected removed by the user, whether they were (asked
 // first, over the dialog)
 type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin: unit -> bool,
@@ -205,6 +205,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
     let NOT_SAVED = "The changes could not be saved to the settings file"
     let INVALID_REMAPPING = "Invalid remapping in the settings file: remapping is disabled"
+    let TURNED_OFF = "Turned off in Target Devices"
     // The last Apply could not be written, and there are changes left
     let mutable notSaved = false
     // The writes of the settings file then (Settings.getWrites)
@@ -218,7 +219,12 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
     // A row of the list whose button was pressed (set below)
     let mutable removeRow: string -> unit = ignore
-    let deviceList = DeviceList.DeviceList(setScroll, (fun id -> removeRow id), fonts.SetSmall, cardColor)
+    // The device turned on last, since the dialog was opened: if its mapping is stopped, that is told first
+    let mutable turnedOn: string option = None
+    let turn (id: string) (isOn: bool) =
+        if isOn then turnedOn <- Some id
+        setScroll id isOn
+    let deviceList = DeviceList.DeviceList(turn, (fun id -> removeRow id), fonts.SetSmall, cardColor)
 
     let withRefreshing f =
         refreshing <- true
@@ -296,6 +302,9 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         | _ -> false
     let changedDevices (): string list = drafts.Keys |> Seq.filter isChanged |> List.ofSeq
 
+    // The device shown is turned off on the first tab: its mapping does not work, and is only looked at
+    let isShownOff () = selected |> Option.exists DeviceSettings.isExcluded
+
     let shownChoice () =
         match selected with
         | Some id -> (draftOf id).choice
@@ -343,15 +352,13 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
 
     // The state of the mapping shown, if it is as applied: why it does not work
     let stoppedText (): string option =
-        if isEnabledDirty () then None
+        if isEnabledDirty () || isShownOff () then None
         else
             match selected with
             | Some id when shownChoice () <> Remap.Choice.Common ->
                 if isChanged id then None
                 else
-                    appliedOf id |> Option.bind (fun d -> d.stopped) |> Option.map (function
-                        | Remap.Stopped.ByTrigger b -> Remap.pausedMessage b
-                        | Remap.Stopped.InvalidFile -> "The settings file contains invalid settings: this device is not remapped")
+                    appliedOf id |> Option.bind (fun d -> d.stopped) |> Option.map Remap.stoppedMessage
             | _ -> if isCommonDirty () then None else Remap.getPausedMessage ()
 
     // An error is that of the mapping shown first, else with the name of its device: as shown, and whole
@@ -375,7 +382,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         // The devices can be chosen to look at their settings while they cannot be changed
         let canChange = isAdmin () && isChangeable ()
         enabledCheck.Enabled <- canChange
-        let changeable = canChange && enabledCheck.Checked
+        let changeable = canChange && enabledCheck.Checked && not (isShownOff ())
         mappingCombo.Enabled <- changeable
         let editable = changeable && (selected.IsNone || shownChoice () = Remap.Choice.Own)
         for cb in combos do cb.Enabled <- editable
@@ -400,6 +407,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         keepingOnScreen form (fun () ->
             match warning with
             | Some(text, _) -> showNote statusIcon statusLabel setStatusIcon NoteKind.Warning text
+            | None when isShownOff () -> showNote statusIcon statusLabel setStatusIcon NoteKind.Info (conv TURNED_OFF)
             | None -> showNote statusIcon statusLabel setStatusIcon NoteKind.Plain (conv "Click Apply to save and activate changes")
             fitTabs ())
 
@@ -408,8 +416,8 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
         let warning =
             if not (isChangeable ()) then loadErrorText ()
             elif (Settings.getStoreError ()).IsSome then Some NOT_SAVED
-            // A device used for scrolling again: the trigger takes a button of its mapping
-            elif isAdmin () then Remap.getDevicePausedMessage ()
+            // A device turned on again: its mapping does not work (e.g. the trigger takes a button of it)
+            elif isAdmin () then Remap.getDeviceStoppedMessage turnedOn
             else None
         match warning with
         | Some text -> showNote listStatusIcon listStatusLabel setListStatusIcon NoteKind.Warning (conv text)
@@ -567,6 +575,7 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
     let setOpen (b: bool) =
         isOpen <- b
         if b then
+            turnedOn <- None
             DeviceNames.askAgain ()
             Devices.setChanged (Some(fun () ->
                 InputThread.postUI (fun () -> if not form.IsDisposed && form.Visible && not later.Enabled then later.Start())))
@@ -584,7 +593,8 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                    "No Left button"
                    "No Right button"
                    NOT_SAVED
-                   INVALID_REMAPPING |]
+                   INVALID_REMAPPING
+                   TURNED_OFF |]
                 (Remap.triggerButtons |> Array.collect (fun b -> [| Remap.conflictMessage b; Remap.pausedMessage b |]))
         // The width the status row takes with each text and its icon, as laid out (the text and the
         // icon are set again by updateState after): the dialog does not widen when one is shown. The
@@ -622,8 +632,8 @@ type DeviceDialog(conv: string -> string, convTarget: string -> string, isAdmin:
                     for l in [ explanationLabel; sameLabel; listStatusLabel ] do fonts.SetSmall l
                     devicePage.Text <- conv "Target Devices"
                     remapPage.Text <- conv "Remapping"
-                    headingLabel.Text <- conv "Devices Used for Scrolling"
-                    explanationLabel.Text <- conv "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers"
+                    headingLabel.Text <- conv "Devices Used with W10Wheel"
+                    explanationLabel.Text <- conv "Mice, trackballs and other pointing devices\nTriggers and remapping do not work on a device turned off"
                     sameLabel.Text <- conv "Devices of the same model are shown as one"
                     let savedIndices = combos |> Array.map (fun cb -> cb.SelectedIndex)
                     form.Text <- sprintf "%s - %s" AppDef.PROGRAM_NAME_NET (conv "Device Settings")

@@ -5,7 +5,7 @@
  * Licensed under the MIT License.
  *)
 
-// The input of two devices, a trackball used for scrolling and a mouse that is not (Devices,
+// The input of two devices, a trackball that W10Wheel is used with and a mouse turned off (Devices,
 // DeviceFilter), as it comes from the hook and from RawInput
 
 open System
@@ -19,12 +19,17 @@ let private MOUSE_ID = @"HID\VID_0002&PID_0002&REV_0100"
 let private MIDDLE = "MiddleTrigger"
 let private LR = "LRTrigger"
 
-// Both connected, the mouse not used for scrolling
+// Both connected, the mouse turned off
 let private setup (trigger: string) =
     reset trigger DataID.None
     connect BALL BALL_ID
     connect MOUSE MOUSE_ID
     setExcluded [ MOUSE_ID ]
+
+// Both used, still told apart: by a third one that is not
+let private useBoth () =
+    connect (nativeint 303) @"HID\VID_0003&PID_0003&REV_0100"
+    setExcluded [ @"HID\VID_0003&PID_0003&REV_0100" ]
 
 let private eq (expected: Decision) (actual: Decision) = Assert.Equal(expected, actual)
 let private wheelsOf (sent: WinAPI.MINPUT list) =
@@ -58,7 +63,7 @@ let ``with no device set, RawInput is registered in scroll mode only, and the ho
     Assert.Equal(0, rawTaken)
 
 [<Fact>]
-let ``RawInput is received always while a device is not used, not while paused`` () =
+let ``RawInput is received always while a device is turned off, not while paused`` () =
     setup MIDDLE
     Assert.Equal(always, rawRegistered)
     // Scroll mode does not change it
@@ -127,7 +132,7 @@ let ``the trigger works on the trackball, and is a button of the mouse, one afte
                                        takeAppLog () |> List.filter (fun (b, _) -> b = Middle))
 
 [<Fact>]
-let ``a device not known is used for scrolling`` () =
+let ``a device not known is taken to be turned on`` () =
     setup MIDDLE
     // Its ID cannot be read, or its input has no device (a touchpad)
     connectNamed (nativeint 303) None ""
@@ -225,14 +230,17 @@ let ``a button of the mouse released with Esc initializes the state, passed as i
     eq Pass (upBy MOUSE Left 10 10 1400)
 
 [<Fact>]
-let ``the mapping is applied to the buttons of the mouse`` () =
+let ``the mapping is not applied to the buttons of the mouse`` () =
     setup MIDDLE
     Remap.ForTests.setConfig
         { enabled = true
           targets = [| Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.Button 1; Remap.Target.NoChange |] }
     try
-        eq Suppress (downBy MOUSE X1 10 10 1000)
-        eq Suppress (upBy MOUSE X1 10 10 1100)
+        eq Pass (downBy MOUSE X1 10 10 1000)
+        eq Pass (upBy MOUSE X1 10 10 1100)
+        noButtonSent ()
+        eq Suppress (downBy BALL X1 10 10 2000)
+        eq Suppress (upBy BALL X1 10 10 2100)
         assertButtonsSent [ Right, true; Right, false ]
     finally
         Remap.ForTests.reset ()
@@ -585,7 +593,7 @@ let ``a down dropped has its up dropped with no device told apart any more`` () 
 // The devices
 
 [<Fact>]
-let ``the ID of a device is looked up on another thread, the device used for scrolling until then`` () =
+let ``the ID of a device is looked up on another thread, the device taken to be turned on until then`` () =
     reset MIDDLE DataID.None
     keepApart <- true
     connect MOUSE MOUSE_ID
@@ -752,6 +760,7 @@ let ``a down resent by the wait is released when its device is removed`` () =
 [<Fact>]
 let ``a remapped button is released when its device is removed, those of the other are not`` () =
     setup MIDDLE
+    useBoth ()
     Remap.ForTests.setConfig
         { enabled = true
           targets = [| Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.Button 1; Remap.Target.Button 0 |] }
@@ -769,6 +778,7 @@ let ``a remapped button is released when its device is removed, those of the oth
 [<Fact>]
 let ``only the button of the press now is released when its device is removed, not that of an earlier one`` () =
     setup "LX1Trigger"
+    useBoth ()
     // Resent alone, the state initialized before its up, which passes: nothing is left of it
     eq Suppress (downBy BALL X1 10 10 1000)
     Assert.True(waitTimesOut ())
@@ -777,7 +787,8 @@ let ``only the button of the press now is released when its device is removed, n
     eq Pass (receive (List.exactlyOne sent))
     Ctx.initState ()
     eq Pass (upBy BALL X1 10 10 1500)
-    // The same button of the mouse, remapped
+    // The same button of the mouse, remapped (not held back by the trigger)
+    Ctx.ForTests.setTrigger DataID.LR
     Remap.ForTests.setConfig
         { enabled = true
           targets = [| Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.NoChange; Remap.Target.Button 1; Remap.Target.NoChange |] }
@@ -793,8 +804,7 @@ let ``only the button of the press now is released when its device is removed, n
 let ``the scroll mode of the double trigger pressed on two devices ends when either is removed`` () =
     for removed, left in [ BALL, MOUSE; MOUSE, BALL ] do
         setup LR
-        connect (nativeint 303) @"HID\VID_0003&PID_0003&REV_0100"
-        setExcluded [ @"HID\VID_0003&PID_0003&REV_0100" ]
+        useBoth ()
         eq Suppress (downBy BALL Left 10 10 1000)
         eq Suppress (downBy MOUSE Right 10 10 1050)
         scrolling ()

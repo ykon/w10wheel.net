@@ -5,22 +5,23 @@
  * Licensed under the MIT License.
  *)
 
-// The input of the devices not used for scrolling (DeviceSettings), told apart by Devices: it does not
-// reach the triggers. Their buttons and their moves pass, but in scroll mode and during the double
-// trigger's wait, where they are dropped: the cursor would move away from the start of the scroll. The
-// wheel always passes. Called by the mouse hook (Dispatcher) and by RawInput, on the input thread.
+// The input of the devices that W10Wheel is not used with (DeviceSettings), told apart by Devices: it does
+// not reach the triggers, and is not remapped (Remap.getTargetOf). Their buttons and their moves pass, but
+// in scroll mode and during the double trigger's wait, where they are dropped: the cursor would move away
+// from the start of the scroll. The wheel always passes. Called by the mouse hook (Dispatcher) and by
+// RawInput, on the input thread.
 
 open System
 open System.Diagnostics
 
 type private HookInfo = WinAPI.MSLLHOOKSTRUCT
 
-// What the hook does with a button: as without the devices, passed (remapped, not seen by the
-// triggers), or dropped
+// What the hook does with a button: as without the devices, passed (not seen by the triggers), or
+// dropped
 [<RequireQualifiedAccess>]
 type Action = Handle | Pass | Drop
 
-// Which device has each button pressed, on either side: one used for scrolling, or one that is not,
+// Which device has each button pressed, on either side: one that W10Wheel is used with, or not,
 // whose down passed or was dropped. An up is that of its down, whatever has changed since: a dropped
 // down with its up passed would release a button not pressed in the application. Kept when the state
 // is initialized (Esc), forgotten with the presses of the hook (forgetPresses).
@@ -98,7 +99,7 @@ let private up (button: int) (device: nativeint): Action =
         | Dropped _ -> Action.Drop
         | _ -> Action.Pass
 
-// Also with no device told apart any more, while a button of one that was not used is pressed
+// Also with no device told apart any more, while a button of one turned off is pressed
 let actionOfButton (button: int) (isDown: bool) (info: HookInfo) (device: nativeint): Action =
     let isPressedByOthers () = ofOthers |> Array.exists (fun p -> p <> NotPressed)
     if isInjected info then
@@ -162,8 +163,6 @@ let private deviceRemoved (device: nativeint) =
         if ofScrolling.[button] = Pressed device then
             ofScrolling.[button] <- NotPressed
             EventHandler.forgetButton button
-            Windows.releaseButton button
-        if ofOthers.[button] = Pressed device then
             Windows.releaseButton button
         if ofOthers.[button] = Pressed device || ofOthers.[button] = Dropped device then
             ofOthers.[button] <- NotPressed

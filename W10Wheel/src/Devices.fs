@@ -11,7 +11,7 @@
 // the inputs in the queue until that of its button (deviceOfButton). If it has not come, the device is
 // taken to be the last one used.
 //
-// Only while a device is not used for scrolling (DeviceSettings), or does not use the common mapping
+// Only while a device is turned off (DeviceSettings), or does not use the common mapping
 // (Remap), or the devices are shown, is RawInput received always: else in scroll mode only, as without
 // these settings, and nothing here is done.
 //
@@ -34,7 +34,7 @@ let mutable private closed = false
 let isMatching (): bool =
     RawInput.isAlways () && not paused
 
-// One of them is not used for scrolling: the moves are told apart too
+// One of them is turned off: the moves are told apart too
 let isFiltering (): bool =
     RawInput.isAlways () && not paused && DeviceSettings.hasExcluded ()
 
@@ -112,7 +112,7 @@ let private lookUp (device: nativeint) (d: Device) =
                     tellChanged ()
                 | _ -> ())))
 
-// Its path is read here (fast). Used for scrolling until its ID is known, looked up again when the
+// Its path is read here (fast). Taken to be turned on until its ID is known, looked up again when the
 // devices are read again if it could not be read (refresh).
 let private arrived (device: nativeint) =
     InputThread.assertInputThread "Devices.arrived"

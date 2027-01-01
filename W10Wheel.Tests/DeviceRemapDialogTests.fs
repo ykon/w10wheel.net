@@ -97,6 +97,7 @@ let private areRowsEnabled (d: DeviceForm.DeviceDialog) = d.Combos |> Array.fora
 let private left, private right, private middle, private x1 = 0, 1, 2, 3
 let private OWN, private COMMON, private NONE = "Own mapping", "Common mapping", "No remapping"
 let private APPLY_TEXT = "Click Apply to save and activate changes"
+let private TURNED_OFF = "Turned off in Target Devices"
 let private NOT_SAVED = "The changes could not be saved to the settings file"
 
 [<Fact>]
@@ -510,19 +511,103 @@ let ``what could not be saved is told, and stays changed`` () =
         DeviceForm.showErrorPage <- show
 
 [<Fact>]
-let ``a device not used for scrolling any more is shown at once`` () =
+let ``a device turned off is told at once, its mapping only looked at`` () =
     withFiles DataID.Middle [ "enabled=true" ]
         [ section BALL_ID; "remap=own"; "left=Middle"; "middle=Left" ] (fun () ->
         withDialog (fun d ->
             select d 1
             Assert.StartsWith("Remapping is paused", d.StatusText ())
+            Assert.True(areRowsEnabled d)
             Ctx.ForTests.setDeviceScroll BALL_ID false
             pump ()
+            let assertOff () =
+                Assert.Equal(TURNED_OFF, d.StatusText ())
+                Assert.False(d.MappingCombo.Enabled || d.ClearButton.Enabled)
+                Assert.All(d.Combos, fun cb -> Assert.False(cb.Enabled))
+            assertOff ()
+            // Its mapping is kept
+            Assert.Equal(OWN, d.MappingCombo.Text)
+            Assert.Equal<string list>([ "Middle"; ""; "Left"; ""; "" ], rows d)
+            // The others are changed
+            select d 2
             Assert.Equal(APPLY_TEXT, d.StatusText ())
+            Assert.True(d.MappingCombo.Enabled)
+            select d 1
+            assertOff ()
             Ctx.ForTests.setDeviceScroll BALL_ID true
             pump ()
             Assert.StartsWith("Remapping is paused", d.StatusText ())
-            Ctx.ForTests.setDeviceScroll BALL_ID false))
+            Assert.True(d.MappingCombo.Enabled && areRowsEnabled d)
+            Ctx.ForTests.setDeviceScroll BALL_ID false
+            Assert.Equal<string list>([ section BALL_ID; "remap=own"; "left=Middle"; "middle=Left"; "scroll=false" ],
+                                      (Settings.store (); storedDevices ()))))
+
+[<Fact>]
+let ``an error of a device turned off does not hold back the changes of the others`` () =
+    withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+        withDialog (fun d ->
+            select d 1
+            choose d OWN
+            d.SelectTarget left (Remap.Target.Button right)
+            pump ()
+            Assert.Equal("No Left button", d.StatusText ())
+            Assert.False(d.ApplyEnabled ())
+            Ctx.ForTests.setDeviceScroll BALL_ID false
+            pump ()
+            Assert.Equal(TURNED_OFF, d.StatusText ())
+            Assert.True(d.ApplyEnabled ())
+            Ctx.ForTests.setDeviceScroll BALL_ID true
+            pump ()
+            Assert.Equal("No Left button", d.StatusText ())
+            Assert.False(d.ApplyEnabled ())))
+
+[<Fact>]
+let ``why the mapping of a device turned on does not work is told on both tabs`` () =
+    let HINT = "Changes are applied and saved at once"
+    let check (common: string list) (lines: string list) (apply: DeviceForm.DeviceDialog -> unit) (inList: string) (inRemap: string) =
+        withFiles DataID.LR common (section BALL_ID :: lines) (fun () ->
+            withDialog (fun d ->
+                select d 1
+                let turn (isOn: bool) =
+                    Ctx.ForTests.setDeviceScroll BALL_ID isOn
+                    pump ()
+                turn false
+                apply d
+                Assert.Equal(TURNED_OFF, d.StatusText ())
+                Assert.Equal(HINT, d.ListStatusText ())
+                turn true
+                for text in [ inList; inRemap ] do Assert.NotEqual<string>(text, Locale.convLang DataID.Japanese text)
+                Assert.Equal(inRemap, d.StatusText ())
+                Assert.Equal(inList, d.ListStatusText ())
+                turn false
+                Assert.Equal(HINT, d.ListStatusText ())))
+    // Applied while it is off
+    withFiles DataID.LR [ "enabled=true" ] [] (fun () ->
+        withDialog (fun d ->
+            select d 1
+            choose d OWN
+            d.SelectTarget left (Remap.Target.Button right)
+            Ctx.ForTests.setDeviceScroll BALL_ID false
+            pump ()
+            Assert.True(d.TryApply ())
+            Ctx.ForTests.setDeviceScroll BALL_ID true
+            pump ()
+            Assert.Equal("The mapping of a device is paused: No Left button", d.ListStatusText ())
+            Assert.Equal("Remapping is paused: No Left button", d.StatusText ())))
+    let enable (d: DeviceForm.DeviceDialog) =
+        d.EnabledCheck.Checked <- true
+        Assert.True(d.TryApply ())
+        pump ()
+    for target, missing in [ "left=Right", "No Left button"; "right=Left", "No Right button" ] do
+        check [ "enabled=false" ] [ "remap=own"; target ] enable
+              (sprintf "The mapping of a device is paused: %s" missing) (sprintf "Remapping is paused: %s" missing)
+    check [ "enabled=true" ] [ "remap=own"; "left=Disabled"; "right=Disabled" ] ignore
+          "The mapping of a device is paused: No Left or Right button" "Remapping is paused: No Left or Right button"
+    check [ "enabled=true" ] [ "remap=own"; "right=Midle" ] ignore
+          "The mapping of a device is paused: The settings file contains invalid settings"
+          "The settings file contains invalid settings: this device is not remapped"
+    // Nothing is remapped
+    check [ "enabled=false" ] [ "remap=own"; "left=Right" ] ignore HINT APPLY_TEXT
 
 [<Fact>]
 let ``the texts are changed with the language, the dialog as wide whatever is shown`` () =
@@ -547,6 +632,9 @@ let ``the texts are changed with the language, the dialog as wide whatever is sh
                     bmp.Save(Path.Combine(dir, name + ".png"))
                 moveBy BALL (10, 10) (1, 0) 1000 |> ignore
                 render "own"
+                Ctx.ForTests.setDeviceScroll BALL_ID false
+                render "off"
+                Ctx.ForTests.setDeviceScroll BALL_ID true
                 d.SelectTarget left (Remap.Target.Button middle)
                 select d 0
                 render "common"
@@ -630,7 +718,7 @@ let ``an error is told no more once nothing is left to be saved, or the file was
                 pump ()
                 Assert.Equal<string list>([ section BALL_ID; "scroll=false" ], storedDevices ())
                 Assert.True(d.IsDirty ())
-                Assert.Equal(APPLY_TEXT, d.StatusText ())))
+                Assert.Equal(TURNED_OFF, d.StatusText ())))
     finally
         DeviceForm.showErrorPage <- show
 

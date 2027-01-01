@@ -101,7 +101,7 @@ let private procMouse nCode (wParam: nativeint) (info: HookInfo): nativeint =
             | Some(button, isDown) ->
                 match DeviceFilter.actionOfButton button isDown info device with
                 // Not recorded as a press (Windows.handlingButton): the button may be pressed on a
-                // device used for scrolling
+                // device turned on
                 | DeviceFilter.Action.Drop -> IntPtr(1)
                 | action ->
                     Windows.handlingButton button isDown info device
