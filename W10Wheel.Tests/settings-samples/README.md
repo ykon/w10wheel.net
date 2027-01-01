@@ -46,6 +46,6 @@ An item that is not in `expected.json` has its default value: `settings` only ha
 | `addProfile`, `removeProfile` | A new profile copied from another one, and one deleted |
 | `addProgram`, `removeProgram` | A program of a list (`programs`, `exclusions`, `hscroll`) |
 | `programSetting` | A setting of a program (`null`: not set any more) |
-| `scroll` | Whether a device is used for scrolling |
+| `scroll` | Whether a device is turned on |
 | `removeDevice` | The settings of a device removed |
 | `remap`, `deviceRemap` | A mapping applied: the buttons not in it are not changed |
