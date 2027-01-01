@@ -213,12 +213,20 @@ let ``with RawInput that cannot be registered, all the devices have the common m
     eq Pass (up Middle 10 10 2050)
 
 [<Fact>]
-let ``a device not used for scrolling is remapped too`` () =
-    setup DataID.Middle (section MOUSE_ID :: [ "scroll=false"; "remap=own"; "middle=X1" ])
-    eq Suppress (downBy MOUSE Middle 10 10 1000)
-    Assert.False(isScrolling ())
-    eq Suppress (upBy MOUSE Middle 10 10 1100)
-    assertSent [ X1, true; X1, false ]
+let ``a device turned off is not remapped, by its own mapping or the common one`` () =
+    let off (lines: string list) = section MOUSE_ID :: "scroll=false" :: lines
+    for lines in [ []; [ "remap=own"; "middle=X1"; "x1=Middle" ]; [ "remap=none" ] ] do
+        setup DataID.Middle (off lines)
+        for button in [ X1; Middle ] do
+            eq Pass (downBy MOUSE button 10 10 1000)
+            Assert.False(isScrolling ())
+            eq Pass (upBy MOUSE button 10 10 1100)
+        assertSent []
+        // The others are
+        eq Suppress (downBy BALL X1 10 10 1500)
+        eq Suppress (upBy BALL X1 10 10 1600)
+        assertSent [ Right, true; Right, false ]
+    setup DataID.Middle (off [ "remap=own"; "middle=X1" ])
     eq Suppress (downBy BALL Middle 10 10 2000)
     Assert.True(isScrolling ())
     // Dropped, not remapped
@@ -227,6 +235,25 @@ let ``a device not used for scrolling is remapped too`` () =
     eq Suppress (upBy BALL Middle 10 10 2900)
     Assert.False(isScrolling ())
     assertSent []
+
+[<Fact>]
+let ``what a device holds is released when it is turned off, its mapping works again when it is turned on`` () =
+    for lines, button, target in [ [], X1, Right; ballOwn, Middle, Right ] do
+        setup DataID.LR lines
+        eq Suppress (downBy BALL button 10 10 1000)
+        assertSent [ target, true ]
+        Ctx.ForTests.setDeviceScroll BALL_ID false
+        assertSent [ target, false ]
+        eq Suppress (upBy BALL button 10 10 1100)
+        assertSent []
+        // Pressed while it is off, released after: as it was pressed
+        eq Pass (downBy BALL button 10 10 2000)
+        Ctx.ForTests.setDeviceScroll BALL_ID true
+        eq Pass (upBy BALL button 10 10 2100)
+        assertSent []
+        eq Suppress (downBy BALL button 10 10 3000)
+        eq Suppress (upBy BALL button 10 10 3100)
+        assertSent [ target, true; target, false ]
 
 // The conflicts with the trigger
 
@@ -266,15 +293,14 @@ let ``the common mapping stopped by the trigger does not stop that of a device``
     assertSent [ Right, true; Right, false ]
 
 [<Fact>]
-let ``the button of the trigger is left to a device not used for scrolling`` () =
+let ``the trigger does not stop the mapping of a device turned off, but when it is turned on`` () =
     let lines (scroll: string list) = section BALL_ID :: scroll @ [ "remap=own"; "left=Middle"; "middle=Left" ]
     setup DataID.Middle (lines [ "scroll=false" ])
     Assert.Equal(None, stopped BALL_ID)
-    eq Suppress (downBy BALL Middle 10 10 1000)
-    assertSent [ Left, true ]
-    // Used for scrolling again
+    eq Pass (downBy BALL Middle 10 10 1000)
+    eq Pass (upBy BALL Middle 10 10 1100)
+    assertSent []
     Ctx.ForTests.setDeviceScroll BALL_ID true
-    assertSent [ Left, false ]
     Assert.Equal(Some(Remap.Stopped.ByTrigger 2), stopped BALL_ID)
     Ctx.ForTests.setDeviceScroll BALL_ID false
     Assert.Equal(None, stopped BALL_ID)
@@ -540,7 +566,14 @@ let ``what stops the changes is found for each device, not what was not changed`
         check true common [] [ None, "X1 Button conflicts with the trigger" ]
         Ctx.ForTests.setTrigger DataID.Middle
         check true common [] [ Some BALL_ID, "Middle Button conflicts with the trigger" ]
-        check true common [ choose BALL_ID Remap.Choice.Off ] [])
+        check true common [ choose BALL_ID Remap.Choice.Off ] []
+        // Nor one turned off, changed or not
+        Ctx.ForTests.setDeviceScroll BALL_ID false
+        check true common [] []
+        check true common [ own BALL_ID [ 0, to' 1 ] ] []
+        ok (Remap.apply { enabled = true; targets = common } [])
+        Ctx.ForTests.setDeviceScroll BALL_ID true
+        Assert.Equal(Some(Remap.Stopped.ByTrigger 2), stopped BALL_ID))
 
 [<Fact>]
 let ``with no mapping working, the trigger of another device ends the scroll mode of one removed`` () =

@@ -291,9 +291,10 @@ let private JapaneseMessage =
         "Switching threshold", "切り替え閾値";
         
         "Target Devices", "対象のデバイス";
-        "Devices Used for Scrolling", "スクロールに使うデバイス";
-        "Mice, trackballs and other pointing devices\nThe buttons of a device turned off are not triggers",
-            "マウスやトラックボールなどのデバイスです\nオフのデバイスのボタンはトリガーになりません";
+        "Devices Used with W10Wheel", "W10Wheel を使うデバイス";
+        "Mice, trackballs and other pointing devices\nTriggers and remapping do not work on a device turned off",
+            "マウスやトラックボールなどのデバイスです\nオフのデバイスでは、トリガーもリマップも働きません";
+        "Turned off in Target Devices", "「対象のデバイス」でオフになっています";
         "In use", "使用中";
         "Not connected", "未接続";
         "Delete the settings of this device?", "このデバイスの設定を削除しますか？";

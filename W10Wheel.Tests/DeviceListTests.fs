@@ -491,7 +491,7 @@ let ``the mapping of a device stopped by the trigger is told where it was stoppe
         let isTold () =
             pumpList ()
             all settings.Form |> Seq.exists (fun c -> c :? Label && c.Visible && c.Text.Replace("\n", " ") = PAUSED)
-        // Not used for scrolling: the trigger does not take its button
+        // Turned off: its mapping does not work, it is not told as paused
         Assert.NotEqual(PAUSED, d.ListStatusText ())
         Assert.False(isTold ())
         flip d 1

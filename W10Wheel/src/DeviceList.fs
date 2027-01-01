@@ -6,7 +6,7 @@
  *)
 
 // The devices in the dialog of the devices (DeviceForm), a card for each with the switch of whether it
-// is used for scrolling, as the cards of the settings dialog
+// is used with W10Wheel, as the cards of the settings dialog
 
 open System
 open System.Collections.Generic

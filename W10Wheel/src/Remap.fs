@@ -198,11 +198,13 @@ type private Maps =
       suspendedBy: int option
       devices: DeviceMap[]
       byId: Dictionary<string, DeviceMap>
+      // The devices that W10Wheel is not used with (DeviceSettings.isExcluded): no mapping works on them
+      excluded: Set<string>
       isAnyActive: bool }
 
 let private noMaps (): Maps =
     { common = defaultConfig (); isCommonActive = false; suspendedBy = None
-      devices = [||]; byId = Dictionary<string, DeviceMap>(); isAnyActive = false }
+      devices = [||]; byId = Dictionary<string, DeviceMap>(); excluded = Set.empty; isAnyActive = false }
 
 // The mappings are changed on the input thread (applyInternal, setScrollTrigger, devicesChanged), and
 // read there by the hooks and on the UI thread by the dialogs: with no lock (InputThread).
@@ -221,10 +223,6 @@ type private State() =
 let private currentConsumed (): int option =
     let b = State.ConsumedButton
     if b >= 0 then Some b else None
-
-// The button the trigger takes on a device: none on one not used for scrolling
-let private consumedOf (id: string): int option =
-    if DeviceSettings.isExcluded id then None else currentConsumed ()
 
 let validate (targets: Target[]): string option =
     validateWithConsumed (currentConsumed ()) targets
@@ -251,23 +249,27 @@ let private hasMapping (targets: Target[]) = Array.exists ((<>) Target.NoChange)
 let private isInvalidMapping (enabled: bool) (targets: Target[]) (hasInvalidValue: bool): bool =
     hasInvalidValue || (enabled && (validateWithConsumed None targets).IsSome)
 
+// That of a device that W10Wheel is not used with is kept, but does not work: the trigger does not stop it
 let internal deviceMapOf (enabled: bool) (d: DeviceSettings.Device): DeviceMap option =
     let struct (choice, targets, hasInvalidValue) = readDevice d
     if choice = Choice.Common then
         None
     else
         let isInvalid = isInvalidMapping enabled targets hasInvalidValue
-        let consumed = consumedOf d.id
+        let consumed = currentConsumed ()
         let stopped =
             if isInvalid then Some Stopped.InvalidFile
-            elif enabled && (validateWithConsumed consumed targets).IsSome then Some(Stopped.ByTrigger consumed.Value)
+            elif enabled && d.isScroll && (validateWithConsumed consumed targets).IsSome then Some(Stopped.ByTrigger consumed.Value)
             else None
         Some { id = d.id; choice = choice; targets = targets; hasInvalidValue = hasInvalidValue; stopped = stopped
-               isActive = enabled && stopped.IsNone && hasMapping targets }
+               isActive = enabled && d.isScroll && stopped.IsNone && hasMapping targets }
 
-// Which mappings work: the common one, and those of the devices
+let private idsOf (ids: string[]): Set<string> = ids |> Array.map (fun id -> id.ToUpperInvariant()) |> Set.ofArray
+
+// Which mappings work: the common one, and on which devices it does not, and those of the devices
 let private activeOf (maps: Maps) =
-    maps.isCommonActive, maps.devices |> Array.filter (fun d -> d.isActive) |> Array.map (fun d -> d.id.ToUpperInvariant()) |> Set.ofArray
+    maps.isCommonActive, (if maps.isCommonActive then maps.excluded else Set.empty),
+    idsOf (maps.devices |> Array.filter (fun d -> d.isActive) |> Array.map (fun d -> d.id))
 
 // The mappings made again from the common one and the settings of the devices: whether another set of
 // them works
@@ -283,6 +285,7 @@ let private setCommon (common: Config): bool =
           suspendedBy = (if conflict then currentConsumed () else None)
           devices = devices
           byId = byId
+          excluded = idsOf (DeviceSettings.getDevices () |> Array.filter (fun d -> not d.isScroll) |> Array.map (fun d -> d.id))
           isAnyActive = (hasCommon && not conflict) || (devices |> Array.exists (fun d -> d.isActive)) }
     let changed = activeOf maps <> activeOf State.Maps
     State.Maps <- maps
@@ -313,7 +316,7 @@ let setScrollTrigger (trigger: Mouse.Trigger): unit =
         State.ConsumedButton <- consumedButtonOfTrigger trigger |> Option.defaultValue -1
         recompute ())
 
-// A device used for scrolling or not any more, or its settings removed (on the input thread)
+// W10Wheel used with a device or not any more, or its settings removed (on the input thread)
 let devicesChanged (): unit =
     InputThread.assertInputThread "Remap.devicesChanged"
     recompute ()
@@ -340,9 +343,12 @@ let isActive (): bool =
 let needsDevices (): bool =
     State.Maps.devices.Length > 0 && isActive ()
 
-// The target of a button of a device (its ID, None if not known: the common mapping)
+// The target of a button of a device (its ID, None if not known: the common mapping): none on one that
+// W10Wheel is not used with
 let getTargetOf (id: string option) (button: int): Target =
     if button < 0 || button >= BUTTON_COUNT || not (isActive ()) then
+        Target.NoChange
+    elif id |> Option.exists DeviceSettings.isExcluded then
         Target.NoChange
     else
         let maps = State.Maps
@@ -419,6 +425,7 @@ let internal writeDeviceIn (root: JsonObject) (change: DeviceChange): unit =
 // Why changes cannot be applied, each with the ID of its device (None: the common mapping). Those not
 // changed are not looked at (one may be stopped by the trigger: it stays so), but when remapping is
 // turned on: all of them then, except a device whose values in the file are not valid (it stays stopped).
+// Nor is a device that W10Wheel is not used with: its mapping does not work.
 let validateChanges (config: Config) (changes: DeviceChange list): (string option * string) list =
     if not config.enabled then
         []
@@ -432,12 +439,13 @@ let validateChanges (config: Config) (changes: DeviceChange list): (string optio
               if enabling then
                 for d in maps.devices do
                     if d.choice = Choice.Own && not d.hasInvalidValue && not (isChanged d.id) then yield d.id, d.targets ]
+            |> List.filter (fun (id, _) -> not (DeviceSettings.isExcluded id))
         [ if enabling || changes.IsEmpty || normalizeTargets config.targets <> maps.common.targets then
             match validate config.targets with
             | Some msg -> yield None, msg
             | None -> ()
           for id, targets in own do
-            match validateWithConsumed (consumedOf id) targets with
+            match validate targets with
             | Some msg -> yield Some id, msg
             | None -> () ]
 

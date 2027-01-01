@@ -532,7 +532,8 @@ let getDevices (root: JsonObject): (string * JsonObject)[] =
                 let id = (idOf element).Value
                 if known.Add id then yield id, element.AsObject() |]
 
-// Whether a device is used for scrolling: true if it is not set, or not valid
+// Whether W10Wheel is used with a device (its triggers and its mapping work): true if it is not set, or not
+// valid
 let isScroll (device: JsonObject): bool =
     get device SCROLL |> Option.bind tryBool |> Option.defaultValue true
 

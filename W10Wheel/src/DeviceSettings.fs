@@ -5,9 +5,9 @@
  * Licensed under the MIT License.
  *)
 
-// The settings of the devices (mice, trackballs...), common to all the profiles: which ones are not used
-// for scrolling, and their mappings (Remap). Those in use, made of the settings file (Settings.getDevices:
-// only the devices with some settings are in it).
+// The settings of the devices (mice, trackballs...), common to all the profiles: which ones W10Wheel is
+// not used with (neither their triggers nor their mappings work), and their mappings (Remap). Those in
+// use, made of the settings file (Settings.getDevices: only the devices with some settings are in it).
 
 open System
 open System.Collections.Generic
@@ -29,7 +29,8 @@ let read (root: JsonObject): Device[] =
           remap = Settings.DEVICE_REMAP_KEYS |> List.choose (fun key -> Settings.getDeviceText d key |> Option.map (fun text -> key, text)) })
 
 // The settings in use: replaced whole, on the input thread (InputThread), which reads them for each
-// event; the UI thread reads them too. The IDs of the devices not used for scrolling, kept with them.
+// event; the UI thread reads them too. The IDs of the devices that W10Wheel is not used
+// with, kept with them.
 let private current = ref ([||]: Device[])
 let private excluded = ref (HashSet<string>(idComparer))
 
@@ -41,6 +42,6 @@ let apply (devices: Device[]): unit =
 
 let getDevices (): Device[] = Volatile.Read(&current.contents)
 
-// Whether some device is not used for scrolling, and whether that of an ID is not
+// Whether there is a device that W10Wheel is not used with, and whether that of an ID is one
 let hasExcluded (): bool = Volatile.Read(&excluded.contents).Count > 0
 let isExcluded (id: string): bool = Volatile.Read(&excluded.contents).Contains id

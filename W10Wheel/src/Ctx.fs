@@ -1554,7 +1554,7 @@ let private changeDevices (devices: DeviceSettings.Device[]): unit =
         // (the dialog is told: Devices.setChanged)
         Remap.devicesChanged ())
 
-// Whether the device of an ID is used for scrolling
+// Whether W10Wheel is used with the device of an ID
 let private setDeviceScroll (id: string) (b: bool): unit =
     let root = Settings.getDocument ()
     Settings.setScroll root id b
